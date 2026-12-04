@@ -1,0 +1,47 @@
+# Render Blueprint: hosts the website, the Square payment API and the AI phone/text assistant.
+# In Render: New > Blueprint > pick this repo. See "Hosting on Render" in README.md.
+services:
+  - type: web
+    name: peak-shine
+    runtime: node
+    plan: 0.5c-512mb          # $7/month; always on (the free plan sleeps and can't keep a bookings disk)
+    region: virginia          # closest Render region to Massachusetts
+    branch: main
+    buildCommand: cd server && npm ci
+    startCommand: cd server && npm start
+    healthCheckPath: /healthz
+    buildFilter:
+      paths:
+        - server/**
+        - config.js
+        - booking-core.js
+        - index.html
+        - styles.css
+        - app.js
+    disk:
+      name: bookings
+      mountPath: /var/data
+      sizeGB: 1               # about $0.25/month; keeps bookings across deploys and restarts
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATA_DIR
+        value: /var/data
+      # Secrets: Render asks for these when you create the Blueprint. Any can be left blank and added later
+      # under the service's Environment tab.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: AGENT_ID
+        sync: false
+      - key: ENVIRONMENT_ID
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        sync: false
+      - key: OWNER_PHONE
+        sync: false
+      - key: SQUARE_ACCESS_TOKEN
+        sync: false

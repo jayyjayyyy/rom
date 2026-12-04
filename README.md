@@ -28,7 +28,7 @@ The open hours are placeholders (Mon–Fri 8am–6pm, Sat 9am–3pm, closed Sund
 
 ## Setting up the AI phone/text assistant
 
-You need three accounts: **Anthropic** (the AI), **Twilio** (the phone number), and a host that runs Node.js (e.g. Render or Railway).
+You need three accounts: **Anthropic** (the AI), **Twilio** (the phone number), and a host that runs Node.js (see Hosting on Render below).
 
 1. **Anthropic:** create an account and API key at console.anthropic.com.
 2. **Create the assistant once** (on your computer, from `server/`):
@@ -68,6 +68,21 @@ You need three accounts: **Anthropic** (the AI), **Twilio** (the phone number), 
 - Price and hour changes in `config.js` take effect immediately.
 
 **Costs:** Twilio charges a few dollars a month for the number, plus per minute and per text. Claude usage is billed per conversation on your Anthropic account. A typical booking costs a small fraction of the per-conversation cap.
+
+## Hosting on Render
+
+`render.yaml` sets up everything on [Render](https://render.com): the website, the payment API and the AI assistant, on one always-on server (about $7.25/month: the $7 starter plan plus a 1 GB disk that keeps your bookings).
+
+1. Make a Render account at render.com and choose **Sign in with GitHub**.
+2. In the Render dashboard click **New → Blueprint**, pick the `rom` repository, and click **Apply**/**Deploy**.
+3. Render asks for the secret values (Anthropic, Twilio, Square, your cell). Leave any you don't have yet blank. You can add them later under the service's **Environment** tab; saving there redeploys.
+4. When the deploy finishes, your site is live at `https://peak-shine.onrender.com` (Render shows the exact address). Opening `/healthz` there should show `ok`.
+5. Then:
+   - Put that address in `config.js` as `siteUrl` (so the Android app talks to it), and rebuild the app.
+   - Point Twilio's webhooks at `https://YOUR-ADDRESS/voice` and `/sms` (step 5 above).
+   - To use your own domain (e.g. peakshinedetailing.com), add it under the service's **Settings → Custom Domains**.
+
+Every push to `main` that changes the website or `server/` redeploys automatically. **Until `SQUARE_ACCESS_TOKEN` and the Square IDs in `config.js` are set, the site takes bookings without payment**, so set up Square before you share the link.
 
 ## Payments with Square (website and app)
 
