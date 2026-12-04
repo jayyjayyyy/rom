@@ -1,0 +1,16 @@
+{
+  "name": "peak-shine-assistant",
+  "private": true,
+  "type": "module",
+  "description": "Website host + AI phone/text booking assistant for Peak Shine Detailing",
+  "scripts": {
+    "setup": "node setup.js",
+    "start": "node server.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "express": "^4.21.2",
+    "twilio": "^5.4.0"
+  }
+}

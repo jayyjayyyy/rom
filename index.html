@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Peak Shine Detailing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#" data-goto="services" aria-label="Peak Shine Detailing home">
+        <span class="brand-peak">PEAK</span><span class="brand-shine">SHINE</span>
+      </a>
+      <div class="header-actions">
+        <a class="hdr-btn" data-contact="tel" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.6a1 1 0 0 1-.25 1z"/></svg><span>Call</span></a>
+        <a class="hdr-btn" data-contact="sms" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2z"/></svg><span>Text</span></a>
+      </div>
+    </div>
+  </header>
+
+  <section class="hero" id="hero">
+    <div class="wrap hero-inner">
+      <div class="hero-copy">
+        <p class="eyebrow" id="hero-area"></p>
+        <h1>Peak <em>Shine</em> Detailing</h1>
+        <p class="hero-sub" id="hero-intro"></p>
+        <div class="promo">
+          <strong>15% off</strong> your first detail · new customers
+        </div>
+      </div>
+      <div class="assistant card-dark">
+        <div class="assistant-head">
+          <span class="pulse" aria-hidden="true"></span>
+          <div>
+            <strong>Book by phone or text, 24/7</strong>
+            <span>Our booking assistant answers right away, checks open times and books you in.</span>
+          </div>
+        </div>
+        <div class="assistant-btns">
+          <a class="btn btn-call" data-contact="tel" href="#">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.6a1 1 0 0 1-.25 1z"/></svg>
+            Call to book
+          </a>
+          <a class="btn btn-text" data-contact="sms" href="#">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2z"/></svg>
+            Text to book
+          </a>
+        </div>
+        <p class="assistant-num"><span id="assistant-number"></span> · or book online below</p>
+      </div>
+    </div>
+  </section>
+
+  <nav class="stepper wrap" aria-label="Booking progress">
+    <ol>
+      <li data-step="services"><span>1</span>Services</li>
+      <li data-step="schedule"><span>2</span>Date &amp; time</li>
+      <li data-step="payment"><span>3</span>Payment</li>
+    </ol>
+  </nav>
+
+  <div class="wrap offline" id="offline" hidden>
+    Can't reach Peak Shine right now. Check your connection, or call or text us to book.
+    <button class="btn btn-ghost" id="retry" type="button">Try again</button>
+  </div>
+
+  <main class="wrap layout">
+    <div class="content">
+
+      <!-- STEP 1: SERVICES -->
+      <section class="step" id="step-services">
+        <h2>Your vehicle</h2>
+        <div class="vehicle-picker" id="vehicle-picker" role="radiogroup" aria-label="Vehicle size"></div>
+
+        <h2>Choose your services</h2>
+        <div id="service-list"></div>
+        <p class="hint" id="core-hint" hidden>Add-ons and extra care are added on top of a core service. Pick at least one core service to continue.</p>
+
+        <label class="newcust">
+          <input type="checkbox" id="new-customer" />
+          <span><strong>First time with Peak Shine?</strong> Take 15% off your total.</span>
+        </label>
+      </section>
+
+      <!-- STEP 2: SCHEDULE -->
+      <section class="step" id="step-schedule" hidden>
+        <h2>Pick a date</h2>
+        <div class="calendar card">
+          <div class="cal-head">
+            <button class="icon-btn" id="cal-prev" aria-label="Previous month">&#8249;</button>
+            <strong id="cal-title"></strong>
+            <button class="icon-btn" id="cal-next" aria-label="Next month">&#8250;</button>
+          </div>
+          <div class="cal-grid cal-dow">
+            <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+          </div>
+          <div class="cal-grid" id="cal-days"></div>
+        </div>
+
+        <h2 id="times-heading">Available times</h2>
+        <p class="muted" id="times-hint">Select a date to see open times.</p>
+        <div class="times" id="times"></div>
+      </section>
+
+      <!-- STEP 3: PAYMENT -->
+      <section class="step" id="step-payment" hidden>
+        <h2>How would you like to pay?</h2>
+        <div class="pay-options" role="radiogroup" aria-label="Payment amount">
+          <label class="pay-option">
+            <input type="radio" name="payType" value="deposit" checked />
+            <div>
+              <strong>Pay 20% deposit</strong>
+              <span class="muted">Balance due at your appointment</span>
+            </div>
+            <span class="pay-amt" id="amt-deposit"></span>
+          </label>
+          <label class="pay-option">
+            <input type="radio" name="payType" value="full" />
+            <div>
+              <strong>Pay in full</strong>
+              <span class="muted">Nothing owed on the day</span>
+            </div>
+            <span class="pay-amt" id="amt-full"></span>
+          </label>
+        </div>
+
+        <form id="pay-form" class="card form" novalidate>
+          <h3>Contact</h3>
+          <div class="row">
+            <label>Full name<input name="name" autocomplete="name" required /></label>
+            <label>Phone<input name="phone" type="tel" autocomplete="tel" required /></label>
+          </div>
+          <label>Email<input name="email" type="email" autocomplete="email" required /></label>
+          <label>Where should we come? (address)<input name="address" autocomplete="street-address" required /></label>
+
+          <div id="card-fields" class="form-group">
+            <h3>Card details</h3>
+            <label>Card number<input name="card" inputmode="numeric" autocomplete="cc-number" placeholder="1234 5678 9012 3456" maxlength="19" required /></label>
+            <div class="row">
+              <label>Expiry<input name="exp" inputmode="numeric" autocomplete="cc-exp" placeholder="MM / YY" maxlength="7" required /></label>
+              <label>CVC<input name="cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4" required /></label>
+            </div>
+          </div>
+          <div id="square-wrap" class="form-group" hidden>
+            <h3>Card details</h3>
+            <div id="square-card"></div>
+          </div>
+          <p class="form-error" id="form-error" role="alert"></p>
+          <button class="btn btn-primary btn-block" type="submit" id="pay-btn">Pay</button>
+          <p class="secure-note" id="secure-note">Payments are processed securely by Square.</p>
+          <p class="demo-note" id="demo-note">Demo mode: no card will be charged. Connect Square to take real payments (see README).</p>
+        </form>
+      </section>
+
+      <!-- CONFIRMATION -->
+      <section class="step" id="step-done" hidden>
+        <div class="card confirm">
+          <div class="check" aria-hidden="true">✓</div>
+          <h2>You're booked!</h2>
+          <p id="confirm-text"></p>
+          <div id="confirm-details" class="confirm-details"></div>
+          <button class="btn btn-ghost" id="book-again">Book another</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- SUMMARY -->
+    <aside class="summary card" id="summary">
+      <h3>Booking summary</h3>
+      <div id="summary-items" class="summary-items"></div>
+      <div class="summary-meta" id="summary-meta"></div>
+      <div class="summary-total">
+        <span>Total</span><strong id="summary-total">$0</strong>
+      </div>
+      <div class="summary-deposit muted" id="summary-deposit"></div>
+      <div class="summary-actions">
+        <button class="btn btn-ghost" id="back-btn" hidden>Back</button>
+        <button class="btn btn-primary" id="next-btn" disabled>Continue</button>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div>
+        <strong>Peak Shine Detailing</strong>
+        <span>We come to you — home, work, anywhere convenient.</span>
+      </div>
+      <div class="footer-right">
+        <span>Call or text to book: <strong id="footer-phone"></strong></span>
+        <span class="muted-light">Quality you can see. Care you can trust.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="booking-core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

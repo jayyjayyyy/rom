@@ -1,0 +1,19 @@
+{
+  "name": "peak-shine-android",
+  "private": true,
+  "description": "Android app for Peak Shine Detailing (wraps the booking site with Capacitor)",
+  "scripts": {
+    "copy-web": "node copy-web.mjs",
+    "sync": "npm run copy-web && cap sync android",
+    "apk": "npm run sync && cd android && ./gradlew assembleDebug",
+    "bundle": "npm run sync && cd android && ./gradlew bundleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.6.3"
+  }
+}
