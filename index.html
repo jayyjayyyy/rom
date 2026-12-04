@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Book a Detail</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#" data-goto="services">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span id="brand-name"></span>
+      </a>
+      <a class="header-phone" id="header-phone" href="#"></a>
+    </div>
+  </header>
+
+  <section class="hero" id="hero">
+    <div class="wrap">
+      <p class="eyebrow">Online booking</p>
+      <h1 id="hero-tagline"></h1>
+      <p class="hero-sub">Choose your services, pick a time that works, and lock it in with a 20% deposit or pay in full.</p>
+    </div>
+  </section>
+
+  <nav class="stepper wrap" aria-label="Booking progress">
+    <ol>
+      <li data-step="services"><span>1</span>Services</li>
+      <li data-step="schedule"><span>2</span>Date &amp; time</li>
+      <li data-step="payment"><span>3</span>Payment</li>
+    </ol>
+  </nav>
+
+  <main class="wrap layout">
+    <div class="content">
+
+      <!-- STEP 1: SERVICES -->
+      <section class="step" id="step-services">
+        <h2>Your vehicle</h2>
+        <div class="vehicle-picker" id="vehicle-picker" role="radiogroup" aria-label="Vehicle size"></div>
+
+        <h2>Choose your services</h2>
+        <div id="service-list"></div>
+      </section>
+
+      <!-- STEP 2: SCHEDULE -->
+      <section class="step" id="step-schedule" hidden>
+        <h2>Pick a date</h2>
+        <div class="calendar card">
+          <div class="cal-head">
+            <button class="icon-btn" id="cal-prev" aria-label="Previous month">&#8249;</button>
+            <strong id="cal-title"></strong>
+            <button class="icon-btn" id="cal-next" aria-label="Next month">&#8250;</button>
+          </div>
+          <div class="cal-grid cal-dow">
+            <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+          </div>
+          <div class="cal-grid" id="cal-days"></div>
+        </div>
+
+        <h2 id="times-heading">Available times</h2>
+        <p class="muted" id="times-hint">Select a date to see open times.</p>
+        <div class="times" id="times"></div>
+      </section>
+
+      <!-- STEP 3: PAYMENT -->
+      <section class="step" id="step-payment" hidden>
+        <h2>How would you like to pay?</h2>
+        <div class="pay-options" role="radiogroup" aria-label="Payment amount">
+          <label class="pay-option">
+            <input type="radio" name="payType" value="deposit" checked />
+            <div>
+              <strong>Pay 20% deposit</strong>
+              <span class="muted">Remaining balance due at service</span>
+            </div>
+            <span class="pay-amt" id="amt-deposit"></span>
+          </label>
+          <label class="pay-option">
+            <input type="radio" name="payType" value="full" />
+            <div>
+              <strong>Pay in full</strong>
+              <span class="muted">Nothing owed on the day</span>
+            </div>
+            <span class="pay-amt" id="amt-full"></span>
+          </label>
+        </div>
+
+        <form id="pay-form" class="card form" novalidate>
+          <h3>Contact</h3>
+          <div class="row">
+            <label>Full name<input name="name" autocomplete="name" required /></label>
+            <label>Phone<input name="phone" type="tel" autocomplete="tel" required /></label>
+          </div>
+          <label>Email<input name="email" type="email" autocomplete="email" required /></label>
+          <label>Service address<input name="address" autocomplete="street-address" required /></label>
+
+          <div id="card-fields" class="form-group">
+          <h3>Card details</h3>
+          <label>Card number<input name="card" inputmode="numeric" autocomplete="cc-number" placeholder="1234 5678 9012 3456" maxlength="19" required /></label>
+          <div class="row">
+            <label>Expiry<input name="exp" inputmode="numeric" autocomplete="cc-exp" placeholder="MM / YY" maxlength="7" required /></label>
+            <label>CVC<input name="cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4" required /></label>
+          </div>
+          </div>
+          <p class="form-error" id="form-error" role="alert"></p>
+          <button class="btn btn-primary btn-block" type="submit" id="pay-btn">Pay</button>
+          <p class="secure-note">🔒 Payments are encrypted and processed securely.</p>
+          <p class="demo-note" id="demo-note">Demo mode: no card will be charged. Connect Stripe to take real payments (see README).</p>
+        </form>
+      </section>
+
+      <!-- CONFIRMATION -->
+      <section class="step" id="step-done" hidden>
+        <div class="card confirm">
+          <div class="check" aria-hidden="true">✓</div>
+          <h2>You're booked!</h2>
+          <p id="confirm-text"></p>
+          <div id="confirm-details" class="confirm-details"></div>
+          <button class="btn btn-ghost" id="book-again">Book another</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- SUMMARY -->
+    <aside class="summary card" id="summary">
+      <h3>Booking summary</h3>
+      <div id="summary-items" class="summary-items"></div>
+      <div class="summary-meta" id="summary-meta"></div>
+      <div class="summary-total">
+        <span>Total</span><strong id="summary-total">$0</strong>
+      </div>
+      <div class="summary-deposit muted" id="summary-deposit"></div>
+      <div class="summary-actions">
+        <button class="btn btn-ghost" id="back-btn" hidden>Back</button>
+        <button class="btn btn-primary" id="next-btn" disabled>Continue</button>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap" id="footer-text"></div>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
