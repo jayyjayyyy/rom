@@ -1,65 +1,81 @@
 // ============================================================
-//  BUSINESS CONFIG — edit this file to customize your app
+//  BUSINESS CONFIG — edit this file to customize the site AND
+//  the AI phone/text assistant (the server reads this file too).
 // ============================================================
-window.SHOP = {
-  name: "Apex Auto Detailing",
-  tagline: "Showroom finish, at your driveway.",
-  phone: "(555) 123-4567",
-  email: "bookings@example.com",
+(function (root) {
+  const SHOP = {
+    name: "Peak Shine Detailing",
+    tagline: "Showroom shine, brought to your driveway.",
+    intro: "Hand-corrected paint, deep-cleaned interiors, and headlights restored to clear — brought straight to your driveway.",
+    area: "Mobile auto detailing · Pittsfield, MA",
+    phone: "518-687-4629",          // your phone, shown on the site and texted about new bookings
+    aiPhone: "",                    // your Twilio number for the AI assistant (see README). Blank = buttons use `phone`
+    email: "",
+    timezone: "America/New_York",
 
-  // Percentage required as a deposit (0.20 = 20%)
-  depositRate: 0.20,
+    depositRate: 0.20,              // 20% deposit option
+    newCustomerDiscount: 0.15,      // 15% off for first-time customers
 
-  // Booking window and hours (24h clock). Sunday = 0 ... Saturday = 6
-  hours: {
-    0: null,              // Sunday: closed
-    1: [8, 18],           // Monday 8am–6pm
-    2: [8, 18],
-    3: [8, 18],
-    4: [8, 18],
-    5: [8, 18],
-    6: [9, 15],           // Saturday 9am–3pm
-  },
-  slotIntervalMinutes: 30,
-  daysAhead: 60,          // how far out customers can book
-  minLeadHours: 12,       // earliest a booking can be made from now
+    // Open hours (24h clock). Sunday = 0 ... Saturday = 6. null = closed
+    hours: {
+      0: null,
+      1: [8, 18],
+      2: [8, 18],
+      3: [8, 18],
+      4: [8, 18],
+      5: [8, 18],
+      6: [9, 15],
+    },
+    slotIntervalMinutes: 30,
+    daysAhead: 60,
+    minLeadHours: 12,
 
-  // Vehicle size multipliers applied to every service price
-  vehicles: [
-    { id: "car",   label: "Car / Coupe",     multiplier: 1.0 },
-    { id: "suv",   label: "SUV / Crossover", multiplier: 1.15 },
-    { id: "truck", label: "Truck / Van",     multiplier: 1.25 },
-  ],
+    vehicles: [
+      { id: "car",   label: "Car / Coupe" },
+      { id: "suv",   label: "SUV / Crossover" },
+      { id: "truck", label: "Truck / Van" },
+    ],
 
-  // Services: price in dollars, duration in minutes
-  services: [
-    { id: "exterior", category: "Packages", name: "Exterior Wash & Wax",
-      desc: "Hand wash, decontamination, wheels & tires, spray wax.",
-      price: 79, duration: 90 },
-    { id: "interior", category: "Packages", name: "Interior Deep Clean",
-      desc: "Vacuum, shampoo carpets & seats, wipe-down, glass, odor treatment.",
-      price: 129, duration: 120 },
-    { id: "full", category: "Packages", name: "Full Detail", popular: true,
-      desc: "Our complete interior + exterior package with clay bar & sealant.",
-      price: 229, duration: 240 },
-    { id: "correction", category: "Paint & Protection", name: "Paint Correction (1-Step)",
-      desc: "Machine polish to remove light swirls and restore gloss.",
-      price: 349, duration: 300 },
-    { id: "ceramic", category: "Paint & Protection", name: "Ceramic Coating",
-      desc: "Multi-year ceramic protection. Includes prep polish.",
-      price: 699, duration: 360 },
-    { id: "headlights", category: "Add-ons", name: "Headlight Restoration",
-      desc: "Sand, polish and UV-seal cloudy headlights.",
-      price: 59, duration: 45 },
-    { id: "engine", category: "Add-ons", name: "Engine Bay Clean",
-      desc: "Safe degrease and dressing of the engine bay.",
-      price: 49, duration: 30 },
-    { id: "pethair", category: "Add-ons", name: "Pet Hair Removal",
-      desc: "Extra time and tools for stubborn pet hair.",
-      price: 39, duration: 30 },
-  ],
+    // price: a number, or { car, suv, truck } for size-based pricing.
+    // startingAt: shows "$200+" — the final price is confirmed on site.
+    // core: true = can be booked on its own; add-ons need a core service.
+    services: [
+      { id: "interior", category: "Core services", core: true, name: "Interior Detail",
+        desc: "Vacuum, wipe-down, glass, console & door jambs.",
+        price: { car: 100, suv: 125, truck: 150 }, duration: 120 },
+      { id: "exterior", category: "Core services", core: true, name: "Exterior Detail",
+        desc: "Hand wash, decontaminate, dry & protect.",
+        price: { car: 100, suv: 125, truck: 150 }, duration: 120 },
+      { id: "headlights", category: "Core services", core: true, name: "Headlight Restoration",
+        desc: "Wet sand, multi-stage polish, ceramic seal.",
+        price: 90, duration: 60 },
+      { id: "ceramic", category: "Core services", core: true, name: "Ceramic Coating",
+        desc: "Long-term gloss & paint protection.",
+        price: 300, duration: 240 },
+      { id: "engine", category: "Core services", core: true, name: "Engine Bay Cleaning",
+        desc: "Degrease, detail & dress safely.",
+        price: 50, duration: 45 },
+      { id: "polish", category: "Add-ons", core: true, name: "Polishing (Paint Correction)",
+        desc: "Machine polish to remove swirls and restore gloss. Final price depends on paint condition.",
+        price: 200, startingAt: true, duration: 180 },
+      { id: "trim", category: "Add-ons", name: "Trim Dressing",
+        desc: "Restores and protects faded exterior trim.",
+        price: 15, duration: 15 },
+      { id: "tire", category: "Add-ons", name: "Tire Dressing",
+        desc: "Deep black, long-lasting tire finish.",
+        price: 15, duration: 15 },
+      { id: "pethair", category: "Extra care", name: "Pet Hair Removal",
+        desc: "For heavier shedding that takes extra time to do right.",
+        price: 25, duration: 30 },
+      { id: "steam", category: "Extra care", name: "Steam Cleaning",
+        desc: "Deep sanitizing steam for seats, carpets and vents.",
+        price: 30, duration: 30 },
+    ],
 
-  // Optional: Stripe. Leave blank to run the payment page in demo mode.
-  // See README.md for how to connect real payments.
-  checkoutEndpoint: "",
-};
+    // Optional Stripe checkout endpoint. Blank = payment page runs in demo mode (see README).
+    checkoutEndpoint: "",
+  };
+
+  if (typeof module !== "undefined" && module.exports) module.exports = SHOP;
+  else root.SHOP = SHOP;
+})(this);

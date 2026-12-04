@@ -1,105 +1,75 @@
-(() => {
+{
   const S = window.SHOP;
+  const C = window.BookingCore;
   const $ = (sel) => document.querySelector(sel);
   const money = (n) => "$" + n.toFixed(2).replace(/\.00$/, "");
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const STEPS = ["services", "schedule", "payment", "done"];
-  const BOOKINGS_KEY = "detail_bookings_v1";
+  const BOOKINGS_KEY = "peakshine_bookings_v1";
 
   const state = {
     step: "services",
     vehicle: S.vehicles[0].id,
     selected: new Set(),
-    date: null,        // Date at local midnight
-    time: null,        // minutes from midnight
-    viewMonth: null,   // Date (1st of month)
+    newCustomer: false,
+    date: null,
+    time: null,
+    viewMonth: null,
   };
 
-  // ---------- Pricing ----------
-  const vehicleObj = () => S.vehicles.find((v) => v.id === state.vehicle);
-  const priceOf = (svc) => Math.round(svc.price * vehicleObj().multiplier);
-  const chosen = () => S.services.filter((s) => state.selected.has(s.id));
-  const total = () => chosen().reduce((t, s) => t + priceOf(s), 0);
-  const duration = () => chosen().reduce((t, s) => t + s.duration, 0);
-  const deposit = () => Math.round(total() * S.depositRate * 100) / 100;
+  // When the site is served by the assistant server (see server/), availability is shared
+  // with phone/text bookings. Opened on its own, it runs in demo mode.
+  let serverBusy = null;
+  fetch("api/busy").then((r) => (r.ok ? r.json() : null)).then((b) => { serverBusy = b; }).catch(() => {});
 
+  // ---------- Pricing ----------
+  const q = () => C.quote(S, [...state.selected], state.vehicle, state.newCustomer);
+  const priceLabel = (s) => money(C.priceOf(s, state.vehicle)) + (s.startingAt ? "+" : "");
   const fmtDur = (m) => {
     const h = Math.floor(m / 60), r = m % 60;
     return [h ? `${h} hr` : "", r ? `${r} min` : ""].filter(Boolean).join(" ");
   };
-  const fmtTime = (mins) => {
-    const h = Math.floor(mins / 60), m = mins % 60;
-    const ap = h >= 12 ? "PM" : "AM";
-    return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${ap}`;
-  };
   const fmtDate = (d) => d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-  const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
   // ---------- Availability ----------
-  const loadBookings = () => {
-    try { return JSON.parse(localStorage.getItem(BOOKINGS_KEY)) || []; } catch { return []; }
-  };
-  const saveBooking = (b) => {
-    const all = loadBookings(); all.push(b);
-    try { localStorage.setItem(BOOKINGS_KEY, JSON.stringify(all)); } catch {}
-  };
+  const loadLocal = () => { try { return JSON.parse(localStorage.getItem(BOOKINGS_KEY)) || []; } catch { return []; } };
+  const saveLocal = (b) => { try { localStorage.setItem(BOOKINGS_KEY, JSON.stringify(loadLocal().concat(b))); } catch {} };
 
-  // Placeholder "already booked" blocks so the calendar looks realistic.
-  // Replace with real bookings from your backend when you have one.
-  const seededBusy = (d) => {
+  // Demo-only placeholder bookings so the calendar looks realistic without a server.
+  const demoBusy = (d) => {
     let seed = d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate();
     const rand = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
     const hrs = S.hours[d.getDay()];
     if (!hrs) return [];
-    const busy = [];
-    const n = Math.floor(rand() * 3);
-    for (let i = 0; i < n; i++) {
-      const start = (hrs[0] + Math.floor(rand() * (hrs[1] - hrs[0] - 1))) * 60;
-      busy.push([start, start + 60 + Math.floor(rand() * 3) * 60]);
-    }
-    return busy;
-  };
-
-  const busyBlocks = (d) => {
-    const key = dateKey(d);
-    return seededBusy(d).concat(
-      loadBookings().filter((b) => b.date === key).map((b) => [b.time, b.time + b.duration])
-    );
-  };
-
-  const slotsFor = (d) => {
-    const hrs = S.hours[d.getDay()];
-    if (!hrs) return [];
-    const dur = duration();
-    const open = hrs[0] * 60, close = hrs[1] * 60;
-    const earliest = Date.now() + S.minLeadHours * 3600e3;
-    const busy = busyBlocks(d);
     const out = [];
-    for (let t = open; t + dur <= close; t += S.slotIntervalMinutes) {
-      const when = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, t).getTime();
-      if (when < earliest) continue;
-      if (busy.some(([s, e]) => t < e && t + dur > s)) continue;
-      out.push(t);
+    for (let i = 0, n = Math.floor(rand() * 3); i < n; i++) {
+      const start = (hrs[0] + Math.floor(rand() * (hrs[1] - hrs[0] - 1))) * 60;
+      out.push([start, start + 60 + Math.floor(rand() * 3) * 60]);
     }
     return out;
   };
+  const busyBlocks = (d) => {
+    const key = C.dateKey(d);
+    if (serverBusy) return serverBusy[key] || [];
+    return demoBusy(d).concat(loadLocal().filter((b) => b.date === key).map((b) => [b.time, b.time + b.duration]));
+  };
+  const slotsFor = (d) => C.slotsFor(S, d, q().duration, busyBlocks(d), Date.now());
 
-  const today = startOfDay(new Date());
+  const today = new Date(); today.setHours(0, 0, 0, 0);
   const lastDay = new Date(today); lastDay.setDate(lastDay.getDate() + S.daysAhead);
-  const dayBookable = (d) => d >= today && d <= lastDay && slotsFor(d).length > 0;
 
-  // ---------- Render: services ----------
+  // ---------- Services ----------
   function renderVehicles() {
     const el = $("#vehicle-picker");
     el.innerHTML = "";
+    const sized = S.services.find((s) => typeof s.price === "object");
     S.vehicles.forEach((v) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "vehicle";
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(v.id === state.vehicle));
-      const pct = Math.round((v.multiplier - 1) * 100);
-      b.innerHTML = `${v.label}<small>${pct ? `+${pct}%` : "Base price"}</small>`;
+      b.innerHTML = `${esc(v.label)}<small>${sized ? `Interior/Exterior ${money(sized.price[v.id])}` : ""}</small>`;
       b.onclick = () => { state.vehicle = v.id; renderVehicles(); renderServices(); renderSummary(); };
       el.appendChild(b);
     });
@@ -108,8 +78,7 @@
   function renderServices() {
     const el = $("#service-list");
     el.innerHTML = "";
-    const cats = [...new Set(S.services.map((s) => s.category))];
-    cats.forEach((cat) => {
+    [...new Set(S.services.map((s) => s.category))].forEach((cat) => {
       const t = document.createElement("div");
       t.className = "cat-title"; t.textContent = cat;
       const grid = document.createElement("div");
@@ -122,14 +91,14 @@
         b.innerHTML = `
           <span class="s-check">✓</span>
           <div class="s-top">
-            <span class="s-name">${s.name}${s.popular ? '<span class="badge">Popular</span>' : ""}</span>
-            <span class="s-price">${money(priceOf(s))}</span>
+            <span class="s-name">${esc(s.name)}</span>
+            <span class="s-price">${priceLabel(s)}</span>
           </div>
-          <span class="s-desc">${s.desc}</span>
-          <span class="s-dur">⏱ ${fmtDur(s.duration)}</span>`;
+          <span class="s-desc">${esc(s.desc)}</span>
+          <span class="s-dur">About ${fmtDur(s.duration)}</span>`;
         b.onclick = () => {
           state.selected.has(s.id) ? state.selected.delete(s.id) : state.selected.add(s.id);
-          state.time = null; // duration changed; re-pick time
+          state.time = null;
           b.setAttribute("aria-pressed", String(state.selected.has(s.id)));
           renderSummary();
         };
@@ -138,13 +107,16 @@
       el.append(t, grid);
     });
   }
+  $("#new-customer").addEventListener("change", (e) => { state.newCustomer = e.target.checked; renderSummary(); });
 
-  // ---------- Render: schedule ----------
+  // ---------- Schedule ----------
   function renderCalendar() {
     if (!state.viewMonth) {
-      const first = [...Array(S.daysAhead + 1).keys()]
-        .map((i) => { const d = new Date(today); d.setDate(d.getDate() + i); return d; })
-        .find(dayBookable) || today;
+      let first = today;
+      for (let i = 0; i <= S.daysAhead; i++) {
+        const d = new Date(today); d.setDate(d.getDate() + i);
+        if (slotsFor(d).length) { first = d; break; }
+      }
       state.viewMonth = new Date(first.getFullYear(), first.getMonth(), 1);
     }
     const vm = state.viewMonth;
@@ -166,7 +138,7 @@
       b.textContent = n;
       if (+d === +today) b.classList.add("today");
       if (state.date && +d === +state.date) b.classList.add("selected");
-      b.disabled = !dayBookable(d);
+      b.disabled = slotsFor(d).length === 0;
       b.setAttribute("aria-label", fmtDate(d) + (b.disabled ? " (unavailable)" : ""));
       b.onclick = () => { state.date = d; state.time = null; renderCalendar(); renderTimes(); renderSummary(); };
       grid.appendChild(b);
@@ -176,52 +148,54 @@
   function renderTimes() {
     const el = $("#times");
     el.innerHTML = "";
+    const hint = $("#times-hint");
     if (!state.date) {
       $("#times-heading").textContent = "Available times";
-      $("#times-hint").textContent = "Select a date to see open times.";
-      $("#times-hint").hidden = false;
+      hint.textContent = "Select a date to see open times.";
+      hint.hidden = false;
       return;
     }
     $("#times-heading").textContent = `Available times · ${fmtDate(state.date)}`;
     const slots = slotsFor(state.date);
-    $("#times-hint").hidden = slots.length > 0;
-    $("#times-hint").textContent = "No open times this day. Try another date.";
+    hint.hidden = slots.length > 0;
+    hint.textContent = "No open times this day. Try another date.";
     slots.forEach((t) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "time" + (state.time === t ? " selected" : "");
-      b.textContent = fmtTime(t);
+      b.textContent = C.fmtTime(t);
       b.onclick = () => { state.time = t; renderTimes(); renderSummary(); };
       el.appendChild(b);
     });
   }
-
   $("#cal-prev").onclick = () => { state.viewMonth = new Date(state.viewMonth.getFullYear(), state.viewMonth.getMonth() - 1, 1); renderCalendar(); };
   $("#cal-next").onclick = () => { state.viewMonth = new Date(state.viewMonth.getFullYear(), state.viewMonth.getMonth() + 1, 1); renderCalendar(); };
 
   // ---------- Summary ----------
   function renderSummary() {
-    const items = chosen();
-    $("#summary-items").innerHTML = items.length
-      ? items.map((s) => `<div class="sum-line"><span>${s.name}</span><span>${money(priceOf(s))}</span></div>`).join("")
+    const qt = q();
+    $("#summary-items").innerHTML = qt.items.length
+      ? qt.items.map((s) => `<div class="sum-line"><span>${esc(s.name)}</span><span>${money(s.price)}${s.startingAt ? "+" : ""}</span></div>`).join("")
+        + (qt.discount ? `<div class="sum-line discount"><span>New customer 15% off</span><span>−${money(qt.discount)}</span></div>` : "")
       : `<div class="empty">No services selected yet.</div>`;
 
     const meta = [];
-    if (items.length) meta.push(`🚗 ${vehicleObj().label}`, `⏱ Approx. ${fmtDur(duration())}`);
-    if (state.date) meta.push(`📅 ${fmtDate(state.date)}`);
-    if (state.time != null) meta.push(`🕒 ${fmtTime(state.time)} – ${fmtTime(state.time + duration())}`);
-    $("#summary-meta").innerHTML = meta.map((m) => `<span>${m}</span>`).join("");
+    if (qt.items.length) meta.push(S.vehicles.find((v) => v.id === state.vehicle).label, `About ${fmtDur(qt.duration)}`);
+    if (state.date) meta.push(fmtDate(state.date));
+    if (state.time != null) meta.push(`${C.fmtTime(state.time)} – ${C.fmtTime(state.time + qt.duration)}`);
+    $("#summary-meta").innerHTML = meta.map((m) => `<span>${esc(m)}</span>`).join("");
 
-    $("#summary-total").textContent = money(total());
-    $("#summary-deposit").textContent = items.length ? `20% deposit: ${money(deposit())}` : "";
-    $("#amt-deposit").textContent = money(deposit());
-    $("#amt-full").textContent = money(total());
+    $("#summary-total").textContent = money(qt.total) + (qt.startingAt ? "+" : "");
+    $("#summary-deposit").textContent = qt.items.length ? `20% deposit: ${money(qt.deposit)}` : "";
+    $("#amt-deposit").textContent = money(qt.deposit);
+    $("#amt-full").textContent = money(qt.total);
+    $("#core-hint").hidden = !(qt.items.length && !qt.hasCore);
     updatePayButton();
 
     const next = $("#next-btn");
     if (state.step === "services") {
       next.textContent = "Choose date & time";
-      next.disabled = items.length === 0;
+      next.disabled = !qt.hasCore;
     } else if (state.step === "schedule") {
       next.textContent = "Continue to payment";
       next.disabled = state.date == null || state.time == null;
@@ -245,7 +219,6 @@
     renderSummary();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
-
   $("#next-btn").onclick = () => {
     if (state.step === "services") go("schedule");
     else if (state.step === "schedule") go("payment");
@@ -257,8 +230,8 @@
 
   // ---------- Payment ----------
   const form = $("#pay-form");
-  const payType = () => form.ownerDocument.querySelector('input[name="payType"]:checked').value;
-  const amountDue = () => (payType() === "full" ? total() : deposit());
+  const payType = () => document.querySelector('input[name="payType"]:checked').value;
+  const amountDue = () => (payType() === "full" ? q().total : q().deposit);
   function updatePayButton() {
     $("#pay-btn").textContent = `Pay ${money(amountDue())}${payType() === "deposit" ? " deposit" : ""}`;
   }
@@ -286,99 +259,108 @@
   function validate() {
     const f = form;
     const checks = {
-      name: f.name.value.trim().length > 1,
-      phone: f.phone.value.replace(/\D/g, "").length >= 10,
-      email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value),
-      address: f.address.value.trim().length > 4,
-      card: luhn(f.card.value.replace(/\D/g, "")),
-      exp: (() => {
+      name: () => f.name.value.trim().length > 1,
+      phone: () => f.phone.value.replace(/\D/g, "").length >= 10,
+      email: () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value),
+      address: () => f.address.value.trim().length > 4,
+      card: () => luhn(f.card.value.replace(/\D/g, "")),
+      exp: () => {
         const m = f.exp.value.match(/^(\d{2}) \/ (\d{2})$/);
         if (!m) return false;
         const mo = +m[1], yr = 2000 + +m[2];
         return mo >= 1 && mo <= 12 && new Date(yr, mo, 1) > new Date();
-      })(),
-      cvc: /^\d{3,4}$/.test(f.cvc.value),
+      },
+      cvc: () => /^\d{3,4}$/.test(f.cvc.value),
     };
     // In Stripe mode the card fields are removed, so only contact info is checked.
-    const live = Object.entries(checks).filter(([k]) => f[k]);
-    live.forEach(([k, ok]) => f[k].classList.toggle("invalid", !ok));
-    return live.every(([, ok]) => ok);
+    const results = Object.entries(checks).filter(([k]) => f[k]).map(([k, fn]) => [k, fn()]);
+    results.forEach(([k, ok]) => f[k].classList.toggle("invalid", !ok));
+    return results.every(([, ok]) => ok);
   }
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     $("#form-error").textContent = "";
-    if (!validate()) {
-      $("#form-error").textContent = "Please check the highlighted fields.";
-      return;
-    }
+    if (!validate()) { $("#form-error").textContent = "Please check the highlighted fields."; return; }
     const btn = $("#pay-btn");
     btn.disabled = true; btn.textContent = "Processing…";
-
+    const qt = q();
     const booking = {
-      id: "BK" + Date.now().toString(36).toUpperCase(),
-      services: chosen().map((s) => s.name),
-      vehicle: vehicleObj().label,
-      date: dateKey(state.date),
+      serviceIds: [...state.selected],
+      services: qt.items.map((s) => s.name),
+      vehicle: state.vehicle,
+      newCustomer: state.newCustomer,
+      date: C.dateKey(state.date),
       time: state.time,
-      duration: duration(),
-      total: total(),
+      duration: qt.duration,
+      total: qt.total,
       paid: amountDue(),
       payType: payType(),
+      source: "website",
       customer: { name: form.name.value.trim(), email: form.email.value.trim(), phone: form.phone.value.trim(), address: form.address.value.trim() },
     };
-
     try {
       if (S.checkoutEndpoint) {
-        const res = await fetch(S.checkoutEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(booking),
-        });
+        const res = await fetch(S.checkoutEndpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(booking) });
         if (!res.ok) throw new Error("Checkout failed");
-        const { url } = await res.json();
-        window.location.href = url; // redirect to Stripe Checkout
+        window.location.href = (await res.json()).url; // Stripe Checkout
         return;
       }
-      await new Promise((r) => setTimeout(r, 1200)); // demo: simulate processing
-      saveBooking(booking);
-      showConfirmation(booking);
+      await new Promise((r) => setTimeout(r, 1000)); // demo: simulated card processing
+      let saved;
+      if (serverBusy) {
+        const res = await fetch("api/bookings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(booking) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Booking failed");
+        saved = data;
+        serverBusy[booking.date] = (serverBusy[booking.date] || []).concat([[booking.time, booking.time + booking.duration]]);
+      } else {
+        saved = { ...booking, id: "PS" + Date.now().toString(36).toUpperCase() };
+        saveLocal(saved);
+      }
+      showConfirmation(saved);
     } catch (err) {
-      $("#form-error").textContent = "Payment could not be completed. Please try again.";
+      $("#form-error").textContent = err.message === "That time was just taken"
+        ? "Sorry, that time was just booked. Please go back and pick another."
+        : "Payment could not be completed. Please try again.";
     } finally {
       btn.disabled = false; updatePayButton();
     }
   });
 
   function showConfirmation(b) {
-    const balance = b.total - b.paid;
-    $("#confirm-text").textContent = `Thanks, ${b.customer.name.split(" ")[0]}! A confirmation has been sent to ${b.customer.email}.`;
+    $("#confirm-text").textContent = `Thanks, ${b.customer.name.split(" ")[0]}! We'll see you then. Questions? Call or text ${S.phone}.`;
     $("#confirm-details").innerHTML = `
-      <div class="sum-line"><span class="muted">Booking #</span><strong>${b.id}</strong></div>
-      <div class="sum-line"><span class="muted">When</span><span>${fmtDate(state.date)}, ${fmtTime(b.time)}</span></div>
-      <div class="sum-line"><span class="muted">Services</span><span>${b.services.join(", ")}</span></div>
+      <div class="sum-line"><span class="muted">Booking #</span><strong>${esc(b.id)}</strong></div>
+      <div class="sum-line"><span class="muted">When</span><span>${esc(fmtDate(state.date))}, ${C.fmtTime(b.time)}</span></div>
+      <div class="sum-line"><span class="muted">Where</span><span>${esc(b.customer.address)}</span></div>
+      <div class="sum-line"><span class="muted">Services</span><span>${esc(b.services.join(", "))}</span></div>
       <div class="sum-line"><span class="muted">Paid today</span><span>${money(b.paid)}</span></div>
-      <div class="sum-line"><span class="muted">Balance due at service</span><strong>${money(balance)}</strong></div>`;
+      <div class="sum-line"><span class="muted">Balance due at service</span><strong>${money(b.total - b.paid)}</strong></div>`;
     go("done");
   }
 
   $("#book-again").onclick = () => {
     state.selected.clear(); state.date = null; state.time = null; state.viewMonth = null;
+    state.newCustomer = false; $("#new-customer").checked = false;
     form.reset();
     renderServices();
     go("services");
   };
 
   // ---------- Init ----------
-  document.title = `Book a Detail · ${S.name}`;
-  $("#brand-name").textContent = S.name;
-  $("#hero-tagline").textContent = S.tagline;
-  $("#header-phone").textContent = S.phone;
-  $("#header-phone").href = "tel:" + S.phone.replace(/\D/g, "");
-  $("#footer-text").textContent = `© ${new Date().getFullYear()} ${S.name} · ${S.phone} · ${S.email}`;
+  const bookingNumber = S.aiPhone || S.phone;
+  const digits = bookingNumber.replace(/\D/g, "");
+  const intl = digits.length === 10 ? "+1" + digits : "+" + digits;
+  document.querySelectorAll('[data-contact="tel"]').forEach((a) => (a.href = "tel:" + intl));
+  document.querySelectorAll('[data-contact="sms"]').forEach((a) => (a.href = "sms:" + intl + "?body=" + encodeURIComponent("Hi! I'd like to book a detail.")));
+  $("#assistant-number").textContent = bookingNumber;
+  $("#footer-phone").textContent = bookingNumber;
+  $("#hero-area").textContent = S.area;
+  $("#hero-intro").textContent = S.intro;
   $("#demo-note").hidden = !!S.checkoutEndpoint;
   if (S.checkoutEndpoint) $("#card-fields").remove(); // card entry happens on Stripe's page
   renderVehicles();
   renderServices();
   go("services");
-})();
+}
