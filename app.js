@@ -41,7 +41,7 @@
   };
   const saveBooking = (b) => {
     const all = loadBookings(); all.push(b);
-    localStorage.setItem(BOOKINGS_KEY, JSON.stringify(all));
+    try { localStorage.setItem(BOOKINGS_KEY, JSON.stringify(all)); } catch {}
   };
 
   // Placeholder "already booked" blocks so the calendar looks realistic.
