@@ -17,10 +17,22 @@
     viewMonth: null,
   };
 
-  // When the site is served by the assistant server (see server/), availability is shared
-  // with phone/text bookings. Opened on its own, it runs in demo mode.
+  // Modes:
+  //  - live:    talking to the server (see server/): shared calendar with phone/text bookings
+  //  - offline: siteUrl is set (e.g. the Android app) but the server can't be reached; booking is paused
+  //  - demo:    no server configured; sample availability, bookings stay in this browser
+  const API = S.siteUrl ? S.siteUrl.replace(/\/?$/, "/") : "";
+  const squareOn = !!(S.square && S.square.applicationId && S.square.locationId);
   let serverBusy = null;
-  fetch("api/busy").then((r) => (r.ok ? r.json() : null)).then((b) => { serverBusy = b; }).catch(() => {});
+  let mode = "loading";
+  function connect() {
+    return fetch(API + "api/busy")
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((b) => { serverBusy = b; mode = "live"; })
+      .catch(() => { mode = S.siteUrl ? "offline" : "demo"; })
+      .finally(() => { $("#offline").hidden = mode !== "offline"; state.viewMonth = null; if (state.step === "schedule") { renderCalendar(); renderTimes(); } renderSummary(); });
+  }
+  connect();
 
   // ---------- Pricing ----------
   const q = () => C.quote(S, [...state.selected], state.vehicle, state.newCustomer);
@@ -50,10 +62,11 @@
   };
   const busyBlocks = (d) => {
     const key = C.dateKey(d);
-    if (serverBusy) return serverBusy[key] || [];
+    if (mode === "live") return serverBusy[key] || [];
+    if (mode !== "demo") return null;
     return demoBusy(d).concat(loadLocal().filter((b) => b.date === key).map((b) => [b.time, b.time + b.duration]));
   };
-  const slotsFor = (d) => C.slotsFor(S, d, q().duration, busyBlocks(d), Date.now());
+  const slotsFor = (d) => { const busy = busyBlocks(d); return busy ? C.slotsFor(S, d, q().duration, busy, Date.now()) : []; };
 
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const lastDay = new Date(today); lastDay.setDate(lastDay.getDate() + S.daysAhead);
@@ -195,7 +208,7 @@
     const next = $("#next-btn");
     if (state.step === "services") {
       next.textContent = "Choose date & time";
-      next.disabled = !qt.hasCore;
+      next.disabled = !qt.hasCore || mode === "offline";
     } else if (state.step === "schedule") {
       next.textContent = "Continue to payment";
       next.disabled = state.date == null || state.time == null;
@@ -216,6 +229,7 @@
     $("#hero").hidden = step !== "services";
     $("#summary").hidden = step === "done";
     if (step === "schedule") { renderCalendar(); renderTimes(); }
+    if (step === "payment") setupPayment();
     renderSummary();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -230,6 +244,35 @@
 
   // ---------- Payment ----------
   const form = $("#pay-form");
+  let squareCard = null; // Square's secure card field (card details never touch our code)
+
+  const squareScript = () => S.square.applicationId.startsWith("sandbox-")
+    ? "https://sandbox.web.squarecdn.com/v1/square.js"
+    : "https://web.squarecdn.com/v1/square.js";
+  const loadScript = (src) => new Promise((resolve, reject) => {
+    if (window.Square) return resolve();
+    const el = document.createElement("script");
+    el.src = src; el.onload = resolve; el.onerror = () => reject(new Error("Square failed to load"));
+    document.head.appendChild(el);
+  });
+
+  async function setupPayment() {
+    const live = squareOn && mode === "live";
+    $("#card-fields").hidden = live;
+    $("#square-wrap").hidden = !live;
+    $("#demo-note").hidden = live;
+    $("#secure-note").hidden = !live;
+    if (!live || squareCard) return;
+    try {
+      await loadScript(squareScript());
+      const payments = window.Square.payments(S.square.applicationId, S.square.locationId);
+      squareCard = await payments.card();
+      await squareCard.attach("#square-card");
+    } catch (err) {
+      console.error(err);
+      $("#form-error").textContent = "Card payments couldn't load. Please refresh, or call or text us to book.";
+    }
+  }
   const payType = () => document.querySelector('input[name="payType"]:checked').value;
   const amountDue = () => (payType() === "full" ? q().total : q().deposit);
   function updatePayButton() {
@@ -272,8 +315,9 @@
       },
       cvc: () => /^\d{3,4}$/.test(f.cvc.value),
     };
-    // In Stripe mode the card fields are removed, so only contact info is checked.
-    const results = Object.entries(checks).filter(([k]) => f[k]).map(([k, fn]) => [k, fn()]);
+    // With Square, Square's own field checks the card, so only contact info is checked here.
+    const useSquare = !$("#square-wrap").hidden;
+    const results = Object.entries(checks).filter(([k]) => !(useSquare && ["card", "exp", "cvc"].includes(k))).map(([k, fn]) => [k, fn()]);
     results.forEach(([k, ok]) => f[k].classList.toggle("invalid", !ok));
     return results.every(([, ok]) => ok);
   }
@@ -300,21 +344,39 @@
       customer: { name: form.name.value.trim(), email: form.email.value.trim(), phone: form.phone.value.trim(), address: form.address.value.trim() },
     };
     try {
-      if (S.checkoutEndpoint) {
-        const res = await fetch(S.checkoutEndpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(booking) });
-        if (!res.ok) throw new Error("Checkout failed");
-        window.location.href = (await res.json()).url; // Stripe Checkout
-        return;
-      }
-      await new Promise((r) => setTimeout(r, 1000)); // demo: simulated card processing
       let saved;
-      if (serverBusy) {
-        const res = await fetch("api/bookings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(booking) });
+      if (mode === "live") {
+        let endpoint = "api/bookings"; // no Square yet: booked, nothing charged
+        if (squareOn) {
+          if (!squareCard) throw new Error("Card payments aren't ready. Please refresh and try again.");
+          const [given, ...rest] = booking.customer.name.split(" ");
+          const tokenResult = await squareCard.tokenize({
+            amount: booking.paid.toFixed(2),
+            currencyCode: "USD",
+            intent: "CHARGE",
+            customerInitiated: true,
+            sellerKeyedIn: false,
+            billingContact: {
+              givenName: given, familyName: rest.join(" "),
+              email: booking.customer.email, phone: booking.customer.phone,
+              addressLines: [booking.customer.address], countryCode: "US",
+            },
+          });
+          if (tokenResult.status !== "OK") throw new Error("Please check your card details.");
+          booking.sourceId = tokenResult.token;
+          endpoint = "api/pay";
+        } else {
+          await new Promise((r) => setTimeout(r, 800));
+        }
+        const res = await fetch(API + endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(booking) });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Booking failed");
         saved = data;
         serverBusy[booking.date] = (serverBusy[booking.date] || []).concat([[booking.time, booking.time + booking.duration]]);
+      } else if (mode === "offline") {
+        throw new Error("You're offline. Please reconnect, or call or text us to book.");
       } else {
+        await new Promise((r) => setTimeout(r, 1000)); // demo: simulated card processing
         saved = { ...booking, id: "PS" + Date.now().toString(36).toUpperCase() };
         saveLocal(saved);
       }
@@ -322,7 +384,7 @@
     } catch (err) {
       $("#form-error").textContent = err.message === "That time was just taken"
         ? "Sorry, that time was just booked. Please go back and pick another."
-        : "Payment could not be completed. Please try again.";
+        : err instanceof TypeError || !err.message ? "Payment could not be completed. Please try again." : err.message;
     } finally {
       btn.disabled = false; updatePayButton();
     }
@@ -358,8 +420,7 @@
   $("#footer-phone").textContent = bookingNumber;
   $("#hero-area").textContent = S.area;
   $("#hero-intro").textContent = S.intro;
-  $("#demo-note").hidden = !!S.checkoutEndpoint;
-  if (S.checkoutEndpoint) $("#card-fields").remove(); // card entry happens on Stripe's page
+  $("#retry").onclick = connect;
   renderVehicles();
   renderServices();
   go("services");

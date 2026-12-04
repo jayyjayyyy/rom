@@ -72,8 +72,17 @@
         price: 30, duration: 30 },
     ],
 
-    // Optional Stripe checkout endpoint. Blank = payment page runs in demo mode (see README).
-    checkoutEndpoint: "",
+    // Where the server (server/) is hosted, e.g. "https://peakshine.onrender.com".
+    // The Android app needs this to reach your calendar and payments. The website can leave it blank.
+    siteUrl: "",
+
+    // Square card payments. Both values are public (safe to put here); the secret
+    // access token goes only on the server (SQUARE_ACCESS_TOKEN). Blank = demo mode, nothing charged.
+    // Sandbox IDs start with "sandbox-sq0idb-", live ones with "sq0idp-".
+    square: {
+      applicationId: "",
+      locationId: "",
+    },
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = SHOP;

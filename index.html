@@ -63,6 +63,11 @@
     </ol>
   </nav>
 
+  <div class="wrap offline" id="offline" hidden>
+    Can't reach Peak Shine right now. Check your connection, or call or text us to book.
+    <button class="btn btn-ghost" id="retry" type="button">Try again</button>
+  </div>
+
   <main class="wrap layout">
     <div class="content">
 
@@ -140,10 +145,14 @@
               <label>CVC<input name="cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4" required /></label>
             </div>
           </div>
+          <div id="square-wrap" class="form-group" hidden>
+            <h3>Card details</h3>
+            <div id="square-card"></div>
+          </div>
           <p class="form-error" id="form-error" role="alert"></p>
           <button class="btn btn-primary btn-block" type="submit" id="pay-btn">Pay</button>
-          <p class="secure-note">Payments are encrypted and processed securely.</p>
-          <p class="demo-note" id="demo-note">Demo mode: no card will be charged. Connect Stripe to take real payments (see README).</p>
+          <p class="secure-note" id="secure-note">Payments are processed securely by Square.</p>
+          <p class="demo-note" id="demo-note">Demo mode: no card will be charged. Connect Square to take real payments (see README).</p>
         </form>
       </section>
 

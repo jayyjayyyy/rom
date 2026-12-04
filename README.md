@@ -11,12 +11,13 @@ Both channels share one calendar, so a time booked by phone disappears from the 
 index.html, styles.css, app.js   the website
 config.js                        YOUR business details, services, prices, hours (edit this)
 booking-core.js                  pricing + availability rules, shared by site and assistant
-server/                          hosts the site and runs the phone/text assistant
+server/                          hosts the site, takes Square payments, runs the phone/text assistant
+android-app/                     the Android app (the same booking site, packaged with Capacitor)
 ```
 
 ## Edit your business details
 
-Everything lives in **`config.js`**: name, phone, hours, services and prices (Interior/Exterior use car/SUV/truck prices), deposit %, new-customer discount, and `aiPhone` (your Twilio number once you have one). The site and the assistant both read it.
+Everything lives in **`config.js`**: name, phone, hours, services and prices (Interior/Exterior use car/SUV/truck prices), deposit %, new-customer discount, `aiPhone` (your Twilio number once you have one), `siteUrl` (where the server is hosted) and your Square IDs. The site, the app and the assistant all read it.
 
 The open hours are placeholders (Mon–Fri 8am–6pm, Sat 9am–3pm, closed Sunday). **Set your real hours.** Job lengths are estimates too.
 
@@ -49,6 +50,7 @@ You need three accounts: **Anthropic** (the AI), **Twilio** (the phone number), 
    | `OWNER_PHONE` | your cell, e.g. `+15186874629` (gets a text for every booking) |
    | `DATA_DIR` | a **persistent disk** path; bookings are saved here as JSON |
    | `SESSION_BUDGET_CENTS` | optional; spending cap per conversation, default `300` ($3) |
+   | `SQUARE_ACCESS_TOKEN` | your Square access token (see Payments) |
 
    Without a persistent disk, many hosts wipe files on each redeploy, and you would lose bookings.
 5. **Point Twilio at your server.** On the number's settings page:
@@ -67,12 +69,46 @@ You need three accounts: **Anthropic** (the AI), **Twilio** (the phone number), 
 
 **Costs:** Twilio charges a few dollars a month for the number, plus per minute and per text. Claude usage is billed per conversation on your Anthropic account. A typical booking costs a small fraction of the per-conversation cap.
 
-## Payments (website)
+## Payments with Square (website and app)
 
-The card form is in **demo mode** and charges nothing. To take real payments:
-1. Add an endpoint that creates a [Stripe Checkout Session](https://stripe.com/docs/payments/checkout) for the amount in the posted booking JSON (`paid`), and returns `{ "url": session.url }`.
-2. Set `checkoutEndpoint` in `config.js`.
+Until Square is connected, the card form is in **demo mode** and charges nothing. With Square connected:
 
-The card fields then disappear, and customers pay on Stripe's page. Never collect real card numbers in your own form.
+- The customer types their card into **Square's own secure card field**. Card numbers never touch your server.
+- The server charges the deposit or full amount. It always recalculates the price itself, then books the slot.
+- If two people pay for the same time at the same moment, the second payment is **refunded automatically**. If a refund ever fails, you get a text.
+- Square sends the money to your Square account like any other sale, and it shows in your Square Dashboard.
 
-Bookings and payments are recorded as `server/data/bookings.json` (or under `DATA_DIR`).
+**Set up:**
+1. Sign in at developer.squareup.com with your Square account and create an application.
+2. Test first with the **Sandbox** credentials:
+   - In `config.js`, set `square.applicationId` (`sandbox-sq0idb-...`) and `square.locationId`.
+   - On the server, set the environment variable `SQUARE_ACCESS_TOKEN` to the sandbox access token.
+   - Pay with Square's test card `4111 1111 1111 1111`, any future expiry, any CVC, ZIP `12345`.
+3. To go live, swap in your **Production** application ID (`sq0idp-...`), location ID and access token.
+
+The access token is secret. Keep it only in the server's environment variables, never in `config.js`.
+
+Phone and text bookings still pay at the appointment.
+
+Bookings and payments are recorded in `server/data/bookings.json` (or under `DATA_DIR`).
+
+## Android app
+
+`android-app/` packages the booking site as an Android app called **Peak Shine**, with your icon and splash screen. Its Call and Text buttons open the phone's dialer and messaging app.
+
+**Before you publish the app, host the server and set `siteUrl`** in `config.js` (e.g. `https://peakshine.onrender.com`). The app needs it to reach your live calendar and Square. Without it, the app runs in demo mode. With it, if the phone is offline, the app says so and points customers to call or text, instead of booking.
+
+**Build** (needs Node.js, JDK 21 and the Android SDK, or just install Android Studio):
+```bash
+cd android-app
+npm install
+npm run apk        # test build: android/app/build/outputs/apk/debug/app-debug.apk
+```
+Install the test APK on a phone by opening the file and allowing "install unknown apps".
+
+After any change to the website or `config.js`, run `npm run sync` (or `npm run apk`). That copies the site into the app.
+
+**Google Play:** Play needs a signed release bundle.
+1. Open `android-app/android` in Android Studio.
+2. Choose **Build → Generate Signed App Bundle**. Create an upload key and back it up: losing it means you can't update the app.
+3. Upload the `.aab` in the Google Play Console. There is a one-time $25 developer fee, and Play asks for a privacy policy, because the app collects names, phone numbers and addresses.

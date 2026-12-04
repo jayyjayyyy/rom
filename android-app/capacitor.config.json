@@ -1,0 +1,9 @@
+{
+  "appId": "com.peakshinedetailing.booking",
+  "appName": "Peak Shine",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0a1a3a"
+  }
+}

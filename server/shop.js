@@ -50,7 +50,7 @@ const SERVICES = new Set(SHOP.services.map((s) => s.id));
 
 // Validates and saves a booking. Prices are always recomputed here, never trusted from the caller.
 // Bookings are written synchronously, so two requests can't take the same slot.
-export function createBooking({ serviceIds, vehicle, newCustomer, date, time, customer, source, payment }) {
+export function checkBooking({ serviceIds, vehicle, newCustomer, date, time }) {
   if (!Array.isArray(serviceIds) || !serviceIds.length || !serviceIds.every((id) => SERVICES.has(id)))
     throw new Error("Unknown service");
   if (!VEHICLES.has(vehicle)) throw new Error("Unknown vehicle type");
@@ -58,9 +58,16 @@ export function createBooking({ serviceIds, vehicle, newCustomer, date, time, cu
   const quote = Core.quote(SHOP, serviceIds, vehicle, !!newCustomer);
   if (!quote.hasCore) throw new Error("Add-ons need at least one core service");
   if (!openSlots(date, quote.duration).includes(time)) throw new Error("That time was just taken");
+  return quote;
+}
+
+export const newBookingId = () => "PS" + Date.now().toString(36).toUpperCase();
+
+export function createBooking({ id, serviceIds, vehicle, newCustomer, date, time, customer, source, payment }) {
+  const quote = checkBooking({ serviceIds, vehicle, newCustomer, date, time });
 
   const booking = {
-    id: "PS" + Date.now().toString(36).toUpperCase(),
+    id: id || newBookingId(),
     createdAt: new Date().toISOString(),
     status: "confirmed",
     source,

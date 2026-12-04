@@ -260,3 +260,5 @@ svg { width: 18px; height: 18px; fill: currentColor; flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .assistant-btns .btn, .stepper li { white-space: nowrap; }
 @media (max-width: 600px) { .assistant-btns .btn { padding: 12px 8px; font-size: .98rem; } .stepper li { font-size: .95rem; } }
+#square-card { min-height: 90px; }
+.offline { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; padding: 12px 16px; border-radius: 10px; background: #fff5dd; border: 1px solid #f1d48f; color: #6b4600; }
