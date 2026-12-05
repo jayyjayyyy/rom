@@ -15,7 +15,10 @@ export class Fx {
 
   arc(pos, angle, range, arcDeg, color) {
     const arc = THREE.MathUtils.degToRad(Math.min(arcDeg, 359.9));
-    const geo = new THREE.RingGeometry(range * 0.35, range, 24, 1, -arc / 2, arc);
+    const key = `${range}|${arcDeg}`;
+    this.arcGeos ||= new Map();
+    if (!this.arcGeos.has(key)) this.arcGeos.set(key, share(new THREE.RingGeometry(range * 0.35, range, 24, 1, -arc / 2, arc)));
+    const geo = this.arcGeos.get(key);
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.rotation.x = -Math.PI / 2; m.rotation.z = angle; // angle measured from +x toward +z
     m.position.set(pos.x, 0.9, pos.z);

@@ -220,17 +220,45 @@ export class Game {
   // ================= frame =================
   frame() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.frameNo = (this.frameNo || 0) + 1;
+    if (this.level && this.char) this.ui.pollInput?.(); // read touches before moving, not a frame late
     if (!this.paused && this.level) this.update(dt);
+    this.watchFrameRate(dt);
     if (this.level) this.updateCamera(dt);
     if (this.quality === "high") this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     if (this.level) this.ui.frame(this, dt);
   }
 
-  get stats() { return computeStats(this.char, this.player.buffs); }
+  get stats() {
+    const key = this.frameNo + ":" + this.player.buffs.length;
+    if (this._statsKey !== key || this._statsChar !== this.char) { this._stats = computeStats(this.char, this.player.buffs); this._statsKey = key; this._statsChar = this.char; }
+    return this._stats;
+  }
+
+  // Taps on attack/abilities are remembered briefly, so a press made just before the
+  // cooldown ends still goes off instead of being swallowed.
+  queueBasic() { this.basicBuffer = 0.25; }
+  queueAbility(id) { if (!this.useAbility(id)) { const left = this.player?.cds[id] || 0; if (left > 0 && left < 0.35) { this.abilityBuffer = { id, t: 0.35 }; return true; } return false; } return true; }
+
+  // If High graphics can't keep up on this phone, drop to Low once (and say so).
+  watchFrameRate(dt) {
+    if (this.quality !== "high" || this.paused || !this.level || this.autoLowered) { this.slowFrames = 0; this.frameSamples = 0; return; }
+    this.frameSamples = (this.frameSamples || 0) + 1;
+    this.slowFrames = (this.slowFrames || 0) + (dt > 1 / 40 ? 1 : 0);
+    if (this.frameSamples >= 240) {
+      if (this.slowFrames > 150 && this.time > 6) {
+        this.autoLowered = true;
+        this.setQuality("low");
+        this.ui.toast("Switched to Low graphics for smoother play (Menu → Character)");
+      }
+      this.frameSamples = 0; this.slowFrames = 0;
+    }
+  }
 
   update(dt) {
     this.time += dt;
+    this.frameNo = (this.frameNo || 0) + 1;
     const p = this.player, ch = this.char;
     const st = this.stats;
 
@@ -260,8 +288,8 @@ export class Game {
         moving = true;
       } else {
         const len = Math.hypot(this.input.x, this.input.z);
-        if (len > 0.08) {
-          const k = Math.min(1, len);
+        if (len > 0.12) {
+          const k = Math.min(1, (len - 0.12) / 0.6 + 0.35); // full speed at ~70% tilt
           const dx = this.input.x / len, dz = this.input.z / len;
           const sp = st.speed * k * (p.slowT > 0 ? 0.55 : 1);
           this.level.move(p.pos, dx * sp * dt, dz * sp * dt, p.r);
@@ -270,12 +298,16 @@ export class Game {
         }
       }
       p.avatar.root.position.copy(p.pos);
-      p.avatar.root.rotation.y = lerpAngle(p.avatar.root.rotation.y, Math.atan2(p.face.x, p.face.z), Math.min(1, dt * 16));
+      p.aimT = Math.max(0, (p.aimT || 0) - dt);
+      const look = p.aimT > 0 && p.aim ? p.aim : p.face;
+      p.avatar.root.rotation.y = lerpAngle(p.avatar.root.rotation.y, Math.atan2(look.x, look.z), Math.min(1, dt * 22));
       p.avatar.update(dt, moving);
       p.avatar.root.visible = !(p.invisible > 0) || Math.sin(this.time * 30) > 0.3;
       p.invisible = Math.max(0, (p.invisible || 0) - dt);
 
-      if (this.input.attack) this.useAbility(CLASSES[ch.classId].basic, true);
+      this.basicBuffer = Math.max(0, (this.basicBuffer || 0) - dt);
+      if (this.input.attack || this.basicBuffer > 0) { if (this.useAbility(CLASSES[ch.classId].basic, true)) this.basicBuffer = 0; }
+      if (this.abilityBuffer) { this.abilityBuffer.t -= dt; if (this.useAbility(this.abilityBuffer.id) || this.abilityBuffer.t <= 0) this.abilityBuffer = null; }
       this.level.updateFlow(p.pos);
       this.level.reveal(p.pos);
       this.checkRooms();
@@ -298,7 +330,7 @@ export class Game {
     const p = this.player;
     const target = p.pos.clone().add(this.camOffset);
     if (!this.cam) this.cam = target.clone();
-    this.cam.lerp(target, Math.min(1, dt * 6));
+    this.cam.lerp(target, Math.min(1, dt * 9));
     this.camera.position.copy(this.cam);
     if (this.shake > 0) { this.shake -= dt; this.camera.position.x += rand(-0.25, 0.25); this.camera.position.z += rand(-0.25, 0.25); }
     this.camera.lookAt(this.cam.x - this.camOffset.x, 0.8, this.cam.z - this.camOffset.z);
@@ -401,7 +433,10 @@ export class Game {
     // Aim at the nearest enemy, otherwise straight ahead.
     const tgt = this.autoTarget(basic ? 13 : 15);
     let dir = { x: p.face.x, z: p.face.z };
-    if (tgt) { const dx = tgt.pos.x - p.pos.x, dz = tgt.pos.z - p.pos.z, l = Math.hypot(dx, dz) || 1; dir = { x: dx / l, z: dz / l }; p.face = dir; }
+    if (tgt) { const dx = tgt.pos.x - p.pos.x, dz = tgt.pos.z - p.pos.z, l = Math.hypot(dx, dz) || 1; dir = { x: dx / l, z: dz / l }; }
+    // Face the target for a moment (not permanently), so running while attacking stays smooth.
+    p.aim = dir; p.aimT = basic ? 0.22 : 0.35;
+    if (!this.isMoving()) p.face = dir;
     p.avatar.attack();
     this.runEffects(a.effects, dir, tgt, pow.dmgMul);
     if (!basic) this.ui.abilityFired(id);
@@ -492,6 +527,8 @@ export class Game {
       }
     }
   }
+
+  isMoving() { return Math.hypot(this.input.x, this.input.z) > 0.12; }
 
   later(t, fn) { if (t <= 0) fn(); else this.timers.push({ t, fn }); }
 

@@ -88,7 +88,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 @keyframes glow { 50% { box-shadow: 0 4px 26px #ff7a2aaa; } }
 
 #floaters { position: absolute; inset: 0; overflow: hidden; }
-.fl { position: absolute; font-weight: 800; font-size: 15px; text-shadow: 0 2px 3px #000, 0 0 2px #000; white-space: nowrap; transform: translate(-50%, -50%); pointer-events: none; }
+.fl { position: absolute; left: 0; top: 0; font-weight: 800; font-size: 15px; text-shadow: 0 2px 3px #000, 0 0 2px #000; white-space: nowrap; pointer-events: none; will-change: transform, opacity; }
 .fl.dmg { color: #fff; } .fl.crit { color: #ffd84a; font-size: 21px; } .fl.hurt { color: #ff5a4a; }
 .fl.heal { color: #6aff8a; } .fl.mana { color: #7ab0ff; } .fl.gold { color: var(--gold); font-size: 13px; } .fl.info { color: #ffb0ff; font-size: 14px; }
 

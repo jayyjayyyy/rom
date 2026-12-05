@@ -58,7 +58,7 @@ export class Hud {
   bindButtons() {
     const g = () => this.game;
     const atk = $("#btn-attack");
-    atk.addEventListener("pointerdown", (e) => { e.preventDefault(); atk.setPointerCapture(e.pointerId); this.attackTouch = true; atk.classList.add("held"); });
+    atk.addEventListener("pointerdown", (e) => { e.preventDefault(); atk.setPointerCapture(e.pointerId); this.attackTouch = true; g().queueBasic(); atk.classList.add("held"); });
     const up = () => { this.attackTouch = false; atk.classList.remove("held"); };
     atk.addEventListener("pointerup", up); atk.addEventListener("pointercancel", up);
 
@@ -67,7 +67,7 @@ export class Hud {
       b.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         const id = g().char.slots[+b.dataset.slot];
-        if (!g().useAbility(id)) { b.classList.remove("denied"); void b.offsetWidth; b.classList.add("denied"); }
+        if (!g().queueAbility(id)) { b.classList.remove("denied"); void b.offsetWidth; b.classList.add("denied"); }
       });
     });
     document.querySelectorAll(".potion").forEach((b) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); g().usePotion(b.dataset.potion); }));
@@ -85,7 +85,8 @@ export class Hud {
       this.keys.add(k);
       const g = this.game;
       if (!g?.char || this.menus.open) { if (k === "escape" && this.menus.open && this.menus.closable) this.menus.close(); return; }
-      if (k === "1" || k === "2" || k === "3") g.useAbility(g.char.slots[+k - 1]);
+      if (k === "1" || k === "2" || k === "3") g.queueAbility(g.char.slots[+k - 1]);
+      if (k === " " || k === "j") g.queueBasic();
       if (k === "q") g.usePotion("hp");
       if (k === "e") g.usePotion("mp");
       if (k === "f") g.interact();
@@ -111,67 +112,95 @@ export class Hud {
   }
 
   // ---------------- per frame ----------------
+  // Only writes to the page when a value actually changed: rewriting text and styles every
+  // frame forces the browser to redo layout, which is a big source of stutter on phones.
+  put(el, key, value, apply) {
+    this.last ||= new Map();
+    const k = el.id + "|" + key;
+    if (this.last.get(k) === value) return;
+    this.last.set(k, value);
+    apply(value);
+  }
+  text(sel, v) { const el = this.el$(sel); this.put(el, "t", v, (x) => { el.textContent = x; }); }
+  bar(sel, frac) { const el = this.el$(sel); const v = Math.round(Math.max(0, Math.min(1, frac)) * 400) / 400; this.put(el, "w", v, (x) => { el.style.transform = `scaleX(${x})`; }); }
+  el$(sel) { this.cache ||= {}; return (this.cache[sel] ||= $(sel)); }
+
   frame(game, dt) {
     if (!game.char) return;
-    this.pollInput();
-    const ch = game.char, st = computeStats(ch, game.player.buffs);
-    $("#hud-class").textContent = CLASSES[ch.classId].name;
-    $("#hud-level").textContent = ch.level;
-    const sp = $("#hud-sp");
-    sp.classList.toggle("hidden", !ch.skillPoints);
-    sp.textContent = `${ch.skillPoints} SP`;
-    $("#hud-hp").style.transform = `scaleX(${Math.max(0, ch.hp / st.hp)})`;
-    $("#hud-hp-t").textContent = `${Math.max(0, Math.ceil(ch.hp))} / ${st.hp}`;
-    $("#hud-mp").style.transform = `scaleX(${Math.max(0, ch.mp / st.mp)})`;
-    $("#hud-mp-t").textContent = `${Math.floor(ch.mp)} / ${st.mp}`;
-    $("#hud-xp").style.transform = `scaleX(${ch.xp / xpToNext(ch.level)})`;
-    $("#hud-floor").textContent = game.floor;
-    $("#hud-gold").textContent = ch.gold;
-    $("#vignette").classList.toggle("low", ch.hp / st.hp < 0.3 && !game.player.dead);
+    const ch = game.char, st = game.stats;
+    this.text("#hud-class", CLASSES[ch.classId].name);
+    this.text("#hud-level", ch.level);
+    const sp = this.el$("#hud-sp");
+    this.put(sp, "sp", ch.skillPoints, (n) => { sp.classList.toggle("hidden", !n); sp.textContent = `${n} SP`; });
+    this.bar("#hud-hp", ch.hp / st.hp);
+    this.text("#hud-hp-t", `${Math.max(0, Math.ceil(ch.hp))} / ${st.hp}`);
+    this.bar("#hud-mp", ch.mp / st.mp);
+    this.text("#hud-mp-t", `${Math.floor(ch.mp)} / ${st.mp}`);
+    this.bar("#hud-xp", ch.xp / xpToNext(ch.level));
+    this.text("#hud-floor", game.floor);
+    this.text("#hud-gold", ch.gold);
+    const vig = this.el$("#vignette");
+    this.put(vig, "low", ch.hp / st.hp < 0.3 && !game.player.dead, (on) => vig.classList.toggle("low", on));
 
-    document.querySelectorAll(".ability").forEach((b) => {
-      const s = game.abilityState(ch.slots[+b.dataset.slot]);
-      if (b.dataset.id !== s.id) { b.dataset.id = s.id; b.querySelector(".ic").textContent = s.icon; b.querySelector(".nm").textContent = s.name; b.querySelector(".mpc").textContent = s.mp ? `${s.mp} MP` : ""; }
-      const k = s.cdLeft / s.cdMax;
-      b.querySelector(".cd").style.background = k > 0 ? `conic-gradient(rgba(0,0,0,0.65) ${k * 360}deg, transparent 0)` : "none";
-      b.querySelector(".cdt").textContent = s.cdLeft > 0 ? Math.ceil(s.cdLeft) : "";
-      b.classList.toggle("nomp", !s.mpOk);
-    });
+    this.abilityEls ||= [...document.querySelectorAll(".ability")].map((b) => ({ b, ic: b.querySelector(".ic"), nm: b.querySelector(".nm"), mpc: b.querySelector(".mpc"), cd: b.querySelector(".cd"), cdt: b.querySelector(".cdt") }));
+    for (const a of this.abilityEls) {
+      const s = game.abilityState(ch.slots[+a.b.dataset.slot]);
+      if (a.id !== s.id) { a.id = s.id; a.ic.textContent = s.icon; a.nm.textContent = s.name; a.mpc.textContent = s.mp ? `${s.mp} MP` : ""; }
+      const deg = s.cdLeft > 0 ? Math.ceil((s.cdLeft / s.cdMax) * 90) * 4 : 0; // 4° steps are plenty
+      if (a.deg !== deg) { a.deg = deg; a.cd.style.background = deg ? `conic-gradient(rgba(0,0,0,0.65) ${deg}deg, transparent 0)` : "none"; }
+      const secs = s.cdLeft > 0 ? Math.ceil(s.cdLeft) : "";
+      if (a.secs !== secs) { a.secs = secs; a.cdt.textContent = secs; }
+      if (a.mpOk !== s.mpOk) { a.mpOk = s.mpOk; a.b.classList.toggle("nomp", !s.mpOk); }
+    }
     const basic = ABILITIES[CLASSES[ch.classId].basic];
-    const atk = $("#btn-attack");
+    const atk = this.el$("#btn-attack");
     if (atk.dataset.icon !== basic.icon) { atk.dataset.icon = basic.icon; atk.textContent = basic.icon; }
-    document.querySelectorAll(".potion").forEach((b) => {
-      const n = ch.potions[b.dataset.potion];
-      b.querySelector("b").textContent = n;
-      b.classList.toggle("empty", !n);
-    });
-    if (game.boss && this.bossShown) $("#boss-hp").style.transform = `scaleX(${Math.max(0, game.boss.hp / game.boss.maxHp)})`;
+    this.potionEls ||= [...document.querySelectorAll(".potion")].map((b) => ({ b, n: b.querySelector("b") }));
+    for (const p of this.potionEls) {
+      const n = ch.potions[p.b.dataset.potion];
+      if (p.count !== n) { p.count = n; p.n.textContent = n; p.b.classList.toggle("empty", !n); }
+    }
+    if (game.boss && this.bossShown) this.bar("#boss-hp", game.boss.hp / game.boss.maxHp);
 
-    // damage numbers
+    // damage numbers (moved with transforms, which don't trigger layout)
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       f.t += dt;
       this.v.set(f.x, f.y + f.t * 1.6, f.z).project(game.camera);
-      f.el.style.left = ((this.v.x + 1) / 2) * innerWidth + "px";
-      f.el.style.top = ((1 - this.v.y) / 2) * innerHeight + "px";
-      f.el.style.opacity = Math.min(1, 2.4 - f.t * 2.4);
+      const x = ((this.v.x + 1) / 2) * innerWidth, y = ((1 - this.v.y) / 2) * innerHeight;
+      f.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      f.el.style.opacity = Math.min(1, 2.4 - f.t * 2.4).toFixed(2);
       if (f.t > 1) { f.el.remove(); this.floaters.splice(i, 1); }
     }
 
-    if ((this.mapT -= dt) <= 0) { this.mapT = 0.2; this.drawMinimap(game); }
+    if ((this.mapT -= dt) <= 0) { this.mapT = 0.15; this.drawMinimap(game); }
   }
 
   // Whole-floor map in the top-left corner. The layout is shown faintly from the start;
   // places you've been are drawn brighter. The boss room turns red once you've seen it.
   // Tap the map to enlarge it.
   drawMinimap(game) {
-    const cv = $("#minimap"), cx = cv.getContext("2d"), lv = game.level, m = game.map;
+    const cv = this.el$("#minimap"), cx = cv.getContext("2d"), lv = game.level, m = game.map;
     const pad = 6, s = (cv.width - pad * 2) / Math.max(m.w, m.h);
     const ox = pad + (cv.width - pad * 2 - m.w * s) / 2, oy = pad + (cv.height - pad * 2 - m.h * s) / 2;
-    cx.clearRect(0, 0, cv.width, cv.height);
-    cx.save(); cx.translate(ox, oy);
     const boss = m.bossRoom;
     const bossSeen = boss && boss.seen;
+    const sig = `${m.seed}|${m.floor}|${lv.seenCount || 0}|${lv.blocked.size}|${bossSeen}`;
+    if (this.mapSig !== sig) { this.mapSig = sig; this.drawMapLayer(lv, m, s, boss, bossSeen, cv); }
+    cx.clearRect(0, 0, cv.width, cv.height);
+    cx.drawImage(this.mapLayer, 0, 0);
+    cx.save(); cx.translate(ox, oy);
+    this.drawMapMarkers(game, cx, s, lv, m);
+    cx.restore();
+  }
+
+  drawMapLayer(lv, m, s, boss, bossSeen, cv) {
+    this.mapLayer ||= document.createElement("canvas");
+    this.mapLayer.width = cv.width; this.mapLayer.height = cv.height;
+    const cx = this.mapLayer.getContext("2d");
+    const pad = 6, ox = pad + (cv.width - pad * 2 - m.w * s) / 2, oy = pad + (cv.height - pad * 2 - m.h * s) / 2;
+    cx.clearRect(0, 0, cv.width, cv.height);
+    cx.save(); cx.translate(ox, oy);
     for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
       const i = y * m.w + x;
       if (m.tiles[i] !== 1) continue;
@@ -182,6 +211,10 @@ export class Hud {
       else cx.fillStyle = seen ? "#a8988a" : "#3a332e";
       cx.fillRect(x * s, y * s, s + 0.6, s + 0.6);
     }
+    cx.restore();
+  }
+
+  drawMapMarkers(game, cx, s, lv, m) {
     const r = Math.max(3, s * 1.1);
     const dot = (wx, wz, color, k = 1) => { cx.fillStyle = color; cx.beginPath(); cx.arc((wx / 2) * s, (wz / 2) * s, r * k, 0, 7); cx.fill(); };
     const seenAt = (pos) => { const t = lv.tileAt(pos.x, pos.z); return lv.seen[t.ty * m.w + t.tx]; };
@@ -202,10 +235,10 @@ export class Hud {
     cx.strokeStyle = "#ffffff"; cx.lineWidth = Math.max(1.5, s * 0.5);
     cx.beginPath(); cx.moveTo(px, pz); cx.lineTo(px + f.x * r * 2.4, pz + f.z * r * 2.4); cx.stroke();
     dot(game.player.pos.x, game.player.pos.z, "#ffffff", 1.3);
-    cx.restore();
   }
 
   toggleBigMap(on = !$("#minimap").classList.contains("big")) {
+    this.mapSig = null;
     $("#minimap").classList.toggle("big", on);
     $("#map-backdrop").classList.toggle("hidden", !on);
     this.mapT = 0;
@@ -215,7 +248,7 @@ export class Hud {
   floater(pos, text, cls = "dmg", height = 1.8) {
     if (this.floaters.length > 40) { const f = this.floaters.shift(); f.el.remove(); }
     const el = document.createElement("div");
-    el.className = `fl ${cls}`; el.textContent = text;
+    el.className = `fl ${cls}`; el.textContent = text; el.style.opacity = "0";
     $("#floaters").appendChild(el);
     this.floaters.push({ el, x: pos.x + (Math.random() - 0.5) * 0.6, y: height + 0.2, z: pos.z, t: 0 });
   }
