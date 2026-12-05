@@ -1,0 +1,263 @@
+import * as THREE from "three";
+import { FLOOR } from "../world/dungeon.js";
+import { makeRng } from "./rng.js";
+
+export const TILE = 2; // world units per tile
+
+// Turns a generated floor layout into meshes, and answers collision / pathing questions.
+export class Level {
+  constructor(scene, map) {
+    this.scene = scene;
+    this.map = map;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    this.blocked = new Set(); // closed gate tiles
+    this.flow = new Int16Array(map.w * map.h);
+    this.flowFrom = -1;
+    this.seen = new Uint8Array(map.w * map.h); // explored tiles, for the minimap
+    this.torches = [];
+    this.build();
+  }
+
+  // ---------- coordinates ----------
+  tileCenter(tx, ty) { return new THREE.Vector3(tx * TILE + TILE / 2, 0, ty * TILE + TILE / 2); }
+  tileAt(x, z) { return { tx: Math.floor(x / TILE), ty: Math.floor(z / TILE) }; }
+  isWallTile(tx, ty) {
+    const m = this.map;
+    if (tx < 0 || ty < 0 || tx >= m.w || ty >= m.h) return true;
+    const i = ty * m.w + tx;
+    return m.tiles[i] !== FLOOR || this.blocked.has(i);
+  }
+  isWall(x, z) { const { tx, ty } = this.tileAt(x, z); return this.isWallTile(tx, ty); }
+  roomAt(x, z) { const { tx, ty } = this.tileAt(x, z); const i = ty * this.map.w + tx; return i >= 0 && i < this.map.roomOf.length ? this.map.roomOf[i] : -1; }
+
+  // Moves a circle by (dx, dz), sliding along walls. Returns true if it bumped something.
+  move(pos, dx, dz, r) {
+    let hit = false;
+    const free = (x, z) => !this.isWall(x - r, z - r) && !this.isWall(x + r, z - r) && !this.isWall(x - r, z + r) && !this.isWall(x + r, z + r);
+    const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.4) || 1;
+    for (let s = 0; s < steps; s++) {
+      const sx = dx / steps, sz = dz / steps;
+      if (free(pos.x + sx, pos.z)) pos.x += sx; else hit = true;
+      if (free(pos.x, pos.z + sz)) pos.z += sz; else hit = true;
+    }
+    return hit;
+  }
+
+  lineOfSight(a, b) {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const d = Math.hypot(dx, dz);
+    const n = Math.ceil(d / 0.6);
+    for (let i = 1; i < n; i++) if (this.isWall(a.x + (dx * i) / n, a.z + (dz * i) / n)) return false;
+    return true;
+  }
+
+  // Breadth-first distance field from the player's tile; enemies walk downhill on it.
+  updateFlow(pos) {
+    const { tx, ty } = this.tileAt(pos.x, pos.z);
+    const m = this.map, start = ty * m.w + tx;
+    if (start === this.flowFrom) return;
+    this.flowFrom = start;
+    this.flow.fill(-1);
+    if (this.isWallTile(tx, ty)) return;
+    const q = new Int32Array(m.w * m.h); let h = 0, t = 0;
+    q[t++] = start; this.flow[start] = 0;
+    while (h < t) {
+      const i = q[h++], x = i % m.w, y = (i / m.w) | 0, d = this.flow[i];
+      if (d > 60) continue;
+      for (const [ox, oy] of DIRS4) {
+        const nx = x + ox, ny = y + oy, ni = ny * m.w + nx;
+        if (this.isWallTile(nx, ny) || this.flow[ni] >= 0) continue;
+        this.flow[ni] = d + 1; q[t++] = ni;
+      }
+    }
+  }
+  flowDist(pos) { const { tx, ty } = this.tileAt(pos.x, pos.z); return this.flow[ty * this.map.w + tx]; }
+  // Direction (unit x,z) an enemy at pos should walk to approach the player.
+  flowDir(pos) {
+    const { tx, ty } = this.tileAt(pos.x, pos.z), m = this.map;
+    const here = this.flow[ty * m.w + tx];
+    let best = null, bestD = here < 0 ? 9999 : here;
+    for (const [ox, oy] of DIRS8) {
+      const nx = tx + ox, ny = ty + oy;
+      if (this.isWallTile(nx, ny)) continue;
+      if (ox && oy && (this.isWallTile(tx + ox, ty) || this.isWallTile(tx, ty + oy))) continue;
+      const d = this.flow[ny * m.w + nx];
+      if (d >= 0 && d < bestD) { bestD = d; best = [nx, ny]; }
+    }
+    if (!best) return null;
+    const c = this.tileCenter(best[0], best[1]);
+    const dx = c.x - pos.x, dz = c.z - pos.z, l = Math.hypot(dx, dz) || 1;
+    return { x: dx / l, z: dz / l };
+  }
+
+  reveal(pos, radius = 6) {
+    const { tx, ty } = this.tileAt(pos.x, pos.z), m = this.map;
+    for (let y = ty - radius; y <= ty + radius; y++) for (let x = tx - radius; x <= tx + radius; x++) {
+      if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
+      if ((x - tx) ** 2 + (y - ty) ** 2 <= radius * radius) this.seen[y * m.w + x] = 1;
+    }
+    const room = m.roomOf[ty * m.w + tx];
+    if (room >= 0 && !m.rooms[room].seen) {
+      const r = m.rooms[room]; r.seen = true;
+      for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) this.seen[y * m.w + x] = 1;
+    }
+  }
+
+  // ---------- meshes ----------
+  build() {
+    const m = this.map;
+    const rng = makeRng((m.seed || 7) * 31 + 1);
+    const floors = [], walls = [];
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+      const i = y * m.w + x;
+      if (m.tiles[i] === FLOOR) floors.push([x, y]);
+      else {
+        let edge = false;
+        for (const [ox, oy] of DIRS8) { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < m.w && ny < m.h && m.tiles[ny * m.w + nx] === FLOOR) { edge = true; break; } }
+        if (edge) walls.push([x, y]);
+      }
+    }
+    const dummy = new THREE.Object3D(), col = new THREE.Color();
+    const boss = m.bossRoom;
+    const inBoss = (x, y) => boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
+
+    const floorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE - 0.08, 0.2, TILE - 0.08), new THREE.MeshStandardMaterial({ roughness: 0.95 }), floors.length);
+    floors.forEach(([x, y], k) => {
+      dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1); dummy.updateMatrix();
+      floorMesh.setMatrixAt(k, dummy.matrix);
+      const v = 0.75 + rng() * 0.25;
+      if (inBoss(x, y)) col.setRGB(0.2 * v, 0.07 * v, 0.06 * v);
+      else if (m.rest) col.setRGB(0.17 * v, 0.14 * v, 0.11 * v);
+      else col.setRGB(0.12 * v, 0.11 * v, 0.1 * v);
+      floorMesh.setColorAt(k, col);
+    });
+    this.group.add(floorMesh);
+    const grout = new THREE.Mesh(new THREE.PlaneGeometry(m.w * TILE, m.h * TILE), new THREE.MeshBasicMaterial({ color: 0x050403 }));
+    grout.rotation.x = -Math.PI / 2; grout.position.set((m.w * TILE) / 2, -0.15, (m.h * TILE) / 2);
+    this.group.add(grout);
+
+    const wallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), new THREE.MeshStandardMaterial({ roughness: 0.9 }), walls.length);
+    walls.forEach(([x, y], k) => {
+      dummy.position.set(x * TILE + 1, 1.6, y * TILE + 1); dummy.updateMatrix();
+      wallMesh.setMatrixAt(k, dummy.matrix);
+      const v = 0.7 + rng() * 0.3;
+      col.setRGB(0.2 * v, 0.21 * v, 0.24 * v);
+      wallMesh.setColorAt(k, col);
+    });
+    this.group.add(wallMesh);
+
+    const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 1 });
+    // Torches on room walls.
+    const torchGeo = new THREE.ConeGeometry(0.18, 0.5, 6);
+    const flameMat = new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff7a1a, emissiveIntensity: 2.5 });
+    for (const r of m.rooms) {
+      const spots = [[r.cx, r.y - 1, 0, 1], [r.cx, r.y + r.h, 0, -1], [r.x - 1, r.cy, 1, 0], [r.x + r.w, r.cy, -1, 0]];
+      for (const [tx, ty, nx, nz] of spots) {
+        if (m.tiles[ty * m.w + tx] === FLOOR) continue;
+        if (rng() < 0.35 && r.kind !== "boss" && r.kind !== "rest") continue;
+        const p = this.tileCenter(tx, ty); p.x += nx * 1.05; p.z += nz * 1.05; p.y = 2.1;
+        const flame = new THREE.Mesh(torchGeo, flameMat); flame.position.copy(p);
+        const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), rubbleMat); bracket.position.set(p.x, p.y - 0.4, p.z);
+        this.group.add(flame, bracket);
+        this.torches.push(p);
+      }
+    }
+
+    // Rubble and bones for texture.
+    const rubbleGeo = new THREE.DodecahedronGeometry(0.25, 0);
+    for (let k = 0; k < floors.length / 25; k++) {
+      const [x, y] = floors[Math.floor(rng() * floors.length)];
+      const r = new THREE.Mesh(rubbleGeo, rubbleMat);
+      r.position.set(x * TILE + 0.3 + rng() * 1.4, 0.05, y * TILE + 0.3 + rng() * 1.4);
+      r.scale.setScalar(0.5 + rng()); r.rotation.set(rng() * 3, rng() * 3, 0);
+      this.group.add(r);
+    }
+
+    // Boss gates (raised once you enter the boss room).
+    if (m.gates.length) {
+      const bars = new THREE.Group();
+      const barMat = new THREE.MeshStandardMaterial({ color: 0x2a2a30, metalness: 0.9, roughness: 0.4, emissive: 0x330800, emissiveIntensity: 0.6 });
+      const barGeo = new THREE.CylinderGeometry(0.09, 0.09, 3.2, 6);
+      for (const g of m.gates) {
+        const c = this.tileCenter(g.x, g.y);
+        for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+          if ((i + j) % 2) continue;
+          const b = new THREE.Mesh(barGeo, barMat); b.position.set(c.x + i * 0.4, 1.6, c.z + j * 0.4); bars.add(b);
+        }
+      }
+      bars.position.y = -3.4; bars.visible = false;
+      this.gateMesh = bars; this.group.add(bars);
+    }
+  }
+
+  closeGates() {
+    for (const g of this.map.gates) this.blocked.add(g.y * this.map.w + g.x);
+    this.flowFrom = -1;
+    if (this.gateMesh) { this.gateMesh.visible = true; this.gateTarget = 0; }
+  }
+  openGates() {
+    this.blocked.clear(); this.flowFrom = -1;
+    if (this.gateMesh) this.gateTarget = -3.4;
+  }
+
+  addTeleporter(pos, active) {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.6, 0.25, 24), new THREE.MeshStandardMaterial({ color: 0x2a2638, roughness: 0.6 })));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.08, 8, 32), new THREE.MeshStandardMaterial({ color: 0x7a5cff, emissive: 0x6a4aff, emissiveIntensity: 2 }));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.18; g.add(ring);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x9a7cff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
+    beam.position.y = 2.6; g.add(beam);
+    g.position.copy(pos);
+    this.group.add(g);
+    this.teleporter = { group: g, ring, beam, pos: pos.clone(), active };
+    this.setTeleporterActive(active);
+  }
+  setTeleporterActive(on) {
+    if (!this.teleporter) return;
+    this.teleporter.active = on;
+    this.teleporter.beam.visible = on;
+    this.teleporter.ring.material.emissiveIntensity = on ? 2.4 : 0.15;
+  }
+
+  addBonfire(pos) {
+    const g = new THREE.Group();
+    const logMat = new THREE.MeshStandardMaterial({ color: 0x3a2618 });
+    for (let i = 0; i < 4; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.4, 6), logMat); l.rotation.set(Math.PI / 2, 0, (i * Math.PI) / 4); l.position.y = 0.15; g.add(l); }
+    const flames = [];
+    for (let i = 0; i < 3; i++) {
+      const f = new THREE.Mesh(new THREE.ConeGeometry(0.4 - i * 0.1, 1.2 - i * 0.2, 7), new THREE.MeshStandardMaterial({ color: [0xff5a1a, 0xff9a2a, 0xffe07a][i], emissive: [0xff3a00, 0xff7a10, 0xffc040][i], emissiveIntensity: 2.2, transparent: true, opacity: 0.9 }));
+      f.position.y = 0.6; g.add(f); flames.push(f);
+    }
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.6, 0.16), new THREE.MeshStandardMaterial({ color: 0x8a8a90, metalness: 0.8, roughness: 0.4 }));
+    sword.position.set(0, 0.9, 0); sword.rotation.z = 0.12; g.add(sword);
+    const light = new THREE.PointLight(0xff8a3a, 30, 18, 1.6); light.position.y = 1.4; g.add(light);
+    g.position.copy(pos);
+    this.group.add(g);
+    this.bonfire = { group: g, flames, light, pos: pos.clone() };
+  }
+
+  update(dt, time) {
+    if (this.gateMesh && this.gateTarget !== undefined) {
+      const y = this.gateMesh.position.y;
+      this.gateMesh.position.y += (this.gateTarget - y) * Math.min(1, dt * 8);
+      if (this.gateTarget < -3 && y < -3.3) this.gateMesh.visible = false;
+    }
+    if (this.teleporter) {
+      this.teleporter.ring.rotation.z += dt * 1.5;
+      this.teleporter.beam.material.opacity = 0.16 + Math.sin(time * 3) * 0.06;
+    }
+    if (this.bonfire) {
+      this.bonfire.flames.forEach((f, i) => { f.scale.y = 1 + Math.sin(time * (9 + i * 3)) * 0.15; f.rotation.y += dt * (1 + i); });
+      this.bonfire.light.intensity = 26 + Math.sin(time * 13) * 4 + Math.sin(time * 7.3) * 3;
+    }
+  }
+
+  dispose() {
+    this.group.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); } });
+    this.group.removeFromParent();
+  }
+}
+
+const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];

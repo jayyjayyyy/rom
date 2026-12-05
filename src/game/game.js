@@ -1,0 +1,929 @@
+import * as THREE from "three";
+import { ABILITIES } from "../data/abilities.js";
+import { CLASSES } from "../data/classes.js";
+import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
+import { makeItem, randomSlot, traderStock, POTIONS } from "../data/items.js";
+import { generateFloor, isRestFloor } from "../world/dungeon.js";
+import { computeStats, gainXp, abilityPower } from "./progression.js";
+import { saveGame } from "./save.js";
+import { Level, TILE } from "./world.js";
+import { Avatar } from "./models.js";
+import { Fx } from "./fx.js";
+import { makeRng, randInt, pick } from "./rng.js";
+
+const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
+const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const rand = (a, b) => a + Math.random() * (b - a);
+const BAG_SIZE = 30;
+
+export class Game {
+  constructor(canvas, ui) {
+    this.ui = ui;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b0908);
+    this.scene.fog = new THREE.Fog(0x0b0908, 18, 38);
+    this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+    this.camOffset = new THREE.Vector3(0, 14, 9.5);
+
+    this.scene.add(new THREE.HemisphereLight(0x9a8a7c, 0x140e0c, 0.7));
+    const sun = new THREE.DirectionalLight(0xffd8b0, 0.5); sun.position.set(6, 20, 8); this.scene.add(sun);
+    this.playerLight = new THREE.PointLight(0xffb878, 30, 20, 1.4); this.scene.add(this.playerLight);
+    this.torchLights = [];
+    for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xff8a3a, 0, 14, 1.6); this.scene.add(l); this.torchLights.push(l); }
+
+    this.fx = new Fx(this.scene);
+    this.input = { x: 0, z: 0, attack: false };
+    this.paused = true;
+    this.time = 0;
+    this.clock = new THREE.Clock();
+    this.resize();
+    window.addEventListener("resize", () => this.resize());
+    this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    // Portrait screens see less sideways, so pull the camera back a bit.
+    const k = w < h ? 1.5 : 1;
+    this.camOffset.set(0, 14 * k, 9.5 * k);
+    this.camera.updateProjectionMatrix();
+  }
+
+  // ================= runs & floors =================
+  startRun(char) {
+    this.char = char;
+    this.runSeed = (Math.random() * 1e9) | 0;
+    this.enterFloor(char.floor);
+    this.paused = false;
+  }
+
+  enterFloor(n) {
+    this.clearFloor();
+    this.char.floor = n;
+    this.floor = n;
+    const map = generateFloor(n, this.runSeed + n * 1013);
+    this.map = map;
+    this.level = new Level(this.scene, map);
+    this.rng = makeRng(this.runSeed + n * 7 + 3);
+    this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = [];
+    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null;
+    this.ui.setBoss(null);
+
+    const p = this.player = {
+      pos: V(), r: 0.5, face: { x: 0, z: 1 }, cds: {}, buffs: [], invuln: 0, invisible: 0, potionCd: 0, dash: null, hurtT: 99, dead: false,
+      avatar: new Avatar(`player_${this.char.classId}`, 1.85),
+    };
+    this.scene.add(p.avatar.root);
+
+    if (map.rest) {
+      const s = map.spots;
+      p.pos.copy(this.level.tileCenter(s.spawn.x, s.spawn.y));
+      this.level.addBonfire(this.level.tileCenter(s.bonfire.x, s.bonfire.y));
+      this.level.addTeleporter(this.level.tileCenter(s.teleporter.x, s.teleporter.y), true);
+      const tpos = this.level.tileCenter(s.trader.x, s.trader.y);
+      const av = new Avatar("trader", 1.9); av.root.position.copy(tpos); av.root.rotation.y = 0; this.scene.add(av.root);
+      this.trader = { pos: tpos, avatar: av, stock: traderStock(this.rng, n) };
+      this.ui.banner(`Floor ${n} · Rest Area`, "Rest at the bonfire to save. The trader buys and sells.");
+    } else {
+      p.pos.copy(this.level.tileCenter(map.start.cx, map.start.cy));
+      this.level.addTeleporter(this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy), false);
+      this.spawnFloorEnemies();
+      this.ui.banner(`Floor ${n}`, "Find the boss. Its room seals behind you.");
+    }
+    this.level.reveal(p.pos);
+    this.cam = null;
+    this.ui.onFloor(this);
+  }
+
+  clearFloor() {
+    if (!this.level) return;
+    for (const e of this.enemies) e.avatar.dispose(), e.bar?.removeFromParent();
+    for (const a of this.allies) a.avatar.dispose();
+    for (const pr of this.projectiles) pr.mesh.removeFromParent();
+    for (const t of this.traps) t.mesh.removeFromParent();
+    for (const pk of this.pickups) pk.mesh.removeFromParent();
+    this.trader?.avatar.dispose();
+    this.player?.avatar.dispose();
+    this.fx.clear();
+    this.level.dispose();
+    this.level = null;
+  }
+
+  spawnFloorEnemies() {
+    const map = this.map, rng = this.rng, n = this.floor;
+    const spotIn = (r, margin = 1) => this.level.tileCenter(randInt(rng, r.x + margin, r.x + r.w - 1 - margin), randInt(rng, r.y + margin, r.y + r.h - 1 - margin));
+    const normal = map.rooms.filter((r) => r.kind === "normal");
+    for (const r of normal) {
+      const count = Math.min(randInt(rng, 2, 4) + Math.floor(n / 3), 7);
+      for (let i = 0; i < count; i++) this.spawnMob(pickMob(rng, n), spotIn(r));
+    }
+    // Mini-boss with a couple of guards.
+    const miniId = pick(rng, Object.keys(MINIBOSSES));
+    this.spawnBossLike("mini", miniId, this.level.tileCenter(map.miniRoom.cx, map.miniRoom.cy));
+    for (let i = 0; i < 2; i++) this.spawnMob(MINIBOSSES[miniId].base, spotIn(map.miniRoom));
+    // Floor boss, asleep until the doors lock.
+    const bossIdx = (n - 1 - Math.floor(n / 5)) % BOSS_ORDER.length;
+    this.boss = this.spawnBossLike("boss", BOSS_ORDER[bossIdx], this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy));
+    // Golden enemy: 35% chance somewhere on the floor.
+    if (rng() < 0.35 && normal.length) {
+      const room = pick(rng, normal);
+      this.spawnMob(pickMob(rng, n), spotIn(room), { golden: true });
+      this.goldenOnFloor = true;
+    } else this.goldenOnFloor = false;
+  }
+
+  makeBar(width, y) {
+    const g = new THREE.Group();
+    const bg = new THREE.Mesh(new THREE.PlaneGeometry(width, 0.16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthTest: false }));
+    const fg = new THREE.Mesh(new THREE.PlaneGeometry(width, 0.12), new THREE.MeshBasicMaterial({ color: 0xd8332a, depthTest: false }));
+    fg.position.z = 0.01; bg.renderOrder = 10; fg.renderOrder = 11;
+    g.add(bg, fg); g.userData = { fg, width, y }; g.visible = false;
+    this.scene.add(g);
+    return g;
+  }
+
+  spawnMob(type, pos, { golden = false, summoned = false } = {}) {
+    const d = MOBS[type], s = scaleFor(this.floor);
+    const gm = golden ? { hp: 3, atk: 1.3, xp: 4, gold: 6 } : { hp: 1, atk: 1, xp: 1, gold: 1 };
+    const e = {
+      kind: "mob", type, def: d, name: golden ? `Golden ${d.name}` : d.name, golden, summoned,
+      hp: d.hp * s.hp * gm.hp, atk: d.atk * s.atk * gm.atk, defn: d.def, speed: d.speed * (golden ? 1.1 : 1), r: d.radius,
+      xp: Math.round(d.xp * s.xp * gm.xp * (summoned ? 0.4 : 1)), gold: [d.gold[0] * s.gold * gm.gold, d.gold[1] * s.gold * gm.gold].map(Math.round),
+      pos: pos.clone(), aggro: summoned, cd: rand(0.3, 1.2), state: "idle", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
+      avatar: new Avatar(type, d.height, { golden }), summonT: d.summonEvery || 0, wander: 0,
+    };
+    e.maxHp = e.hp;
+    e.pos.x += rand(-0.3, 0.3); e.pos.z += rand(-0.3, 0.3);
+    e.avatar.root.position.copy(e.pos);
+    e.avatar.root.rotation.y = rand(0, Math.PI * 2);
+    e.bar = this.makeBar(golden ? 1.4 : 1, d.height + 0.5);
+    if (golden) { e.bar.userData.fg.material.color.set(0xffc83a); e.sparkleT = 0; }
+    this.scene.add(e.avatar.root);
+    this.enemies.push(e);
+    return e;
+  }
+
+  spawnBossLike(kind, id, pos) {
+    const d = kind === "boss" ? BOSSES[id] : MINIBOSSES[id], s = scaleFor(this.floor);
+    const e = {
+      kind, type: id, def: d, name: d.name, hp: d.hp * s.hp, atk: d.atk * s.atk, defn: d.def, speed: d.speed, r: d.radius,
+      xp: Math.round(d.xp * s.xp), gold: d.gold.map((g) => Math.round(g * s.gold)),
+      pos: pos.clone(), aggro: false, cd: 1.5, state: "chase", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
+      avatar: new Avatar(d.model, d.height), patternIdx: 0, actionCd: 2, enraged: false, asleep: kind === "boss",
+    };
+    e.maxHp = e.hp;
+    e.avatar.root.position.copy(e.pos);
+    e.avatar.root.rotation.y = 0;
+    if (kind === "mini") { e.bar = this.makeBar(2.2, d.height + 0.6); e.bar.userData.fg.material.color.set(0xff8a2a); }
+    this.scene.add(e.avatar.root);
+    this.enemies.push(e);
+    return e;
+  }
+
+  // ================= frame =================
+  frame() {
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    if (!this.paused && this.level) this.update(dt);
+    if (this.level) this.updateCamera(dt);
+    this.renderer.render(this.scene, this.camera);
+    if (this.level) this.ui.frame(this, dt);
+  }
+
+  get stats() { return computeStats(this.char, this.player.buffs); }
+
+  update(dt) {
+    this.time += dt;
+    const p = this.player, ch = this.char;
+    const st = this.stats;
+
+    // timers (multi-hit attacks, delayed effects)
+    for (let i = this.timers.length - 1; i >= 0; i--) { const t = this.timers[i]; t.t -= dt; if (t.t <= 0) { this.timers.splice(i, 1); t.fn(); } }
+
+    if (!p.dead) {
+      // buffs & cooldowns
+      for (const k in p.cds) p.cds[k] = Math.max(0, p.cds[k] - dt);
+      p.buffs = p.buffs.filter((b) => (b.t -= dt) > 0);
+      p.invuln = Math.max(0, p.invuln - dt);
+      p.potionCd = Math.max(0, (p.potionCd || 0) - dt);
+      p.hurtT += dt;
+      ch.mp = Math.min(st.mp, ch.mp + (1.2 + st.mp * 0.012) * dt);
+      if (p.hurtT > 6) ch.hp = Math.min(st.hp, ch.hp + st.hp * 0.006 * dt);
+      ch.hp = Math.min(ch.hp, st.hp);
+
+      // movement
+      let moving = false;
+      if (p.dash) {
+        const d = p.dash, step = Math.min(d.t, dt);
+        this.level.move(p.pos, d.dx * d.speed * step, d.dz * d.speed * step, p.r);
+        d.t -= dt;
+        if (d.mult) for (const e of this.enemies) if (!d.hit.has(e) && dist2(e.pos, p.pos) < e.r + 1.4) { d.hit.add(e); this.hitEnemy(e, st.atk * d.mult * d.pow, { stun: d.stun, from: p.pos }); }
+        if (d.t <= 0) p.dash = null;
+        moving = true;
+      } else {
+        const len = Math.hypot(this.input.x, this.input.z);
+        if (len > 0.08) {
+          const k = Math.min(1, len);
+          const dx = this.input.x / len, dz = this.input.z / len;
+          this.level.move(p.pos, dx * st.speed * k * dt, dz * st.speed * k * dt, p.r);
+          p.face = { x: dx, z: dz };
+          moving = true;
+        }
+      }
+      p.avatar.root.position.copy(p.pos);
+      p.avatar.root.rotation.y = lerpAngle(p.avatar.root.rotation.y, Math.atan2(p.face.x, p.face.z), Math.min(1, dt * 16));
+      p.avatar.update(dt, moving);
+      p.avatar.root.visible = !(p.invisible > 0) || Math.sin(this.time * 30) > 0.3;
+      p.invisible = Math.max(0, (p.invisible || 0) - dt);
+
+      if (this.input.attack) this.useAbility(CLASSES[ch.classId].basic, true);
+      this.level.updateFlow(p.pos);
+      this.level.reveal(p.pos);
+      this.checkRooms();
+    }
+
+    this.updateEnemies(dt, st);
+    this.updateAllies(dt, st);
+    this.updateProjectiles(dt, st);
+    this.updateZones(dt);
+    this.updateTraps(dt);
+    this.updatePickups(dt);
+    this.level.update(dt, this.time);
+    this.fx.update(dt, p.pos);
+    this.updateLights();
+    this.trader?.avatar.update(dt, false);
+    this.ui.setInteract(this.interactable()?.label || null);
+  }
+
+  updateCamera(dt) {
+    const p = this.player;
+    const target = p.pos.clone().add(this.camOffset);
+    if (!this.cam) this.cam = target.clone();
+    this.cam.lerp(target, Math.min(1, dt * 6));
+    this.camera.position.copy(this.cam);
+    if (this.shake > 0) { this.shake -= dt; this.camera.position.x += rand(-0.25, 0.25); this.camera.position.z += rand(-0.25, 0.25); }
+    this.camera.lookAt(this.cam.x - this.camOffset.x, 0.8, this.cam.z - this.camOffset.z);
+  }
+
+  updateLights() {
+    const p = this.player.pos;
+    this.playerLight.position.set(p.x, 5, p.z + 1);
+    // Point the 4 torch lights at the nearest torches.
+    if ((this.lightTick = (this.lightTick || 0) + 1) % 15 === 0 || !this.torchSorted) {
+      this.torchSorted = [...this.level.torches].sort((a, b) => dist2(a, p) - dist2(b, p)).slice(0, 4);
+    }
+    this.torchLights.forEach((l, i) => {
+      const t = this.torchSorted[i];
+      if (!t) { l.intensity = 0; return; }
+      l.position.copy(t); l.position.y = 2.3;
+      l.intensity = 22 + Math.sin(this.time * 11 + i * 2) * 4;
+    });
+  }
+
+  // ================= rooms, boss lock, interaction =================
+  checkRooms() {
+    const m = this.map, p = this.player;
+    if (m.rest || this.bossDead) return;
+    const b = m.bossRoom;
+    const { tx, ty } = this.level.tileAt(p.pos.x, p.pos.z);
+    if (!this.bossLocked && tx >= b.x + 1 && tx < b.x + b.w - 1 && ty >= b.y + 1 && ty < b.y + b.h - 1) {
+      this.bossLocked = true;
+      this.level.closeGates();
+      // Anything standing in the doorway gets pushed into the room.
+      const c = this.level.tileCenter(b.cx, b.cy);
+      for (const e of this.enemies) {
+        let guard = 0;
+        while (this.level.isWall(e.pos.x, e.pos.z) && guard++ < 20) e.pos.lerp(c, 0.15);
+      }
+      this.boss.asleep = false; this.boss.aggro = true; this.boss.actionCd = 1.8;
+      this.ui.setBoss(this.boss);
+      this.ui.banner(this.boss.name, "The doors slam shut behind you!");
+      this.shake = 0.4;
+    }
+  }
+
+  interactable() {
+    const p = this.player;
+    if (!p || p.dead) return null;
+    const tp = this.level.teleporter;
+    if (tp?.active && dist2(tp.pos, p.pos) < 2.2) return { label: isRestFloor(this.floor + 1) ? `To rest area (floor ${this.floor + 1})` : `Descend to floor ${this.floor + 1}`, act: () => this.descend() };
+    if (this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Rest & save", act: () => this.rest() };
+    if (this.trader && dist2(this.trader.pos, p.pos) < 3.2) return { label: "Trade", act: () => this.ui.openTrader(this) };
+    return null;
+  }
+  interact() { this.interactable()?.act(); }
+
+  descend() {
+    this.ui.fade(() => this.enterFloor(this.floor + 1));
+  }
+
+  rest() {
+    const st = this.stats;
+    this.char.hp = st.hp; this.char.mp = st.mp;
+    this.char.floor = this.floor;
+    const ok = saveGame(this.char);
+    this.fx.ring(this.level.bonfire.pos, 4, 0xffa040, 0.8);
+    this.ui.toast(ok ? "Rested. Health and MP restored. Progress saved." : "Rested, but saving failed on this device.");
+  }
+
+  // ================= player abilities =================
+  abilityState(id) {
+    const a = ABILITIES[id];
+    const pow = abilityPower(this.char, id);
+    const cdMax = a.cd * pow.cdMul;
+    return { id, icon: a.icon, name: a.name, cdLeft: this.player.cds[id] || 0, cdMax, mp: a.mp, mpOk: this.char.mp >= a.mp };
+  }
+
+  // Nearest visible enemy within range, for auto-aim.
+  autoTarget(range = 13) {
+    const p = this.player;
+    let best = null, bd = range;
+    for (const e of this.enemies) {
+      if (e.dying || e.asleep) continue;
+      const d = dist2(e.pos, p.pos);
+      if (d < bd && this.level.lineOfSight(p.pos, e.pos)) { bd = d; best = e; }
+    }
+    return best;
+  }
+
+  useAbility(id, basic = false) {
+    const p = this.player, ch = this.char;
+    if (!p || p.dead) return false;
+    const a = ABILITIES[id];
+    if ((p.cds[id] || 0) > 0 || ch.mp < a.mp || p.dash) return false;
+    const pow = abilityPower(ch, id);
+    ch.mp -= a.mp;
+    p.cds[id] = a.cd * pow.cdMul;
+    // Aim at the nearest enemy, otherwise straight ahead.
+    const tgt = this.autoTarget(basic ? 13 : 15);
+    let dir = { x: p.face.x, z: p.face.z };
+    if (tgt) { const dx = tgt.pos.x - p.pos.x, dz = tgt.pos.z - p.pos.z, l = Math.hypot(dx, dz) || 1; dir = { x: dx / l, z: dz / l }; p.face = dir; }
+    p.avatar.attack();
+    this.runEffects(a.effects, dir, tgt, pow.dmgMul);
+    if (!basic) this.ui.abilityFired(id);
+    return true;
+  }
+
+  runEffects(effects, dir, tgt, dmgMul) {
+    const p = this.player;
+    const atk = () => this.stats.atk * dmgMul;
+    for (const e of effects) {
+      switch (e.type) {
+        case "melee": {
+          const hits = e.hits || 1;
+          for (let h = 0; h < hits; h++) {
+            this.later(h * (e.interval || 0.1), () => {
+              if (p.dead) return;
+              this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range, e.arc, e.color || 0xffffff);
+              for (const en of this.enemies) {
+                if (en.dying || en.asleep) continue;
+                const dx = en.pos.x - p.pos.x, dz = en.pos.z - p.pos.z, d = Math.hypot(dx, dz);
+                if (d > e.range + en.r) continue;
+                if (e.arc < 360 && d > 0.5) {
+                  const ang = Math.acos(Math.max(-1, Math.min(1, (dx * dir.x + dz * dir.z) / d)));
+                  if (ang > THREE.MathUtils.degToRad(e.arc / 2) + 0.15) continue;
+                }
+                this.hitEnemy(en, atk() * e.mult, { ...e, from: p.pos });
+              }
+            });
+          }
+          break;
+        }
+        case "proj": {
+          const n = e.count || 1;
+          for (let i = 0; i < n; i++) {
+            const off = n > 1 ? THREE.MathUtils.degToRad(-e.spread / 2 + (e.spread * i) / (n - 1)) : 0;
+            const c = Math.cos(off), s = Math.sin(off);
+            const dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
+            this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: e.size || 0.3, color: e.color, status: e });
+          }
+          break;
+        }
+        case "aoe": {
+          let pos = p.pos.clone();
+          if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
+          this.spawnZone({ owner: "player", pos, radius: e.radius, delay: e.delay || 0, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: e, color: e.color || 0xffffff });
+          break;
+        }
+        case "dash": {
+          const dx = e.back ? -dir.x : dir.x, dz = e.back ? -dir.z : dir.z;
+          if (e.teleport) {
+            const from = p.pos.clone();
+            for (let i = 0; i < 20; i++) this.level.move(p.pos, (dx * e.dist) / 20, (dz * e.dist) / 20, p.r);
+            this.fx.ring(from, 1.5, 0xa98bff, 0.3); this.fx.ring(p.pos, 1.5, 0xa98bff, 0.3);
+          } else {
+            p.dash = { dx, dz, speed: e.dist / 0.2, t: 0.2, mult: e.mult, stun: e.stun, hit: new Set(), pow: dmgMul };
+          }
+          if (!e.back) p.face = { x: dx, z: dz };
+          if (e.invuln) p.invuln = Math.max(p.invuln, 0.3);
+          break;
+        }
+        case "buff":
+          p.buffs.push({ mods: e.mods, t: e.duration });
+          if (e.invisible) { p.invisible = e.duration; for (const en of this.enemies) if (en.kind === "mob") en.aggro = false; }
+          this.fx.ring(p.pos, 2, 0xffe08a, 0.5);
+          break;
+        case "heal": {
+          const st = this.stats, amt = st.hp * e.pct;
+          this.char.hp = Math.min(st.hp, this.char.hp + amt);
+          this.ui.floater(p.pos, `+${Math.round(amt)}`, "heal");
+          this.fx.ring(p.pos, 2, 0x6aff8a, 0.5);
+          break;
+        }
+        case "summon":
+          for (let i = 0; i < e.count; i++) this.spawnWolf(e.duration);
+          break;
+        case "trap": {
+          const pos = p.pos.clone().add(V(dir.x * 1.6, dir.z * 1.6));
+          this.traps.push({ pos, radius: e.radius, arm: e.arm, life: e.life, dmg: atk() * e.mult, status: e, mesh: this.fx.trapMesh(e.root ? 0x9a7a3a : 0xff4ad0, e.radius), triggered: false });
+          this.traps.at(-1).mesh.position.copy(pos);
+          break;
+        }
+        case "random": {
+          const id = e.pool[Math.floor(Math.random() * e.pool.length)];
+          this.ui.floater(p.pos, ABILITIES[id].name + "!", "info");
+          this.runEffects(ABILITIES[id].effects, dir, tgt, dmgMul);
+          break;
+        }
+      }
+    }
+  }
+
+  later(t, fn) { if (t <= 0) fn(); else this.timers.push({ t, fn }); }
+
+  spawnWolf(duration) {
+    const p = this.player;
+    const av = new Avatar("wolf", 1.1);
+    const pos = p.pos.clone().add(V(rand(-1, 1), rand(-1, 1)));
+    av.root.position.copy(pos); this.scene.add(av.root);
+    this.allies.push({ pos, r: 0.45, avatar: av, life: duration, cd: 0 });
+    this.fx.ring(pos, 1.5, 0x9fd8ff, 0.4);
+  }
+
+  usePotion(kind) {
+    const p = this.player, ch = this.char, st = this.stats;
+    if (!p || p.dead || p.potionCd > 0 || !ch.potions[kind]) return;
+    if (kind === "hp" && ch.hp >= st.hp) return this.ui.toast("Health is already full");
+    if (kind === "mp" && ch.mp >= st.mp) return this.ui.toast("MP is already full");
+    ch.potions[kind]--;
+    p.potionCd = 1;
+    if (kind === "hp") { const a = st.hp * POTIONS.hp.restore; ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
+    else { const a = st.mp * POTIONS.mp.restore; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
+  }
+
+  // ================= damage =================
+  hitEnemy(e, base, o = {}) {
+    if (e.dying) return;
+    const st = this.stats;
+    const crit = Math.random() * 100 < st.crit;
+    const dmg = Math.max(1, base * rand(0.9, 1.1) * (crit ? 1.75 : 1) * (50 / (50 + e.defn)));
+    e.hp -= dmg;
+    e.aggro = true; e.asleep = false;
+    e.avatar.flash(crit ? 0xffe060 : 0xffffff);
+    this.ui.floater(e.pos, Math.round(dmg) + (crit ? "!" : ""), crit ? "crit" : "dmg", e.def.height);
+    const resist = e.kind === "boss" ? 0.3 : e.kind === "mini" ? 0.5 : 1;
+    if (o.stun) e.stun = Math.max(e.stun, o.stun * resist);
+    if (o.root) e.root = Math.max(e.root, o.root * resist);
+    if (o.slow) e.slow = Math.max(e.slow, o.slow);
+    if (o.poison) { e.poison = o.poison; e.poisonDps = Math.max(e.poisonDps, base * 0.35); }
+    if (o.knock && e.kind === "mob" && o.from) {
+      const dx = e.pos.x - o.from.x, dz = e.pos.z - o.from.z, l = Math.hypot(dx, dz) || 1;
+      this.level.move(e.pos, (dx / l) * o.knock, (dz / l) * o.knock, e.r);
+    }
+    // Hitting one member of a group wakes up its friends.
+    if (e.kind === "mob") for (const o2 of this.enemies) if (!o2.asleep && dist2(o2.pos, e.pos) < 7) o2.aggro = true;
+    if (e.hp <= 0) this.killEnemy(e);
+  }
+
+  hurtPlayer(raw, src) {
+    const p = this.player;
+    if (p.dead || p.invuln > 0) return;
+    const st = this.stats;
+    const dmg = Math.max(1, raw * rand(0.9, 1.1) * (50 / (50 + st.def)));
+    this.char.hp -= dmg;
+    p.hurtT = 0; p.invuln = 0.12;
+    p.avatar.flash(0xff2020, 0.15);
+    this.ui.floater(p.pos, Math.round(dmg), "hurt");
+    this.ui.hurt();
+    if (p.invisible > 0) p.invisible = 0;
+    if (this.char.hp <= 0) this.die();
+  }
+
+  die() {
+    const p = this.player;
+    this.char.hp = 0; p.dead = true;
+    p.avatar.root.rotation.x = -Math.PI / 2; p.avatar.root.position.y = 0.3;
+    this.timers.push({ t: 1.4, fn: () => this.ui.onDeath(this) });
+  }
+
+  killEnemy(e) {
+    e.dying = true;
+    this.fx.sparks(V(e.pos.x, e.pos.z), e.golden ? 0xffd040 : 0xbfb6a8, e.kind === "mob" ? 10 : 30, e.kind === "mob" ? 6 : 10);
+    e.avatar.dispose(); e.bar?.removeFromParent();
+    this.enemies = this.enemies.filter((x) => x !== e);
+    if (e.exploded) return; // blast imps that blow themselves up give nothing
+    const ch = this.char;
+    this.char.kills++;
+    const gold = randInt(Math.random, e.gold[0], e.gold[1]);
+    ch.gold += gold;
+    this.ui.floater(e.pos, `+${gold}g`, "gold", 0.6);
+    const lv = gainXp(ch, e.xp);
+    if (lv) {
+      this.ui.banner(`Level ${ch.level}!`, `+${lv} skill point${lv > 1 ? "s" : ""} · open the menu to spend`);
+      this.fx.ring(this.player.pos, 3, 0xffd040, 0.8);
+    }
+    if (e.golden) this.goldenReward(e);
+    else if (e.kind === "mini") this.dropItem(e.pos, Math.random() < 0.25 ? "epic" : "rare");
+    else if (e.kind === "boss") this.bossDefeated(e);
+    else if (Math.random() < 0.05 + this.floor * 0.004) this.dropItem(e.pos, Math.random() < 0.3 ? "rare" : "common");
+  }
+
+  goldenReward(e) {
+    if (Math.random() < 0.5) {
+      const rarity = Math.random() < 0.3 ? "legendary" : "epic";
+      this.dropItem(e.pos, rarity);
+      this.ui.banner("Golden treasure!", `An ${rarity === "epic" ? "epic" : "legendary"} item dropped`);
+    } else {
+      const sp = Math.random() < 0.5 ? 1 : 2;
+      this.char.skillPoints += sp;
+      this.ui.banner("Golden treasure!", `+${sp} skill point${sp > 1 ? "s" : ""}`);
+    }
+    this.fx.ring(e.pos, 4, 0xffd040, 1);
+  }
+
+  bossDefeated(e) {
+    this.bossDead = true;
+    this.ui.setBoss(null);
+    this.level.openGates();
+    this.level.setTeleporterActive(true);
+    this.dropItem(e.pos.clone().add(V(1.5, 0)), Math.random() < 0.12 ? "legendary" : Math.random() < 0.5 ? "epic" : "rare");
+    this.char.potions.hp++;
+    this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
+    // Clear out leftover summons.
+    for (const x of [...this.enemies]) if (x.summoned) { x.exploded = true; this.killEnemy(x); }
+  }
+
+  dropItem(pos, rarity) {
+    const item = makeItem(Math.random, randomSlot(Math.random), rarity, this.floor);
+    const color = { common: 0xc9c2b6, rare: 0x4fa3ff, epic: 0xb35cff, legendary: 0xffae2b }[rarity];
+    const g = new THREE.Group();
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.35), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 }));
+    gem.position.y = 0.8; g.add(gem);
+    if (rarity === "epic" || rarity === "legendary") {
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 6, 10, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
+      beam.position.y = 3; g.add(beam);
+    }
+    g.position.set(pos.x, 0, pos.z);
+    this.scene.add(g);
+    this.pickups.push({ pos: g.position, item, mesh: g, gem, t: 0.6 });
+  }
+
+  updatePickups(dt) {
+    const p = this.player;
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i];
+      pk.gem.rotation.y += dt * 2; pk.gem.position.y = 0.8 + Math.sin(this.time * 3) * 0.12;
+      pk.t -= dt;
+      if (pk.t > 0 || p.dead || dist2(pk.pos, p.pos) > 1.5) continue;
+      if (this.char.inventory.length >= BAG_SIZE) { if (!pk.warned) { this.ui.toast("Bag is full. Sell or equip something."); pk.warned = true; } continue; }
+      this.char.inventory.push(pk.item);
+      pk.mesh.removeFromParent();
+      this.pickups.splice(i, 1);
+      this.ui.itemToast(pk.item);
+    }
+  }
+
+  // ================= enemies =================
+  updateEnemies(dt, st) {
+    const p = this.player;
+    for (const e of [...this.enemies]) {
+      if (e.dying) continue;
+      e.stun = Math.max(0, e.stun - dt); e.root = Math.max(0, e.root - dt); e.slow = Math.max(0, e.slow - dt);
+      if (e.poison > 0) { e.poison -= dt; e.hp -= e.poisonDps * dt; e.poisonTick = (e.poisonTick || 0) + dt; if (e.poisonTick > 0.5) { e.poisonTick = 0; e.avatar.flash(0x5aff3a, 0.08); } if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      if (e.golden && (e.sparkleT += dt) > 0.4) { e.sparkleT = 0; this.fx.sparks(V(e.pos.x, e.pos.z), 0xffd040, 2, 2); }
+
+      let moving = false;
+      if (!e.asleep && e.stun <= 0 && !p.dead) {
+        const d = dist2(e.pos, p.pos);
+        if (!e.aggro && p.invisible <= 0 && d < 12 && this.level.lineOfSight(e.pos, p.pos)) e.aggro = true;
+        if (e.aggro && p.invisible > 0 && e.kind === "mob") e.aggro = false;
+        const speed = e.speed * (e.slow > 0 ? 0.5 : 1) * (e.root > 0 ? 0 : 1);
+        if (e.kind === "mob") moving = this.mobAI(e, dt, d, speed);
+        else moving = this.bossAI(e, dt, d, speed);
+      }
+      // keep enemies from stacking on each other or on the player
+      for (const o of this.enemies) {
+        if (o === e) continue;
+        const dx = e.pos.x - o.pos.x, dz = e.pos.z - o.pos.z, dd = Math.hypot(dx, dz), min = e.r + o.r;
+        if (dd < min && dd > 0.001) { const push = ((min - dd) / dd) * 0.5; this.level.move(e.pos, dx * push, dz * push, e.r); }
+      }
+      const pdx = e.pos.x - p.pos.x, pdz = e.pos.z - p.pos.z, pd = Math.hypot(pdx, pdz), pmin = e.r + p.r;
+      if (pd < pmin && pd > 0.001 && !p.dead) this.level.move(e.pos, (pdx / pd) * (pmin - pd), (pdz / pd) * (pmin - pd), e.r);
+
+      e.avatar.root.position.set(e.pos.x, e.def.float ? 0.3 : 0, e.pos.z);
+      if (e.aggro && e.state !== "charging") e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z), Math.min(1, dt * 8));
+      e.avatar.update(dt, moving);
+      if (e.bar) {
+        e.bar.visible = e.hp < e.maxHp || e.kind === "mini" && e.aggro;
+        e.bar.position.set(e.pos.x, e.bar.userData.y, e.pos.z);
+        e.bar.quaternion.copy(this.camera.quaternion);
+        const k = Math.max(0, e.hp / e.maxHp);
+        e.bar.userData.fg.scale.x = Math.max(0.001, k);
+        e.bar.userData.fg.position.x = -(1 - k) * e.bar.userData.width / 2;
+      }
+    }
+  }
+
+  chase(e, dt, speed, d) {
+    const p = this.player;
+    let dir = null;
+    if (d < 9 && this.level.lineOfSight(e.pos, p.pos)) { const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z; dir = { x: dx / d, z: dz / d }; }
+    else dir = this.level.flowDir(e.pos);
+    if (!dir) return false;
+    this.level.move(e.pos, dir.x * speed * dt, dir.z * speed * dt, e.r);
+    return true;
+  }
+
+  mobAI(e, dt, d, speed) {
+    const def = e.def, p = this.player;
+    if (!e.aggro) {
+      // idle shuffle
+      e.wander -= dt;
+      if (e.wander <= 0) { e.wander = rand(1.5, 4); e.wdir = Math.random() < 0.5 ? null : { x: rand(-1, 1), z: rand(-1, 1) }; }
+      if (e.wdir) { this.level.move(e.pos, e.wdir.x * 0.8 * dt, e.wdir.z * 0.8 * dt, e.r); e.avatar.root.rotation.y = Math.atan2(e.wdir.x, e.wdir.z); return true; }
+      return false;
+    }
+    e.cd -= dt;
+    if (def.ai === "melee") {
+      if (e.state === "windup") {
+        e.t -= dt;
+        if (e.t <= 0) { e.state = "idle"; if (d < def.range + e.r + 0.6) this.hurtPlayer(e.atk, e); }
+        return false;
+      }
+      if (d > def.range + e.r) return this.chase(e, dt, speed, d);
+      if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack(); }
+      return false;
+    }
+    if (def.ai === "bomber") {
+      if (e.state === "fuse") {
+        e.t -= dt;
+        e.avatar.flash(0xffaa00, 0.05);
+        if (e.t <= 0) {
+          this.fx.ring(e.pos, def.blast, 0xff6a1a, 0.4); this.fx.sparks(V(e.pos.x, e.pos.z), 0xff8a2a, 16, 9); this.shake = 0.2;
+          if (dist2(e.pos, p.pos) < def.blast + p.r) this.hurtPlayer(e.atk, e);
+          e.exploded = true; this.killEnemy(e);
+        }
+        return false;
+      }
+      if (d < def.range) { e.state = "fuse"; e.t = def.fuse; this.fx.telegraph(e.pos, def.blast, def.fuse, 0xff6a1a); return false; }
+      return this.chase(e, dt, speed, d);
+    }
+    if (def.ai === "caster") {
+      e.summonT -= dt;
+      const los = this.level.lineOfSight(e.pos, p.pos);
+      if (e.summonT <= 0 && los) {
+        e.summonT = def.summonEvery;
+        const mine = this.enemies.filter((x) => x.summoner === e).length;
+        const spot = e.pos.clone().add(V(rand(-1.5, 1.5), rand(-1.5, 1.5)));
+        if (mine < 2 && !this.level.isWall(spot.x, spot.z)) { const s = this.spawnMob("skeleton", spot, { summoned: true }); s.summoner = e; this.fx.ring(s.pos, 1.2, 0x6aff8a, 0.5); }
+      }
+      if (d > def.range || !los) return this.chase(e, dt, speed, d);
+      if (d < def.keep - 1.5) {
+        const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z;
+        this.level.move(e.pos, (dx / d) * speed * dt, (dz / d) * speed * dt, e.r);
+      }
+      if (e.cd <= 0) {
+        e.cd = def.cd; e.avatar.attack();
+        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z;
+        this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: dx / d, dz: dz / d, speed: 10, range: 14, dmg: e.atk, size: 0.35, color: 0x6aff8a });
+      }
+      return d < def.keep - 1.5;
+    }
+    return false;
+  }
+
+  bossAI(e, dt, d, speed) {
+    const p = this.player, def = e.def, boss = e.kind === "boss";
+    if (!e.aggro) return false;
+    if (boss && !e.enraged && e.hp < e.maxHp * 0.5) {
+      e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
+      e.speed *= 1.2;
+    }
+    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
+    switch (e.state) {
+      case "chase": {
+        e.actionCd -= dt;
+        const moved = d > e.r + 1.6 ? this.chase(e, dt, speed, d) : false;
+        if (e.actionCd <= 0) {
+          const pat = def.patterns[e.patternIdx++ % def.patterns.length];
+          this.startPattern(e, pat, d);
+        }
+        return moved;
+      }
+      case "melee_chase": {
+        e.t -= dt;
+        if (d < e.r + 2.2 || e.t <= 0) { e.state = "melee_wind"; e.t = 0.5; e.avatar.attack(); this.fx.telegraph(e.pos, e.r + 2.8, 0.5); }
+        return this.chase(e, dt, speed * 1.1, d);
+      }
+      case "melee_wind": {
+        e.t -= dt;
+        if (e.t <= 0) { if (dist2(e.pos, p.pos) < e.r + 2.8) this.hurtPlayer(e.atk * 1.2, e); this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25); e.state = "chase"; e.actionCd = pace; }
+        return false;
+      }
+      case "slam_wind": {
+        e.t -= dt;
+        if (e.t <= 0) {
+          const R = boss ? 5 : 4;
+          this.fx.ring(e.pos, R, 0xffa060, 0.45); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
+          if (dist2(e.pos, p.pos) < R + p.r) this.hurtPlayer(e.atk * 1.7, e);
+          e.state = "chase"; e.actionCd = pace;
+        }
+        return false;
+      }
+      case "charge_wind": {
+        e.t -= dt;
+        e.avatar.flash(0xff4020, 0.05);
+        if (e.t <= 0) { e.state = "charging"; e.t = 0.65; e.hitPlayer = false; }
+        return false;
+      }
+      case "charging": {
+        e.t -= dt;
+        const bumped = this.level.move(e.pos, e.cdir.x * 17 * dt, e.cdir.z * 17 * dt, e.r);
+        if (!e.hitPlayer && dist2(e.pos, p.pos) < e.r + p.r + 0.5) { e.hitPlayer = true; this.hurtPlayer(e.atk * 1.5, e); this.shake = 0.25; }
+        if (e.t <= 0 || bumped) { e.state = "chase"; e.actionCd = pace; if (bumped) { this.shake = 0.2; e.stun = 0.6; } }
+        return true;
+      }
+      case "nova_wind": {
+        e.t -= dt;
+        if (e.t <= 0) {
+          this.fx.ring(e.pos, 7.5, 0x8a5aff, 0.5);
+          if (dist2(e.pos, p.pos) < 7.5) this.hurtPlayer(e.atk * 1.4, e);
+          e.state = "chase"; e.actionCd = pace;
+        }
+        return false;
+      }
+    }
+    return false;
+  }
+
+  startPattern(e, pat, d) {
+    const p = this.player, boss = e.kind === "boss";
+    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
+    switch (pat) {
+      case "melee": e.state = "melee_chase"; e.t = 2; break;
+      case "slam": e.state = "slam_wind"; e.t = 1.05; e.avatar.attack(); this.fx.telegraph(e.pos, boss ? 5 : 4, 1.05); break;
+      case "charge": {
+        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
+        e.cdir = { x: dx / l, z: dz / l };
+        e.state = "charge_wind"; e.t = 0.75;
+        this.fx.lineTelegraph(e.pos, e.cdir.x, e.cdir.z, 11, e.r * 2 + 0.6, 0.75);
+        break;
+      }
+      case "volley": {
+        e.avatar.attack();
+        const waves = boss ? 2 : 1;
+        for (let w = 0; w < waves; w++) this.later(w * 0.45, () => {
+          if (e.dying) return;
+          if (boss) {
+            const n = e.enraged ? 18 : 14;
+            for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + w * 0.2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 8, range: 18, dmg: e.atk * 0.7, size: 0.4, color: 0xb070ff }); }
+          } else {
+            const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
+            for (let i = -3; i <= 3; i++) { const a = base + i * 0.18; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 9, range: 15, dmg: e.atk * 0.7, size: 0.35, color: 0xff6a2a }); }
+          }
+        });
+        e.state = "chase"; e.actionCd = pace + 0.4;
+        break;
+      }
+      case "nova": e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); break;
+      default: {
+        // summon_skeletons / summon_goblins / summon_imps
+        const type = { summon_skeletons: "skeleton", summon_goblins: "goblin", summon_imps: "imp" }[pat];
+        const alive = this.enemies.filter((x) => x.summoned).length;
+        const n = Math.min(boss ? 3 : 2, 6 - alive);
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const pos = e.pos.clone().add(V(Math.cos(a) * 2.5, Math.sin(a) * 2.5));
+          if (this.level.isWall(pos.x, pos.z)) continue;
+          const s = this.spawnMob(type, pos, { summoned: true }); this.fx.ring(pos, 1.3, 0xb070ff, 0.5); s.aggro = true;
+        }
+        e.avatar.attack();
+        e.state = "chase"; e.actionCd = pace;
+      }
+    }
+  }
+
+  // ================= allies =================
+  updateAllies(dt, st) {
+    const p = this.player;
+    for (let i = this.allies.length - 1; i >= 0; i--) {
+      const w = this.allies[i];
+      w.life -= dt; w.cd -= dt;
+      if (w.life <= 0 || p.dead) { this.fx.ring(w.pos, 1.2, 0x9fd8ff, 0.3); w.avatar.dispose(); this.allies.splice(i, 1); continue; }
+      let target = null, bd = 11;
+      for (const e of this.enemies) { if (e.dying || e.asleep) continue; const d = dist2(e.pos, w.pos); if (d < bd) { bd = d; target = e; } }
+      let moving = false;
+      const goal = target ? target.pos : p.pos;
+      const d = dist2(goal, w.pos);
+      const stop = target ? target.r + 0.9 : 2.2;
+      if (d > stop) {
+        const dx = (goal.x - w.pos.x) / d, dz = (goal.z - w.pos.z) / d;
+        this.level.move(w.pos, dx * 7.5 * dt, dz * 7.5 * dt, w.r);
+        w.avatar.root.rotation.y = Math.atan2(dx, dz); moving = true;
+      } else if (target && w.cd <= 0) {
+        w.cd = 0.7; w.avatar.attack();
+        this.hitEnemy(target, st.atk * 0.55, {});
+      }
+      w.avatar.root.position.copy(w.pos);
+      w.avatar.update(dt, moving);
+    }
+  }
+
+  // ================= projectiles, zones, traps =================
+  spawnProjectile(o) {
+    const mesh = this.fx.projectileMesh(o.color, o.size);
+    const pos = V(o.pos.x + o.dx * 0.6, o.pos.z + o.dz * 0.6);
+    mesh.position.set(pos.x, 1.1, pos.z);
+    this.projectiles.push({ ...o, pos, mesh, left: o.range, hit: new Set() });
+  }
+
+  updateProjectiles(dt) {
+    const p = this.player;
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      const step = pr.speed * dt;
+      pr.pos.x += pr.dx * step; pr.pos.z += pr.dz * step; pr.left -= step;
+      pr.mesh.position.set(pr.pos.x, 1.1, pr.pos.z);
+      let done = pr.left <= 0 || this.level.isWall(pr.pos.x, pr.pos.z);
+      if (!done && pr.owner === "player") {
+        for (const e of this.enemies) {
+          if (e.dying || e.asleep || pr.hit.has(e)) continue;
+          if (dist2(e.pos, pr.pos) < e.r + pr.size + 0.25) {
+            pr.hit.add(e);
+            if (pr.radius) { done = true; break; }
+            this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos });
+            if (!pr.pierce) { done = true; break; }
+          }
+        }
+      } else if (!done && pr.owner === "enemy" && !p.dead) {
+        if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg); done = true; }
+      }
+      if (done) {
+        if (pr.radius && pr.owner === "player") {
+          this.fx.ring(pr.pos, pr.radius, pr.color, 0.35); this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
+          for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos });
+        } else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 4, 3);
+        pr.mesh.removeFromParent();
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  spawnZone(z) {
+    if (z.delay > 0) this.fx.telegraph(z.pos, z.radius, z.delay, z.owner === "player" ? z.color : 0xff3020);
+    this.zones.push({ ...z, t: z.delay, left: z.ticks });
+  }
+
+  updateZones(dt) {
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i];
+      z.t -= dt;
+      if (z.t > 0) continue;
+      this.fx.ring(z.pos, z.radius, z.color, 0.35);
+      if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
+      for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos });
+      z.left--;
+      if (z.left <= 0) this.zones.splice(i, 1); else z.t = z.interval;
+    }
+  }
+
+  updateTraps(dt) {
+    for (let i = this.traps.length - 1; i >= 0; i--) {
+      const t = this.traps[i];
+      t.arm -= dt; t.life -= dt;
+      t.mesh.children[1].rotation.y += dt * 2;
+      let fire = false;
+      if (t.arm <= 0) for (const e of this.enemies) if (!e.asleep && !e.dying && dist2(e.pos, t.pos) < t.radius * 0.6 + e.r) { fire = true; break; }
+      if (fire) {
+        this.fx.ring(t.pos, t.radius, t.status.root ? 0xc8a050 : 0xff4ad0, 0.4);
+        this.fx.sparks(V(t.pos.x, t.pos.z), t.status.root ? 0xc8a050 : 0xffe14a, 14, 7);
+        for (const e of this.enemies) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) this.hitEnemy(e, t.dmg, { ...t.status, from: t.pos });
+      }
+      if (fire || t.life <= 0) { t.mesh.removeFromParent(); this.traps.splice(i, 1); }
+    }
+  }
+}
+
+function lerpAngle(a, b, t) {
+  let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+
+export { TILE };

@@ -1,25 +1,92 @@
 # Ashen Depths
 
-A 3D dungeon crawler for Android with six playable classes.
+A 3D dungeon crawler for Android. Pick a class, fight down through randomly built floors, level up, spend skill points, and rest at the bonfire every 5th floor.
 
-## Layout
+Built with Three.js (3D), Vite (bundling) and Capacitor (Android app).
 
-```
-Assets/ or src/     game code and scenes (add your project here)
-Models/             rigged GLB character and boss models from Meshy (e.g. Iron Warden)
-```
+## How the game works
 
-## Getting the game into this repo
+- **Classes:** Samurai, Mage, Heavy Knight, Archer, Jester, Ranger. Each has a basic attack plus 3 abilities.
+- **Leveling:** kill enemies for XP. Every level gives **1 skill point**.
+- **Skill trees:** each class has 3 branches with 5 skills each. Every skill raises one stat (health, MP, crit chance, defense or speed). Each branch also unlocks a **new attack** you can swap into any of your 3 ability slots, and can empower one of your starting abilities.
+- **Enemies:** skeletons, goblins, blast imps (they explode, so kill them before they reach you) and liches (ranged; they raise skeletons). Enemies get stronger every floor.
+- **Every floor:** a mini-boss in a random room, plus a boss in a random dead-end room. Walk into the boss room and the doors **lock** until the boss dies. Then the **teleporter** in the boss room takes you to the next floor.
+- **Bosses:** The Iron Warden, Grukk the Goblin King and Lich Lord Morvane rotate. Red circles on the ground are incoming attacks, so get out of them. Below half health, bosses enrage.
+- **Golden enemies:** 35% chance per floor. Killing one gives either an **epic or legendary** item, or **1–2 skill points**.
+- **Every 5th floor:** a rest area with a **trader** (equipment, armor, accessories, health and MP potions; you can also sell gear) and a **bonfire**. Resting at the bonfire restores you and **saves**. If you quit or die, Continue brings you back to the last bonfire you rested at.
 
-From the game's project folder on your computer:
+### Controls
+
+| Phone | Keyboard |
+| --- | --- |
+| Left side of the screen: move (the joystick appears where you touch) | WASD / arrow keys |
+| ⚔ big button: attack (hold to keep attacking; it auto-aims at the nearest enemy) | Space or J |
+| 3 round buttons around it: abilities | 1, 2, 3 |
+| ❤ / ◆: health / MP potion | Q / E |
+| Button at the bottom centre: talk, rest, descend | F |
+| ☰: skills, gear, character | Tab / Esc |
+
+## Run it on your computer
+
+Needs Node.js 20 or newer.
 
 ```bash
-git init
-git remote add origin https://github.com/jayyjayyyy/ashen-depths.git
-git pull origin main
-git add .
-git commit -m "Add Ashen Depths project"
-git push -u origin main
+npm install
+npm run dev
 ```
 
-Large binary files (GLB models, textures, audio) are kept out of the diff noise by `.gitattributes`. If any single file is over 100 MB, set up Git LFS (`git lfs install`, then `git lfs track "*.glb"`) before pushing.
+Open the address it prints (also works from your phone's browser on the same Wi-Fi).
+
+`npm test` checks floor generation (every room reachable, boss room sealed by its gates) and the leveling/skill rules.
+
+## Build the Android app
+
+Needs Android Studio.
+
+```bash
+npm install
+npm run android
+```
+
+That builds the game, copies it into `android/` and opens Android Studio. Press **Run** with your phone plugged in (USB debugging on) or an emulator. The app runs full screen in landscape.
+
+For a file you can install or upload: **Build → Generate Signed App Bundle / APK** in Android Studio.
+
+## Adding your Meshy models
+
+Every character and enemy uses a built-in stand-in shape until you give it a real model.
+
+1. Export the model from Meshy as **GLB** (rigged, with animations if you have them).
+2. Put the file in `public/models/`.
+3. List it in `public/models/manifest.json`:
+
+```json
+{
+  "models": {
+    "player_knight": "heavy_knight.glb",
+    "boss_warden": "iron_warden.glb"
+  }
+}
+```
+
+Model keys: `player_samurai`, `player_mage`, `player_knight`, `player_archer`, `player_jester`, `player_ranger`, `skeleton`, `goblin`, `imp`, `lich`, `wolf`, `trader`, `miniboss_brute`, `miniboss_warchief`, `miniboss_matriarch`, `boss_warden`, `boss_lichlord`, `boss_goblinking`.
+
+Models are scaled to the right height automatically. Animation clips with **idle**, **run**/**walk** and **attack** in their names are played at the right times.
+
+## Where things are
+
+```
+src/data/abilities.js     every attack: damage, cooldown, MP, effects
+src/data/classes.js       classes, base stats, skill tree branches
+src/data/enemies.js       mobs, mini-bosses, bosses, per-floor scaling
+src/data/items.js         gear, rarities, trader stock, potion prices
+src/world/dungeon.js      floor layout: rooms, corridors, boss room, rest floors
+src/game/game.js          combat, enemy AI, boss patterns, loot, floors
+src/game/progression.js   XP, levels, stats, skill points, equipping
+src/game/models.js        stand-in models + GLB loading
+src/game/world.js         3D level, collision, pathfinding, gates, teleporter, bonfire
+src/ui/hud.js             on-screen controls, bars, minimap
+src/ui/menus.js           title, class select, skills, gear, trader, death screens
+```
+
+Balance numbers (damage, health, prices, drop chances) live in `src/data/`.

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0908" />
+    <title>Ashen Depths</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <div id="hud" class="hidden">
+      <div class="stat-panel">
+        <div class="who"><span id="hud-class"></span> <span class="lv">Lv <b id="hud-level">1</b></span><span id="hud-sp" class="sp hidden"></span></div>
+        <div class="bar hp"><i id="hud-hp"></i><span id="hud-hp-t"></span></div>
+        <div class="bar mp"><i id="hud-mp"></i><span id="hud-mp-t"></span></div>
+        <div class="bar xp"><i id="hud-xp"></i></div>
+        <div class="meta"><span>Floor <b id="hud-floor">1</b></span><span class="gold">● <b id="hud-gold">0</b></span></div>
+      </div>
+      <div id="boss-bar" class="hidden"><div class="name" id="boss-name"></div><div class="bar boss"><i id="boss-hp"></i></div></div>
+      <button id="btn-menu" class="round-btn" aria-label="Menu">☰</button>
+      <canvas id="minimap" width="300" height="300"></canvas>
+
+      <div id="stick-zone"></div>
+      <div id="stick" class="hidden"><div id="stick-knob"></div></div>
+
+      <div id="controls">
+        <button class="ability" data-slot="0"></button>
+        <button class="ability" data-slot="1"></button>
+        <button class="ability" data-slot="2"></button>
+        <button id="btn-attack" aria-label="Attack"></button>
+        <button class="potion" data-potion="hp"><span>❤</span><b></b></button>
+        <button class="potion" data-potion="mp"><span>◆</span><b></b></button>
+      </div>
+      <button id="btn-interact" class="hidden"></button>
+      <div id="floaters"></div>
+      <div id="banner"><div class="t"></div><div class="s"></div></div>
+      <div id="toasts"></div>
+      <div id="vignette"></div>
+    </div>
+
+    <div id="screen"></div>
+    <div id="fade"></div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

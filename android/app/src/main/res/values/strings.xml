@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ashen Depths</string>
+    <string name="title_activity_main">Ashen Depths</string>
+    <string name="package_name">com.jayyjayyyy.ashendepths</string>
+    <string name="custom_url_scheme">com.jayyjayyyy.ashendepths</string>
+</resources>

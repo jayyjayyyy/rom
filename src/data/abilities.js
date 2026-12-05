@@ -1,0 +1,123 @@
+// Every attack in the game. Classes reference these by id.
+//
+// Effect types (run in order when the ability fires):
+//   melee  { range, arc (degrees), mult, hits, interval, stun, slow, poison, knock, color }
+//   proj   { speed, mult, count, spread, pierce, range, radius (explodes), size, color, stun, slow, poison }
+//   aoe    { at: "self" | "target", radius, mult, delay, ticks, interval, stun, slow, root, poison, color }
+//   dash   { dist, back, mult (hits along the path), invuln, teleport, stun }
+//   buff   { duration, mods: { crit, def, atkMul, speed }, invisible }
+//   heal   { pct }
+//   summon { kind, count, duration }
+//   trap   { radius, mult, arm, life, root, stun }
+//   random { pool: [ability ids] }
+// `mult` multiplies the player's attack stat. `cd` is seconds, `mp` is mana cost.
+
+export const ABILITIES = {
+  // ---------------- Samurai ----------------
+  katana_slash: { name: "Katana Slash", icon: "⚔", cd: 0.45, mp: 0,
+    effects: [{ type: "melee", range: 2.6, arc: 120, mult: 1.0, color: 0xe8e2d0 }] },
+  iaido_dash: { name: "Iaido Dash", icon: "➶", cd: 6, mp: 15, desc: "Dash forward, cutting everything in your path.",
+    effects: [{ type: "dash", dist: 7, mult: 1.6, invuln: true }] },
+  whirlwind_cut: { name: "Whirlwind Cut", icon: "🌀", cd: 7, mp: 20, desc: "Spin twice, hitting all around you.",
+    effects: [{ type: "melee", range: 3.4, arc: 360, mult: 1.1, hits: 2, interval: 0.22, color: 0xc9d6ff }] },
+  focus_stance: { name: "Focus Stance", icon: "◎", cd: 14, mp: 20, desc: "+35% crit and +20% damage for 6s.",
+    effects: [{ type: "buff", duration: 6, mods: { crit: 35, atkMul: 1.2 } }] },
+  wind_blade: { name: "Wind Blade", icon: "≋", cd: 4, mp: 12, desc: "Fire a piercing crescent of wind.",
+    effects: [{ type: "proj", speed: 20, mult: 1.5, pierce: true, range: 16, size: 0.5, color: 0xbfe6ff }] },
+  thousand_cuts: { name: "Thousand Cuts", icon: "✸", cd: 9, mp: 24, desc: "Six rapid slashes in front of you.",
+    effects: [{ type: "melee", range: 2.9, arc: 140, mult: 0.5, hits: 6, interval: 0.09, color: 0xffd0d0 }] },
+  crescent_moon: { name: "Crescent Moon", icon: "☾", cd: 12, mp: 30, desc: "A huge, slow cut that stuns.",
+    effects: [{ type: "melee", range: 4.2, arc: 170, mult: 3.0, stun: 1.0, knock: 3, color: 0xfff1b0 }] },
+
+  // ---------------- Mage ----------------
+  arcane_bolt: { name: "Arcane Bolt", icon: "✦", cd: 0.55, mp: 0,
+    effects: [{ type: "proj", speed: 17, mult: 1.0, range: 15, size: 0.3, color: 0xa98bff }] },
+  fireball: { name: "Fireball", icon: "🔥", cd: 4, mp: 18, desc: "Explodes on impact.",
+    effects: [{ type: "proj", speed: 14, mult: 1.8, range: 15, radius: 2.8, size: 0.5, color: 0xff7a2a }] },
+  frost_nova: { name: "Frost Nova", icon: "❄", cd: 8, mp: 20, desc: "Freeze nearby enemies, slowing them 50%.",
+    effects: [{ type: "aoe", at: "self", radius: 4.5, mult: 0.8, slow: 3, color: 0x8fdcff }] },
+  blink: { name: "Blink", icon: "⇢", cd: 5, mp: 12, desc: "Teleport forward.",
+    effects: [{ type: "dash", dist: 7, teleport: true, invuln: true }] },
+  chain_lightning: { name: "Chain Lightning", icon: "ϟ", cd: 6, mp: 22, desc: "Five bolts of lightning in a fan.",
+    effects: [{ type: "proj", speed: 24, mult: 0.9, count: 5, spread: 50, range: 14, size: 0.3, color: 0xfff27a }] },
+  meteor: { name: "Meteor", icon: "☄", cd: 12, mp: 35, desc: "Call down a meteor on your target after 1s.",
+    effects: [{ type: "aoe", at: "target", radius: 3.8, mult: 3.6, delay: 1.0, stun: 0.8, color: 0xff5a1a }] },
+  arcane_shield: { name: "Arcane Shield", icon: "⛨", cd: 14, mp: 25, desc: "+25 defense for 6s and heal 15%.",
+    effects: [{ type: "buff", duration: 6, mods: { def: 25 } }, { type: "heal", pct: 0.15 }] },
+
+  // ---------------- Heavy Knight ----------------
+  greatsword_cleave: { name: "Greatsword Cleave", icon: "⚔", cd: 0.75, mp: 0,
+    effects: [{ type: "melee", range: 3.0, arc: 150, mult: 1.3, knock: 1.2, color: 0xd8d8d8 }] },
+  shield_bash: { name: "Shield Bash", icon: "⛉", cd: 5, mp: 10, desc: "Stun enemies in front of you.",
+    effects: [{ type: "melee", range: 2.6, arc: 80, mult: 1.2, stun: 1.4, knock: 2.5, color: 0x9fb4ff }] },
+  iron_wall: { name: "Iron Wall", icon: "▣", cd: 14, mp: 15, desc: "+30 defense for 6s.",
+    effects: [{ type: "buff", duration: 6, mods: { def: 30 } }] },
+  ground_slam: { name: "Ground Slam", icon: "⬣", cd: 8, mp: 18, desc: "Slam the ground, stunning around you.",
+    effects: [{ type: "aoe", at: "self", radius: 4, mult: 1.7, stun: 0.7, color: 0xc8a070 }] },
+  juggernaut_charge: { name: "Juggernaut Charge", icon: "➤", cd: 7, mp: 18, desc: "Charge forward, stunning what you hit.",
+    effects: [{ type: "dash", dist: 8, mult: 1.4, stun: 1.0, invuln: true }] },
+  war_cry: { name: "War Cry", icon: "♛", cd: 15, mp: 20, desc: "+35% damage for 6s and heal 10%.",
+    effects: [{ type: "buff", duration: 6, mods: { atkMul: 1.35 } }, { type: "heal", pct: 0.1 }] },
+  earthsplitter: { name: "Earthsplitter", icon: "⟰", cd: 11, mp: 28, desc: "Split the ground under your target.",
+    effects: [{ type: "aoe", at: "target", radius: 3.2, mult: 3.0, delay: 0.45, stun: 1.0, color: 0xd08040 }] },
+
+  // ---------------- Archer ----------------
+  arrow_shot: { name: "Arrow", icon: "➳", cd: 0.5, mp: 0,
+    effects: [{ type: "proj", speed: 24, mult: 1.0, range: 17, size: 0.22, color: 0xf2e3b5 }] },
+  multishot: { name: "Multishot", icon: "⋔", cd: 5, mp: 14, desc: "Five arrows in a spread.",
+    effects: [{ type: "proj", speed: 24, mult: 0.8, count: 5, spread: 40, range: 15, size: 0.22, color: 0xf2e3b5 }] },
+  rain_of_arrows: { name: "Rain of Arrows", icon: "⇊", cd: 9, mp: 22, desc: "Arrows pour onto an area five times.",
+    effects: [{ type: "aoe", at: "target", radius: 3.6, mult: 0.55, ticks: 5, interval: 0.3, color: 0xf2e3b5 }] },
+  evasive_roll: { name: "Evasive Roll", icon: "↶", cd: 4, mp: 8, desc: "Roll backward out of danger.",
+    effects: [{ type: "dash", dist: 5.5, back: true, invuln: true }] },
+  piercing_shot: { name: "Piercing Shot", icon: "➹", cd: 5, mp: 16, desc: "A heavy arrow that goes through enemies.",
+    effects: [{ type: "proj", speed: 34, mult: 2.3, pierce: true, range: 22, size: 0.3, color: 0xffffff }] },
+  explosive_arrow: { name: "Explosive Arrow", icon: "✺", cd: 6, mp: 18, desc: "Explodes on impact.",
+    effects: [{ type: "proj", speed: 22, mult: 2.0, range: 16, radius: 2.8, size: 0.3, color: 0xff8a3a }] },
+  eagle_eye: { name: "Eagle Eye", icon: "◉", cd: 15, mp: 20, desc: "+40% crit and faster movement for 8s.",
+    effects: [{ type: "buff", duration: 8, mods: { crit: 40, speed: 1.5 } }] },
+
+  // ---------------- Jester ----------------
+  juggled_dagger: { name: "Juggled Dagger", icon: "🗡", cd: 0.4, mp: 0,
+    effects: [{ type: "proj", speed: 19, mult: 0.9, range: 11, size: 0.25, color: 0xff6ad5 }] },
+  knife_fan: { name: "Knife Fan", icon: "✣", cd: 5, mp: 14, desc: "Throw seven knives in a wide fan.",
+    effects: [{ type: "proj", speed: 19, mult: 0.65, count: 7, spread: 120, range: 11, size: 0.25, color: 0xff6ad5 }] },
+  smoke_and_mirrors: { name: "Smoke & Mirrors", icon: "☁", cd: 9, mp: 18, desc: "Vanish forward. Enemies lose you for 2.5s.",
+    effects: [{ type: "dash", dist: 6, invuln: true }, { type: "buff", duration: 2.5, mods: { crit: 50 }, invisible: true }] },
+  jack_in_the_box: { name: "Jack-in-the-Box", icon: "🎁", cd: 8, mp: 18, desc: "Drop a box that bursts and stuns enemies.",
+    effects: [{ type: "trap", radius: 3, mult: 2.2, arm: 0.5, life: 12, stun: 1.2 }] },
+  wild_card: { name: "Wild Card", icon: "🃏", cd: 7, mp: 16, desc: "Random trick: fireball, meteor, heal or a stun burst.",
+    effects: [{ type: "random", pool: ["fireball", "meteor", "healing_herbs", "confetti_cannon", "frost_nova"] }] },
+  confetti_cannon: { name: "Confetti Cannon", icon: "🎉", cd: 8, mp: 18, desc: "Blast a cone of confetti that stuns.",
+    effects: [{ type: "melee", range: 5.5, arc: 60, mult: 1.6, stun: 0.9, knock: 2, color: 0xffe14a }] },
+  grand_finale: { name: "Grand Finale", icon: "🎆", cd: 14, mp: 32, desc: "A huge explosion around you after a short fuse.",
+    effects: [{ type: "aoe", at: "self", radius: 5.5, mult: 2.8, delay: 0.6, stun: 1.0, color: 0xff4ad0 }] },
+
+  // ---------------- Ranger ----------------
+  twin_blades: { name: "Twin Blades", icon: "⚔", cd: 0.4, mp: 0,
+    effects: [{ type: "melee", range: 2.4, arc: 110, mult: 0.6, hits: 2, interval: 0.1, color: 0xb8ffb0 }] },
+  snare_trap: { name: "Snare Trap", icon: "⊗", cd: 7, mp: 12, desc: "A trap that roots enemies in place.",
+    effects: [{ type: "trap", radius: 2.6, mult: 0.8, arm: 0.4, life: 15, root: 2.5 }] },
+  call_wolf: { name: "Call Wolf", icon: "🐺", cd: 18, mp: 25, desc: "A wolf fights beside you for 15s.",
+    effects: [{ type: "summon", kind: "wolf", count: 1, duration: 15 }] },
+  healing_herbs: { name: "Healing Herbs", icon: "✚", cd: 12, mp: 20, desc: "Heal 25% of your health.",
+    effects: [{ type: "heal", pct: 0.25 }] },
+  venom_blades: { name: "Venom Blades", icon: "☠", cd: 7, mp: 18, desc: "Spin with poisoned blades.",
+    effects: [{ type: "melee", range: 3.0, arc: 360, mult: 1.0, poison: 4, color: 0x7dff5a }] },
+  hunters_volley: { name: "Hunter's Volley", icon: "⋙", cd: 5, mp: 15, desc: "Three heavy bolts in a tight spread.",
+    effects: [{ type: "proj", speed: 26, mult: 1.15, count: 3, spread: 18, range: 16, size: 0.25, color: 0xd9f7c0 }] },
+  alpha_pack: { name: "Alpha Pack", icon: "🐾", cd: 24, mp: 35, desc: "Two wolves fight beside you for 18s.",
+    effects: [{ type: "summon", kind: "wolf", count: 2, duration: 18 }] },
+};
+
+export function abilityDamageText(id) {
+  const a = ABILITIES[id];
+  const parts = [];
+  for (const e of a.effects) {
+    if (e.mult) {
+      const n = e.hits || e.ticks || 1;
+      parts.push(`${Math.round(e.mult * 100)}%${n > 1 ? ` x${n}` : ""}${e.count > 1 ? ` x${e.count} shots` : ""} damage`);
+    }
+  }
+  return parts.join(", ");
+}
