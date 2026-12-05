@@ -31,18 +31,18 @@ export const ABILITIES = {
 
   // ---------------- Mage ----------------
   arcane_bolt: { name: "Arcane Bolt", icon: "✦", cd: 0.55, mp: 0,
-    effects: [{ type: "proj", speed: 17, mult: 1.0, range: 15, size: 0.3, color: 0xa98bff }] },
-  fireball: { name: "Fireball", icon: "🔥", cd: 4, mp: 18, desc: "Explodes on impact.",
+    effects: [{ type: "proj", speed: 17, mult: 1.3, range: 15, size: 0.3, color: 0xa98bff }] },
+  fireball: { name: "Fireball", icon: "🔥", cd: 4, mp: 20, desc: "Explodes on impact.",
     effects: [{ type: "proj", speed: 14, mult: 1.8, range: 15, radius: 2.8, size: 0.5, color: 0xff7a2a }] },
-  frost_nova: { name: "Frost Nova", icon: "❄", cd: 8, mp: 20, desc: "Freeze nearby enemies, slowing them 50%.",
+  frost_nova: { name: "Frost Nova", icon: "❄", cd: 8, mp: 24, desc: "Freeze nearby enemies, slowing them 50%.",
     effects: [{ type: "aoe", at: "self", radius: 4.5, mult: 0.8, slow: 3, color: 0x8fdcff }] },
-  blink: { name: "Blink", icon: "⇢", cd: 5, mp: 12, desc: "Teleport forward.",
+  blink: { name: "Blink", icon: "⇢", cd: 5, mp: 15, desc: "Teleport forward.",
     effects: [{ type: "dash", dist: 7, teleport: true, invuln: true }] },
-  chain_lightning: { name: "Chain Lightning", icon: "ϟ", cd: 6, mp: 22, desc: "Five bolts of lightning in a fan.",
+  chain_lightning: { name: "Chain Lightning", icon: "ϟ", cd: 6, mp: 26, desc: "Five bolts of lightning in a fan.",
     effects: [{ type: "proj", speed: 24, mult: 0.9, count: 5, spread: 50, range: 14, size: 0.3, color: 0xfff27a }] },
-  meteor: { name: "Meteor", icon: "☄", cd: 12, mp: 35, desc: "Call down a meteor on your target after 1s.",
+  meteor: { name: "Meteor", icon: "☄", cd: 12, mp: 40, desc: "Call down a meteor on your target after 1s.",
     effects: [{ type: "aoe", at: "target", radius: 3.8, mult: 3.6, delay: 1.0, stun: 0.8, color: 0xff5a1a }] },
-  arcane_shield: { name: "Arcane Shield", icon: "⛨", cd: 14, mp: 25, desc: "+25 defense for 6s and heal 15%.",
+  arcane_shield: { name: "Arcane Shield", icon: "⛨", cd: 14, mp: 28, desc: "+25 defense for 6s and heal 15%.",
     effects: [{ type: "buff", duration: 6, mods: { def: 25 } }, { type: "heal", pct: 0.15 }] },
 
   // ---------------- Heavy Knight ----------------

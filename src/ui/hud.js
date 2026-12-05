@@ -63,7 +63,7 @@ export class Hud {
     atk.addEventListener("pointerup", up); atk.addEventListener("pointercancel", up);
 
     document.querySelectorAll(".ability").forEach((b) => {
-      b.innerHTML = `<div class="cd"></div><span class="ic"></span><span class="nm"></span><div class="cdt"></div>`;
+      b.innerHTML = `<div class="cd"></div><span class="ic"></span><span class="nm"></span><span class="mpc"></span><div class="cdt"></div>`;
       b.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         const id = g().char.slots[+b.dataset.slot];
@@ -131,7 +131,7 @@ export class Hud {
 
     document.querySelectorAll(".ability").forEach((b) => {
       const s = game.abilityState(ch.slots[+b.dataset.slot]);
-      if (b.dataset.id !== s.id) { b.dataset.id = s.id; b.querySelector(".ic").textContent = s.icon; b.querySelector(".nm").textContent = s.name; }
+      if (b.dataset.id !== s.id) { b.dataset.id = s.id; b.querySelector(".ic").textContent = s.icon; b.querySelector(".nm").textContent = s.name; b.querySelector(".mpc").textContent = s.mp ? `${s.mp} MP` : ""; }
       const k = s.cdLeft / s.cdMax;
       b.querySelector(".cd").style.background = k > 0 ? `conic-gradient(rgba(0,0,0,0.65) ${k * 360}deg, transparent 0)` : "none";
       b.querySelector(".cdt").textContent = s.cdLeft > 0 ? Math.ceil(s.cdLeft) : "";

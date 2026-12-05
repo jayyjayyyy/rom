@@ -219,7 +219,7 @@ export class Game {
       p.slowT = Math.max(0, (p.slowT || 0) - dt);
       p.potionCd = Math.max(0, (p.potionCd || 0) - dt);
       p.hurtT += dt;
-      ch.mp = Math.min(st.mp, ch.mp + (1.2 + st.mp * 0.012) * dt);
+      ch.mp = Math.min(st.mp, ch.mp + (1 + st.mp * 0.01) * (CLASSES[ch.classId].mpRegen ?? 1) * dt);
       if (p.hurtT > 6) ch.hp = Math.min(st.hp, ch.hp + st.hp * 0.006 * dt);
       ch.hp = Math.min(ch.hp, st.hp);
 
@@ -363,7 +363,12 @@ export class Game {
     const p = this.player, ch = this.char;
     if (!p || p.dead) return false;
     const a = ABILITIES[id];
-    if ((p.cds[id] || 0) > 0 || ch.mp < a.mp || p.dash) return false;
+    if ((p.cds[id] || 0) > 0 || p.dash) return false;
+    if (ch.mp < a.mp) {
+      // Abilities (everything except the basic attack) need MP.
+      if (!basic && this.time - (p.noMpT || -9) > 0.8) { p.noMpT = this.time; this.ui.floater(p.pos, "Not enough MP", "mana"); }
+      return false;
+    }
     const pow = abilityPower(ch, id);
     ch.mp -= a.mp;
     p.cds[id] = a.cd * pow.cdMul;
