@@ -39,5 +39,5 @@ for (const id of CLASS_ORDER) {
   equipItem(st, item.id);
   check(computeStats(st).atk > pre, `${id}: weapon raises attack`);
 }
-console.log(fails ? `progression: ${fails} failures` : "progression: all checks passed (6 classes)");
+console.log(fails ? `progression: ${fails} failures` : `progression: all checks passed (${CLASS_ORDER.length} classes)`);
 process.exit(fails ? 1 : 0);

@@ -63,6 +63,17 @@ export const CLASSES = {
       { name: "Showstopper", stat: "hp", upgrade: "jack_in_the_box", unlock: "grand_finale" },
     ],
   },
+  deathknight: {
+    name: "Death Knight", color: 0x1e2a3a, accent: 0x6ad8ff,
+    blurb: "Armored necromancer. Drains life, drags enemies in, raises the dead.",
+    base: { hp: 140, mp: 70, atk: 14, def: 8, crit: 8, speed: 5.3 },
+    basic: "runeblade_strike", abilities: ["death_grip", "blood_boil", "bone_armor"],
+    branches: [
+      { name: "Blood", stat: "hp", upgrade: "blood_boil", unlock: "soul_reaper" },
+      { name: "Unholy", stat: "crit", upgrade: "death_grip", unlock: "army_of_the_dead" },
+      { name: "Bone", stat: "def", upgrade: "bone_armor", unlock: "death_coil" },
+    ],
+  },
   ranger: {
     name: "Ranger", color: 0x5a4a2a, accent: 0x9fd88a,
     blurb: "Wilderness fighter. Twin blades, traps and a wolf companion.",
@@ -76,7 +87,7 @@ export const CLASSES = {
   },
 };
 
-export const CLASS_ORDER = ["samurai", "mage", "knight", "archer", "jester", "ranger"];
+export const CLASS_ORDER = ["samurai", "mage", "knight", "deathknight", "archer", "jester", "ranger"];
 
 // Builds the 15-node tree (3 branches x 5 tiers) for a class.
 // Tier 1: stat (3 ranks) · Tier 2: empower a starting ability (2 ranks)

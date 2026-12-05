@@ -12,10 +12,13 @@
   },
   "dependencies": {
     "@capacitor/core": "7.4.4",
+    "@fontsource/cinzel": "5.2.6",
+    "@fontsource/inter": "5.2.6",
     "three": "0.187.0"
   },
   "devDependencies": {
     "@capacitor/android": "7.4.4",
+    "@capacitor/assets": "3.0.5",
     "@capacitor/cli": "7.4.4",
     "vite": "8.4.1"
   }

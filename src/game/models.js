@@ -156,6 +156,75 @@ const BUILDERS = {
   },
 };
 
+BUILDERS.player_deathknight = (cape = 0x2a0a10, eye = 0x6ad8ff) => {
+  const h = humanoid({ body: 0x1e2a3a, legs: 0x141c28, skin: 0x2a3444, bulk: 1.15 });
+  const steel = mat(0x2e3a4c, { metalness: 0.8, roughness: 0.35 });
+  h.head.add(at(box(0.42, 0.46, 0.42, steel), 0, 0, 0));
+  h.head.add(at(cone(0.06, 0.3, steel, 5), -0.2, 0.28, 0, 0, 0, 0.5)); h.head.add(at(cone(0.06, 0.3, steel, 5), 0.2, 0.28, 0, 0, 0, -0.5));
+  h.head.add(at(sph(0.045, glow(eye, 3)), -0.08, 0.02, 0.21)); h.head.add(at(sph(0.045, glow(eye, 3)), 0.08, 0.02, 0.21));
+  h.group.add(at(box(0.8, 1.2, 0.05, mat(cape)), 0, 0.95, -0.26, 0.12));
+  for (const x of [-0.42, 0.42]) h.group.add(at(sph(0.2, steel, 8), x, 1.48, 0));
+  h.hand.add(at(box(0.1, 1.5, 0.2, mat(0x8ab8d8, { metalness: 0.7, emissive: eye, emissiveIntensity: 0.5 })), 0, -0.5, 0.65, Math.PI / 2.4));
+  return h;
+};
+BUILDERS.ghoul = () => {
+  const b = BUILDERS.skeleton(0x9aa8a0);
+  b.head.children.forEach((c) => { c.material = glow(0x6ad8ff, 3); });
+  return b;
+};
+BUILDERS.spider = (c = 0x2a2228, eye = 0xff3a2a) => {
+  const g = new THREE.Group(); const m = mat(c);
+  const body = at(sph(0.55, m, 10), 0, 0.6, -0.35); body.scale.set(1, 0.75, 1.2); g.add(body);
+  const head = at(sph(0.32, m, 10), 0, 0.55, 0.4); g.add(head);
+  for (let i = 0; i < 4; i++) head.add(at(sph(0.05, glow(eye, 2.5)), -0.15 + i * 0.1, 0.1, 0.28));
+  for (const side of [-1, 1]) for (let i = 0; i < 4; i++) {
+    const leg = new THREE.Group(); leg.position.set(side * 0.3, 0.6, 0.25 - i * 0.25); leg.rotation.y = side * (0.3 - i * 0.25);
+    leg.add(at(box(0.7, 0.07, 0.07, m), side * 0.35, 0.15, 0, 0, 0, side * 0.5));
+    leg.add(at(box(0.07, 0.7, 0.07, m), side * 0.7, -0.15, 0, 0, 0, side * -0.3));
+    g.add(leg);
+  }
+  return { group: g, head, hand: null };
+};
+BUILDERS.boss_spiderqueen = () => {
+  const b = BUILDERS.spider(0x3a2a40, 0xb06aff);
+  b.group.add(at(sph(0.3, glow(0xb06aff, 0.8)), 0, 0.95, -0.55));
+  crown(b.head, 0xb06aff);
+  return b;
+};
+BUILDERS.boss_drake = () => {
+  const g = new THREE.Group(); const scale = mat(0x5a2a1a, { roughness: 0.6 }); const belly = mat(0xb8743a);
+  const body = at(sph(0.6, scale, 12), 0, 0.85, 0); body.scale.set(1, 0.85, 1.5); g.add(body);
+  g.add(at(sph(0.42, belly, 10), 0, 0.7, 0.35));
+  const neck = at(cyl(0.18, 0.28, 0.8, scale), 0, 1.3, 0.75, 0.7); g.add(neck);
+  const head = at(box(0.42, 0.34, 0.6, scale), 0, 1.65, 1.15); g.add(head);
+  head.add(at(box(0.3, 0.12, 0.35, scale), 0, -0.12, 0.4));
+  head.add(at(sph(0.06, glow(0xffb020, 3)), -0.15, 0.08, 0.25)); head.add(at(sph(0.06, glow(0xffb020, 3)), 0.15, 0.08, 0.25));
+  head.add(at(cone(0.06, 0.4, mat(0x2a1a10)), -0.14, 0.28, -0.15, -0.6)); head.add(at(cone(0.06, 0.4, mat(0x2a1a10)), 0.14, 0.28, -0.15, -0.6));
+  head.add(at(sph(0.1, glow(0xff5a1a, 2.5)), 0, -0.15, 0.6));
+  for (const s of [-1, 1]) {
+    const wing = new THREE.Group(); wing.position.set(s * 0.45, 1.2, -0.1); wing.rotation.z = s * -0.5;
+    wing.add(at(box(1.4, 0.05, 0.9, mat(0x3a1a12, { side: THREE.DoubleSide })), s * 0.7, 0, 0));
+    g.add(wing);
+  }
+  for (const [x, z] of [[-0.35, 0.45], [0.35, 0.45], [-0.35, -0.5], [0.35, -0.5]]) g.add(at(cyl(0.12, 0.14, 0.6, scale), x, 0.3, z));
+  g.add(at(cone(0.2, 1.4, scale), 0, 0.7, -1.4, -Math.PI / 2));
+  return { group: g, head, hand: null };
+};
+BUILDERS.boss_colossus = () => {
+  const g = new THREE.Group(); const rock = mat(0x4a4440, { roughness: 1 }); const lava = glow(0xff6a1a, 2.2);
+  g.add(at(box(0.4, 0.9, 0.45, rock), -0.3, 0.45, 0)); g.add(at(box(0.4, 0.9, 0.45, rock), 0.3, 0.45, 0));
+  const chest = at(box(1.2, 0.95, 0.7, rock), 0, 1.35, 0); g.add(chest);
+  chest.add(at(box(0.5, 0.08, 0.02, lava), 0, 0.1, 0.36, 0, 0, 0.4)); chest.add(at(box(0.3, 0.08, 0.02, lava), 0.15, -0.2, 0.36, 0, 0, -0.5));
+  const head = at(box(0.45, 0.4, 0.45, rock), 0, 2.0, 0.05); g.add(head);
+  head.add(at(box(0.3, 0.07, 0.02, lava), 0, 0.03, 0.23));
+  const hand = new THREE.Group(); hand.position.set(0.8, 1.7, 0); g.add(hand);
+  hand.add(at(box(0.35, 1.0, 0.35, rock), 0, -0.45, 0)); hand.add(at(box(0.5, 0.45, 0.5, rock), 0, -1.05, 0));
+  const offHand = new THREE.Group(); offHand.position.set(-0.8, 1.7, 0); g.add(offHand);
+  offHand.add(at(box(0.35, 1.0, 0.35, rock), 0, -0.45, 0)); offHand.add(at(box(0.5, 0.45, 0.5, rock), 0, -1.05, 0));
+  return { group: g, head, hand, offHand };
+};
+BUILDERS.boss_fallen = () => { const b = BUILDERS.player_deathknight(0x5a0a10, 0xff2a2a); crown(b.head, 0x8a8a90); return b; };
+
 // Bosses reuse a base shape with bigger proportions and a crown or glow.
 function crown(target, c = 0xffc23a) {
   const ring = new THREE.Group();

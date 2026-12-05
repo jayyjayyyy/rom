@@ -15,6 +15,11 @@ const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const rand = (a, b) => a + Math.random() * (b - a);
 const BAG_SIZE = 30;
+// Summoned helpers: speed, damage (x player attack), look.
+const ALLIES = {
+  wolf: { speed: 7.5, dmg: 0.55, height: 1.1, color: 0x9fd8ff },
+  ghoul: { speed: 6, dmg: 0.45, height: 1.6, color: 0x6ad8ff },
+};
 
 export class Game {
   constructor(canvas, ui) {
@@ -211,6 +216,7 @@ export class Game {
       for (const k in p.cds) p.cds[k] = Math.max(0, p.cds[k] - dt);
       p.buffs = p.buffs.filter((b) => (b.t -= dt) > 0);
       p.invuln = Math.max(0, p.invuln - dt);
+      p.slowT = Math.max(0, (p.slowT || 0) - dt);
       p.potionCd = Math.max(0, (p.potionCd || 0) - dt);
       p.hurtT += dt;
       ch.mp = Math.min(st.mp, ch.mp + (1.2 + st.mp * 0.012) * dt);
@@ -231,7 +237,8 @@ export class Game {
         if (len > 0.08) {
           const k = Math.min(1, len);
           const dx = this.input.x / len, dz = this.input.z / len;
-          this.level.move(p.pos, dx * st.speed * k * dt, dz * st.speed * k * dt, p.r);
+          const sp = st.speed * k * (p.slowT > 0 ? 0.55 : 1);
+          this.level.move(p.pos, dx * sp * dt, dz * sp * dt, p.r);
           p.face = { x: dx, z: dz };
           moving = true;
         }
@@ -437,7 +444,7 @@ export class Game {
           break;
         }
         case "summon":
-          for (let i = 0; i < e.count; i++) this.spawnWolf(e.duration);
+          for (let i = 0; i < e.count; i++) this.spawnAlly(e.kind, e.duration);
           break;
         case "trap": {
           const pos = p.pos.clone().add(V(dir.x * 1.6, dir.z * 1.6));
@@ -457,13 +464,15 @@ export class Game {
 
   later(t, fn) { if (t <= 0) fn(); else this.timers.push({ t, fn }); }
 
-  spawnWolf(duration) {
+  spawnAlly(kind, duration) {
     const p = this.player;
-    const av = new Avatar("wolf", 1.1);
-    const pos = p.pos.clone().add(V(rand(-1, 1), rand(-1, 1)));
+    const cfg = ALLIES[kind] || ALLIES.wolf;
+    const av = new Avatar(kind, cfg.height);
+    const pos = p.pos.clone().add(V(rand(-1.2, 1.2), rand(-1.2, 1.2)));
+    if (this.level.isWall(pos.x, pos.z)) pos.copy(p.pos);
     av.root.position.copy(pos); this.scene.add(av.root);
-    this.allies.push({ pos, r: 0.45, avatar: av, life: duration, cd: 0 });
-    this.fx.ring(pos, 1.5, 0x9fd8ff, 0.4);
+    this.allies.push({ pos, r: 0.45, avatar: av, life: duration, cd: 0, ...cfg });
+    this.fx.ring(pos, 1.5, cfg.color, 0.4);
   }
 
   usePotion(kind) {
@@ -492,6 +501,18 @@ export class Game {
     if (o.root) e.root = Math.max(e.root, o.root * resist);
     if (o.slow) e.slow = Math.max(e.slow, o.slow);
     if (o.poison) { e.poison = o.poison; e.poisonDps = Math.max(e.poisonDps, base * 0.35); }
+    if (o.drain && !this.player.dead) {
+      const st2 = this.stats, heal = dmg * o.drain;
+      this.char.hp = Math.min(st2.hp, this.char.hp + heal);
+      this.drainAcc = (this.drainAcc || 0) + heal;
+      if (this.drainAcc >= 3) { this.ui.floater(this.player.pos, `+${Math.round(this.drainAcc)}`, "heal"); this.drainAcc = 0; }
+    }
+    if (o.pull && e.kind !== "boss") {
+      const p = this.player.pos, dx = p.x - e.pos.x, dz = p.z - e.pos.z, l = Math.hypot(dx, dz);
+      const go = Math.max(0, l - (this.player.r + e.r + 0.6));
+      if (go > 0) for (let i = 0; i < 10; i++) this.level.move(e.pos, (dx / l) * go / 10, (dz / l) * go / 10, e.r);
+      this.fx.beam(e.pos, p, 0x6ad8ff);
+    }
     if (o.knock && e.kind === "mob" && o.from) {
       const dx = e.pos.x - o.from.x, dz = e.pos.z - o.from.z, l = Math.hypot(dx, dz) || 1;
       this.level.move(e.pos, (dx / l) * o.knock, (dz / l) * o.knock, e.r);
@@ -627,7 +648,7 @@ export class Game {
       if (pd < pmin && pd > 0.001 && !p.dead) this.level.move(e.pos, (pdx / pd) * (pmin - pd), (pdz / pd) * (pmin - pd), e.r);
 
       e.avatar.root.position.set(e.pos.x, e.def.float ? 0.3 : 0, e.pos.z);
-      if (e.aggro && e.state !== "charging") e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z), Math.min(1, dt * 8));
+      if (e.aggro && e.state !== "charging" && e.state !== "spin") e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z), Math.min(1, dt * 8));
       e.avatar.update(dt, moving);
       if (e.bar) {
         e.bar.visible = e.hp < e.maxHp || e.kind === "mini" && e.aggro;
@@ -759,6 +780,30 @@ export class Game {
         if (e.t <= 0 || bumped) { e.state = "chase"; e.actionCd = pace; if (bumped) { this.shake = 0.2; e.stun = 0.6; } }
         return true;
       }
+      case "breath_wind": {
+        e.t -= dt;
+        if (e.t <= 0) {
+          const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
+          const ang = Math.acos(Math.max(-1, Math.min(1, (dx * e.cdir.x + dz * e.cdir.z) / l)));
+          this.fx.arc(e.pos, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0xff7a1a);
+          this.fx.sparks(V(e.pos.x + e.cdir.x * 4, e.pos.z + e.cdir.z * 4), 0xff7a1a, 18, 8);
+          if (l < 10 + p.r && ang < THREE.MathUtils.degToRad(37)) this.hurtPlayer(e.atk * 1.5, e);
+          e.state = "chase"; e.actionCd = pace;
+        }
+        return false;
+      }
+      case "spin": {
+        e.t -= dt; e.tick = (e.tick || 0) - dt;
+        e.avatar.root.rotation.y += dt * 18;
+        const moved = this.chase(e, dt, speed * 0.75, d);
+        if (e.tick <= 0) {
+          e.tick = 0.4;
+          this.fx.ring(e.pos, e.r + 2.2, 0xff4040, 0.25);
+          if (dist2(e.pos, p.pos) < e.r + 2.2 + p.r) this.hurtPlayer(e.atk * 0.6, e);
+        }
+        if (e.t <= 0) { e.state = "chase"; e.actionCd = pace; }
+        return moved;
+      }
       case "nova_wind": {
         e.t -= dt;
         if (e.t <= 0) {
@@ -802,9 +847,45 @@ export class Game {
         break;
       }
       case "nova": e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); break;
+      case "breath": {
+        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
+        e.cdir = { x: dx / l, z: dz / l };
+        e.state = "breath_wind"; e.t = 0.9; e.avatar.attack();
+        this.fx.coneTelegraph(e.pos, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0.9);
+        break;
+      }
+      case "meteor_rain": {
+        // Several warning circles land around the player one after another.
+        const n = e.enraged ? 8 : 5;
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : rand(1.5, 5.5);
+          const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
+          this.later(i * 0.25, () => this.spawnZone({ owner: "enemy", pos, radius: 2.2, delay: 1.2, ticks: 1, dmg: e.atk * 1.3, status: {}, color: 0xff5a1a }));
+        }
+        e.avatar.attack();
+        e.state = "chase"; e.actionCd = pace + 0.8;
+        break;
+      }
+      case "teleport": {
+        // Vanish and reappear behind the player, then swing.
+        const bx = p.pos.x - p.face.x * 3, bz = p.pos.z - p.face.z * 3;
+        this.fx.ring(e.pos, 2, 0xff2a2a, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0x2a0a10, 14, 5);
+        if (!this.level.isWall(bx, bz) && !this.level.isWall(bx + e.r, bz + e.r) && !this.level.isWall(bx - e.r, bz - e.r)) e.pos.set(bx, 0, bz);
+        this.fx.ring(e.pos, 2, 0xff2a2a, 0.35);
+        e.state = "melee_wind"; e.t = 0.65; e.avatar.attack(); this.fx.telegraph(e.pos, e.r + 2.8, 0.65);
+        break;
+      }
+      case "spin": e.state = "spin"; e.t = 1.8; e.tick = 0.3; break;
+      case "web": {
+        e.avatar.attack();
+        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
+        for (let i = -2; i <= 2; i++) { const a = base + i * 0.22; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 10, range: 16, dmg: e.atk * 0.5, size: 0.4, color: 0xe8e0f0, slowPlayer: 2.5 }); }
+        e.state = "chase"; e.actionCd = pace;
+        break;
+      }
       default: {
         // summon_skeletons / summon_goblins / summon_imps
-        const type = { summon_skeletons: "skeleton", summon_goblins: "goblin", summon_imps: "imp" }[pat];
+        const type = { summon_skeletons: "skeleton", summon_goblins: "goblin", summon_imps: "imp", summon_spiders: "spider" }[pat];
         const alive = this.enemies.filter((x) => x.summoned).length;
         const n = Math.min(boss ? 3 : 2, 6 - alive);
         for (let i = 0; i < n; i++) {
@@ -825,7 +906,7 @@ export class Game {
     for (let i = this.allies.length - 1; i >= 0; i--) {
       const w = this.allies[i];
       w.life -= dt; w.cd -= dt;
-      if (w.life <= 0 || p.dead) { this.fx.ring(w.pos, 1.2, 0x9fd8ff, 0.3); w.avatar.dispose(); this.allies.splice(i, 1); continue; }
+      if (w.life <= 0 || p.dead) { this.fx.ring(w.pos, 1.2, w.color, 0.3); w.avatar.dispose(); this.allies.splice(i, 1); continue; }
       let target = null, bd = 11;
       for (const e of this.enemies) { if (e.dying || e.asleep) continue; const d = dist2(e.pos, w.pos); if (d < bd) { bd = d; target = e; } }
       let moving = false;
@@ -834,11 +915,11 @@ export class Game {
       const stop = target ? target.r + 0.9 : 2.2;
       if (d > stop) {
         const dx = (goal.x - w.pos.x) / d, dz = (goal.z - w.pos.z) / d;
-        this.level.move(w.pos, dx * 7.5 * dt, dz * 7.5 * dt, w.r);
+        this.level.move(w.pos, dx * w.speed * dt, dz * w.speed * dt, w.r);
         w.avatar.root.rotation.y = Math.atan2(dx, dz); moving = true;
       } else if (target && w.cd <= 0) {
         w.cd = 0.7; w.avatar.attack();
-        this.hitEnemy(target, st.atk * 0.55, {});
+        this.hitEnemy(target, st.atk * w.dmg, {});
       }
       w.avatar.root.position.copy(w.pos);
       w.avatar.update(dt, moving);
@@ -872,7 +953,7 @@ export class Game {
           }
         }
       } else if (!done && pr.owner === "enemy" && !p.dead) {
-        if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg); done = true; }
+        if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg); if (pr.slowPlayer && p.invuln <= 0.12) { p.slowT = pr.slowPlayer; this.ui.toast("Webbed! You're slowed."); } done = true; }
       }
       if (done) {
         if (pr.radius && pr.owner === "player") {
@@ -897,7 +978,8 @@ export class Game {
       if (z.t > 0) continue;
       this.fx.ring(z.pos, z.radius, z.color, 0.35);
       if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
-      for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos });
+      if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg); }
+      else for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos });
       z.left--;
       if (z.left <= 0) this.zones.splice(i, 1); else z.t = z.interval;
     }

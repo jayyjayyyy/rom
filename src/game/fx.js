@@ -41,6 +41,15 @@ export class Fx {
     return g;
   }
 
+  // Cone-shaped warning (dragon breath). angle uses the same convention as arc().
+  coneTelegraph(pos, angle, range, arcDeg, duration, color = 0xff5a1a) {
+    const arc = THREE.MathUtils.degToRad(arcDeg);
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.5, range, 28, 1, -arc / 2, arc), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = angle; m.position.set(pos.x, 0.07, pos.z);
+    this.add(m, duration, (it, k) => { m.material.opacity = 0.18 + 0.3 * (1 - k); });
+    return m;
+  }
+
   // Warning strip for charges: from pos along (dx, dz).
   lineTelegraph(pos, dx, dz, length, width, duration) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(width, length), new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));

@@ -2,16 +2,42 @@
 
 A 3D dungeon crawler for Android. Pick a class, fight down through randomly built floors, level up, spend skill points, and rest at the bonfire every 5th floor.
 
+It runs two ways from the same code:
+
+- **Android app:** a standalone APK. Everything is built in, so it plays offline. Every push to `main` builds a fresh APK automatically.
+- **Web version:** plays in any browser on phone or computer, and can be installed to the home screen (it works offline after the first visit).
+
 Built with Three.js (3D), Vite (bundling) and Capacitor (Android app).
+
+## Get the Android app
+
+1. On your phone, open **github.com/jayyjayyyy/rom/releases** (or the repo's new name if you renamed it) and open **Latest Android build**.
+2. Tap **AshenDepths.apk** to download it, then open the download.
+3. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
+
+New builds install over the old one and keep your save. The build takes about 5 minutes after each push; you can watch it under the repo's **Actions** tab.
+
+## Play the web version
+
+One-time setup: on GitHub, open the repo's **Settings → Pages**, and under **Source** pick **GitHub Actions**. After the next push (or re-running the "Web version" workflow under **Actions**), the game is live at **https://jayyjayyyy.github.io/rom/** (the last part follows the repo name).
+
+On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share in Safari). It then opens full screen like an app. Saves live in that browser, separate from the Android app.
 
 ## How the game works
 
-- **Classes:** Samurai, Mage, Heavy Knight, Archer, Jester, Ranger. Each has a basic attack plus 3 abilities.
+- **Classes:** Samurai, Mage, Heavy Knight, Death Knight, Archer, Jester, Ranger. Each has a basic attack plus 3 abilities.
 - **Leveling:** kill enemies for XP. Every level gives **1 skill point**.
 - **Skill trees:** each class has 3 branches with 5 skills each. Every skill raises one stat (health, MP, crit chance, defense or speed). Each branch also unlocks a **new attack** you can swap into any of your 3 ability slots, and can empower one of your starting abilities.
-- **Enemies:** skeletons, goblins, blast imps (they explode, so kill them before they reach you) and liches (ranged; they raise skeletons). Enemies get stronger every floor.
+- **Enemies:** skeletons, goblins, blast imps (they explode, so kill them before they reach you), cave spiders (floor 3+) and liches (ranged; they raise skeletons). Enemies get stronger every floor.
 - **Every floor:** a mini-boss in a random room, plus a boss in a random dead-end room. Walk into the boss room and the doors **lock** until the boss dies. Then the **teleporter** in the boss room takes you to the next floor.
-- **Bosses:** The Iron Warden, Grukk the Goblin King and Lich Lord Morvane rotate. Red circles on the ground are incoming attacks, so get out of them. Below half health, bosses enrage.
+- **Bosses** (in this order, then they loop, stronger each time). Red shapes on the ground are incoming attacks, so get out of them. Below half health, bosses enrage.
+  - **The Iron Warden:** ground slams and charges
+  - **Grukk the Goblin King:** charges and calls goblins
+  - **Lich Lord Morvane:** rings of bolts, a magic nova, raises skeletons
+  - **Cindermaw the Ashen Drake:** fire breath cone and meteor showers
+  - **Vexira, Queen of Webs:** webs that slow you, spiderlings
+  - **Sir Malgrave the Fallen:** teleports behind you, spinning blade storm
+  - **The Hollow Colossus:** huge slams, falling rocks, shockwave
 - **Golden enemies:** 35% chance per floor. Killing one gives either an **epic or legendary** item, or **1–2 skill points**.
 - **Every 5th floor:** a rest area with a **trader** (equipment, armor, accessories, health and MP potions; you can also sell gear) and a **bonfire**. Resting at the bonfire restores you and **saves**. If you quit or die, Continue brings you back to the last bonfire you rested at.
 
@@ -39,9 +65,9 @@ Open the address it prints (also works from your phone's browser on the same Wi-
 
 `npm test` checks floor generation (every room reachable, boss room sealed by its gates) and the leveling/skill rules.
 
-## Build the Android app
+## Build the Android app yourself
 
-Needs Android Studio.
+Only needed if you want to build it on your own computer (GitHub already does this for you). Needs Android Studio.
 
 ```bash
 npm install
@@ -69,7 +95,7 @@ Every character and enemy uses a built-in stand-in shape until you give it a rea
 }
 ```
 
-Model keys: `player_samurai`, `player_mage`, `player_knight`, `player_archer`, `player_jester`, `player_ranger`, `skeleton`, `goblin`, `imp`, `lich`, `wolf`, `trader`, `miniboss_brute`, `miniboss_warchief`, `miniboss_matriarch`, `boss_warden`, `boss_lichlord`, `boss_goblinking`.
+Model keys: `player_samurai`, `player_mage`, `player_knight`, `player_deathknight`, `player_archer`, `player_jester`, `player_ranger`, `skeleton`, `goblin`, `imp`, `spider`, `lich`, `wolf`, `ghoul`, `trader`, `miniboss_brute`, `miniboss_warchief`, `miniboss_matriarch`, `boss_warden`, `boss_goblinking`, `boss_lichlord`, `boss_drake`, `boss_spiderqueen`, `boss_fallen`, `boss_colossus`.
 
 Models are scaled to the right height automatically. Animation clips with **idle**, **run**/**walk** and **attack** in their names are played at the right times.
 
@@ -90,3 +116,7 @@ src/ui/menus.js           title, class select, skills, gear, trader, death scree
 ```
 
 Balance numbers (damage, health, prices, drop chances) live in `src/data/`.
+
+## Signing
+
+APKs are signed with a shared test key (`android/app/ashen-debug.keystore`), so every build installs over the last one. That's fine for playing and sharing the APK, but before uploading to Google Play, create your own private release key in Android Studio (**Build → Generate Signed App Bundle**) and keep it out of the repo.

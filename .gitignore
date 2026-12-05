@@ -23,6 +23,7 @@ local.properties
 *.aab
 *.keystore
 *.jks
+!android/app/ashen-debug.keystore
 
 # Web / Capacitor
 node_modules/

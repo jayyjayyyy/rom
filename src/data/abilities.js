@@ -1,13 +1,13 @@
 // Every attack in the game. Classes reference these by id.
 //
 // Effect types (run in order when the ability fires):
-//   melee  { range, arc (degrees), mult, hits, interval, stun, slow, poison, knock, color }
+//   melee  { range, arc (degrees), mult, hits, interval, stun, slow, poison, knock, drain (heal % of damage), color }
 //   proj   { speed, mult, count, spread, pierce, range, radius (explodes), size, color, stun, slow, poison }
-//   aoe    { at: "self" | "target", radius, mult, delay, ticks, interval, stun, slow, root, poison, color }
+//   aoe    { at: "self" | "target", radius, mult, delay, ticks, interval, stun, slow, root, poison, pull, drain, color }
 //   dash   { dist, back, mult (hits along the path), invuln, teleport, stun }
 //   buff   { duration, mods: { crit, def, atkMul, speed }, invisible }
 //   heal   { pct }
-//   summon { kind, count, duration }
+//   summon { kind: "wolf" | "ghoul", count, duration }
 //   trap   { radius, mult, arm, life, root, stun }
 //   random { pool: [ability ids] }
 // `mult` multiplies the player's attack stat. `cd` is seconds, `mp` is mana cost.
@@ -92,6 +92,22 @@ export const ABILITIES = {
     effects: [{ type: "melee", range: 5.5, arc: 60, mult: 1.6, stun: 0.9, knock: 2, color: 0xffe14a }] },
   grand_finale: { name: "Grand Finale", icon: "🎆", cd: 14, mp: 32, desc: "A huge explosion around you after a short fuse.",
     effects: [{ type: "aoe", at: "self", radius: 5.5, mult: 2.8, delay: 0.6, stun: 1.0, color: 0xff4ad0 }] },
+
+  // ---------------- Death Knight ----------------
+  runeblade_strike: { name: "Runeblade Strike", icon: "⚔", cd: 0.6, mp: 0,
+    effects: [{ type: "melee", range: 2.8, arc: 130, mult: 1.15, drain: 0.08, color: 0x6ad8ff }] },
+  death_grip: { name: "Death Grip", icon: "☋", cd: 7, mp: 15, desc: "Drag enemies around your target to you and stun them.",
+    effects: [{ type: "aoe", at: "target", radius: 3.2, mult: 0.8, pull: true, stun: 0.9, color: 0x6ad8ff }] },
+  blood_boil: { name: "Blood Boil", icon: "♨", cd: 7, mp: 18, desc: "Boil the blood of all nearby enemies. Heals you for part of the damage.",
+    effects: [{ type: "aoe", at: "self", radius: 4.2, mult: 1.3, poison: 4, drain: 0.25, color: 0xd8202a }] },
+  bone_armor: { name: "Bone Armor", icon: "☗", cd: 14, mp: 18, desc: "+25 defense for 7s and heal 10%.",
+    effects: [{ type: "buff", duration: 7, mods: { def: 25 } }, { type: "heal", pct: 0.1 }] },
+  soul_reaper: { name: "Soul Reaper", icon: "☠", cd: 9, mp: 24, desc: "A huge reaping cut that steals life.",
+    effects: [{ type: "melee", range: 3.6, arc: 150, mult: 2.6, drain: 0.3, knock: 1.5, color: 0x9a5aff }] },
+  army_of_the_dead: { name: "Army of the Dead", icon: "☥", cd: 26, mp: 35, desc: "Raise three ghouls to fight for you for 14s.",
+    effects: [{ type: "summon", kind: "ghoul", count: 3, duration: 14 }] },
+  death_coil: { name: "Death Coil", icon: "◍", cd: 5, mp: 16, desc: "A bolt of death that heals you for half its damage.",
+    effects: [{ type: "proj", speed: 18, mult: 2.1, range: 15, size: 0.4, drain: 0.5, color: 0x7aff6a }] },
 
   // ---------------- Ranger ----------------
   twin_blades: { name: "Twin Blades", icon: "⚔", cd: 0.4, mp: 0,
