@@ -3,6 +3,7 @@ import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL } from "../data/classes.js"
 import { RARITY, SLOTS, POTIONS, statText, sellPrice } from "../data/items.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
 import { loadSave, clearSave } from "../game/save.js";
+import { HeroPreview } from "./preview.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -46,21 +47,32 @@ export class Menus {
     this.on("[data-act=new]", () => this.openClassSelect());
   }
 
-  openClassSelect(selected = "samurai") {
+  // Hero select: pick from a dropdown, then see that one hero's model, stats and abilities.
+  openClassSelect(selected = this.lastHero || "samurai") {
+    this.lastHero = selected;
+    const c = CLASSES[selected];
     const max = { hp: 170, mp: 135, atk: 17, def: 11, crit: 22, speed: 6.6 };
-    const card = (id) => {
-      const c = CLASSES[id];
-      const bars = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => `<span>${STAT_LABEL[k]}</span><div class="m"><i style="width:${Math.min(100, (c.base[k] / max[k]) * 100)}%"></i></div>`).join("");
-      const abl = [c.basic, ...c.abilities].map((a) => `${ABILITIES[a].icon} ${ABILITIES[a].name}`).join(" · ");
-      return `<button class="class-card ${id === selected ? "on" : ""}" data-id="${id}">
-        <h3><span class="sw" style="background:#${c.color.toString(16).padStart(6, "0")}"></span>${c.name}</h3>
-        <p>${c.blurb}</p><div class="mini-stats">${bars}</div><div class="abl">${abl}</div></button>`;
-    };
-    this.render(`<div class="panel">
-      <div class="panel-head"><button class="x" data-act="back">←</button><h2>Choose your class</h2><div class="spacer"></div>
-        <button class="btn primary small" data-act="go">Begin as ${CLASSES[selected].name}</button></div>
-      <div class="panel-body"><div class="classes">${CLASS_ORDER.map(card).join("")}</div></div></div>`);
-    this.on(".class-card", (el) => this.openClassSelect(el.dataset.id));
+    const bars = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => `<span>${STAT_LABEL[k]}</span><div class="m"><i style="width:${Math.min(100, (c.base[k] / max[k]) * 100)}%"></i></div>`).join("");
+    const abl = [c.basic, ...c.abilities].map((a, i) => {
+      const A = ABILITIES[a];
+      return `<li><span class="ai">${A.icon}</span><span><b>${A.name}</b>${A.mp ? ` <small>${A.mp} MP</small>` : ""}<br><small>${i === 0 ? "Basic attack (free, hold to repeat)" : esc(A.desc || "")}</small></span></li>`;
+    }).join("");
+    const options = CLASS_ORDER.map((id) => `<option value="${id}" ${id === selected ? "selected" : ""}>${CLASSES[id].name}</option>`).join("");
+    this.render(`<div class="panel hero-panel">
+      <div class="panel-head"><button class="x" data-act="back">←</button><h2>Choose your hero</h2>
+        <label class="hero-select"><select id="hero-pick" aria-label="Hero">${options}</select></label>
+        <div class="spacer"></div>
+        <button class="btn primary small" data-act="go">Begin</button></div>
+      <div class="panel-body hero-body">
+        <div class="hero-view" id="hero-view"><div class="hint">Drag to turn</div></div>
+        <div class="hero-info">
+          <p class="blurb">${c.blurb}</p>
+          <div class="mini-stats">${bars}</div>
+          <ul class="abilities">${abl}</ul>
+        </div>
+      </div></div>`);
+    (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected);
+    this.root.querySelector("#hero-pick").addEventListener("change", (e) => this.openClassSelect(e.target.value));
     this.on("[data-act=back]", () => this.openTitle());
     this.on("[data-act=go]", () => { clearSave(); this.startGame(newCharacter(selected)); });
   }
