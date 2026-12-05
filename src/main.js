@@ -7,6 +7,7 @@ import { Game } from "./game/game.js";
 import { Hud } from "./ui/hud.js";
 import { Menus } from "./ui/menus.js";
 import { loadModels } from "./game/models.js";
+import { learn, equipItem } from "./game/progression.js";
 
 const hud = new Hud();
 const game = new Game(document.getElementById("view"), hud);
@@ -24,6 +25,8 @@ loadModels().finally(() => menus.openTitle());
 // Handy for testing from the browser console.
 window.__game = game;
 window.__menus = menus;
+window.__learn = learn;
+window.__equip = equipItem;
 
 // Web version: cache the game so it works offline and can be installed to the home screen.
 // (The Android app already has everything built in, so it skips this.)

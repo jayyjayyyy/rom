@@ -99,6 +99,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #toasts { position: absolute; left: 50%; bottom: calc(160px + var(--safe-b)); transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; }
 .toast { background: var(--panel); border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; font-size: 13px; animation: toastIn 0.25s; white-space: nowrap; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } }
+#hud::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 55%, transparent 55%, rgba(0, 0, 0, 0.45) 100%); pointer-events: none; }
 #vignette { position: absolute; inset: 0; box-shadow: inset 0 0 120px 30px #ff000000; transition: box-shadow 0.3s; }
 #vignette.hit { box-shadow: inset 0 0 120px 30px #ff0000aa; transition: none; }
 #vignette.low { box-shadow: inset 0 0 110px 20px #ff000055; }

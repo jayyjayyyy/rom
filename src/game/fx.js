@@ -1,12 +1,13 @@
 import * as THREE from "three";
+import { share, disposeObject } from "./dispose.js";
 
 // Short-lived visual effects: slash arcs, shockwaves, warning circles, sparks, embers.
 export class Fx {
   constructor(scene) {
     this.scene = scene;
     this.items = [];
-    this.sparkGeo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
-    this.projGeo = new THREE.SphereGeometry(1, 10, 8);
+    this.sparkGeo = share(new THREE.BoxGeometry(0.12, 0.12, 0.12));
+    this.projGeo = share(new THREE.SphereGeometry(1, 10, 8));
     this.embers = this.makeEmbers();
   }
 
@@ -114,8 +115,7 @@ export class Fx {
       const k = Math.max(0, it.life / it.max);
       if (it.update) it.update(it, k, dt);
       if (it.life <= 0) {
-        it.mesh.removeFromParent();
-        it.mesh.traverse((o) => { if (o.material) o.material.dispose?.(); if (o.geometry && o.geometry !== this.sparkGeo && o.geometry !== this.projGeo) o.geometry.dispose(); });
+        disposeObject(it.mesh);
         this.items.splice(i, 1);
       }
     }
@@ -129,7 +129,7 @@ export class Fx {
   }
 
   clear() {
-    for (const it of this.items) it.mesh.removeFromParent();
+    for (const it of this.items) disposeObject(it.mesh);
     this.items = [];
   }
 }

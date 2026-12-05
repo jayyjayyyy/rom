@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { FLOOR } from "../world/dungeon.js";
 import { makeRng } from "./rng.js";
+import { disposeObject } from "./dispose.js";
+import { textures } from "./textures.js";
 
 export const TILE = 2; // world units per tile
 
@@ -16,6 +18,7 @@ export class Level {
     this.flowFrom = -1;
     this.seen = new Uint8Array(map.w * map.h); // explored tiles, for the minimap
     this.torches = [];
+    this.halos = [];
     this.build();
   }
 
@@ -32,9 +35,17 @@ export class Level {
   roomAt(x, z) { const { tx, ty } = this.tileAt(x, z); const i = ty * this.map.w + tx; return i >= 0 && i < this.map.roomOf.length ? this.map.roomOf[i] : -1; }
 
   // Moves a circle by (dx, dz), sliding along walls. Returns true if it bumped something.
+  fits(x, z, r) { return !this.isWall(x - r, z - r) && !this.isWall(x + r, z - r) && !this.isWall(x - r, z + r) && !this.isWall(x + r, z + r); }
+
   move(pos, dx, dz, r) {
     let hit = false;
-    const free = (x, z) => !this.isWall(x - r, z - r) && !this.isWall(x + r, z - r) && !this.isWall(x - r, z + r) && !this.isWall(x + r, z + r);
+    // Something overlapping a wall (e.g. a big boss next to a gate) is allowed to slide
+    // out freely as long as its centre stays on the floor, so nothing gets stuck.
+    if (!this.fits(pos.x, pos.z, r)) {
+      if (!this.isWall(pos.x + dx, pos.z + dz)) { pos.x += dx; pos.z += dz; return false; }
+      return true;
+    }
+    const free = (x, z) => this.fits(x, z, r);
     const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.4) || 1;
     for (let s = 0; s < steps; s++) {
       const sx = dx / steps, sz = dz / steps;
@@ -108,6 +119,7 @@ export class Level {
   build() {
     const m = this.map;
     const rng = makeRng((m.seed || 7) * 31 + 1);
+    const tex = textures();
     const floors = [], walls = [];
     for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
       const i = y * m.w + x;
@@ -122,14 +134,14 @@ export class Level {
     const boss = m.bossRoom;
     const inBoss = (x, y) => boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
 
-    const floorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE - 0.08, 0.2, TILE - 0.08), new THREE.MeshStandardMaterial({ roughness: 0.95 }), floors.length);
+    const floorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE - 0.08, 0.2, TILE - 0.08), new THREE.MeshStandardMaterial({ map: tex.floor, bumpMap: tex.floor, bumpScale: 1.2, roughness: 0.92 }), floors.length);
     floors.forEach(([x, y], k) => {
       dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1); dummy.updateMatrix();
       floorMesh.setMatrixAt(k, dummy.matrix);
       const v = 0.75 + rng() * 0.25;
-      if (inBoss(x, y)) col.setRGB(0.2 * v, 0.07 * v, 0.06 * v);
-      else if (m.rest) col.setRGB(0.17 * v, 0.14 * v, 0.11 * v);
-      else col.setRGB(0.12 * v, 0.11 * v, 0.1 * v);
+      if (inBoss(x, y)) col.setRGB(0.62 * v, 0.2 * v, 0.16 * v);
+      else if (m.rest) col.setRGB(0.56 * v, 0.46 * v, 0.36 * v);
+      else col.setRGB(0.42 * v, 0.39 * v, 0.36 * v);
       floorMesh.setColorAt(k, col);
     });
     this.group.add(floorMesh);
@@ -137,12 +149,12 @@ export class Level {
     grout.rotation.x = -Math.PI / 2; grout.position.set((m.w * TILE) / 2, -0.15, (m.h * TILE) / 2);
     this.group.add(grout);
 
-    const wallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), new THREE.MeshStandardMaterial({ roughness: 0.9 }), walls.length);
+    const wallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), new THREE.MeshStandardMaterial({ map: tex.wall, bumpMap: tex.wall, bumpScale: 1.5, roughness: 0.95 }), walls.length);
     walls.forEach(([x, y], k) => {
       dummy.position.set(x * TILE + 1, 1.6, y * TILE + 1); dummy.updateMatrix();
       wallMesh.setMatrixAt(k, dummy.matrix);
       const v = 0.7 + rng() * 0.3;
-      col.setRGB(0.2 * v, 0.21 * v, 0.24 * v);
+      col.setRGB(0.62 * v, 0.62 * v, 0.68 * v);
       wallMesh.setColorAt(k, col);
     });
     this.group.add(wallMesh);
@@ -158,6 +170,8 @@ export class Level {
         if (rng() < 0.35 && r.kind !== "boss" && r.kind !== "rest") continue;
         const p = this.tileCenter(tx, ty); p.x += nx * 1.05; p.z += nz * 1.05; p.y = 2.1;
         const flame = new THREE.Mesh(torchGeo, flameMat); flame.position.copy(p);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.glow, color: 0xffa050, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+        halo.position.copy(p); halo.position.y += 0.1; halo.scale.setScalar(2.4); this.group.add(halo); this.halos.push(halo);
         const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), rubbleMat); bracket.position.set(p.x, p.y - 0.4, p.z);
         this.group.add(flame, bracket);
         this.torches.push(p);
@@ -238,6 +252,7 @@ export class Level {
   }
 
   update(dt, time) {
+    this.halos.forEach((h, i) => { h.scale.setScalar(2.3 + Math.sin(time * 9 + i * 1.7) * 0.18 + Math.sin(time * 23 + i) * 0.08); });
     if (this.gateMesh && this.gateTarget !== undefined) {
       const y = this.gateMesh.position.y;
       this.gateMesh.position.y += (this.gateTarget - y) * Math.min(1, dt * 8);
@@ -253,10 +268,7 @@ export class Level {
     }
   }
 
-  dispose() {
-    this.group.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); } });
-    this.group.removeFromParent();
-  }
+  dispose() { disposeObject(this.group); }
 }
 
 const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];

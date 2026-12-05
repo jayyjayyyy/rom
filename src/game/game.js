@@ -1,4 +1,8 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
@@ -9,6 +13,7 @@ import { saveGame } from "./save.js";
 import { Level, TILE } from "./world.js";
 import { Avatar } from "./models.js";
 import { Fx } from "./fx.js";
+import { disposeObject } from "./dispose.js";
 import { makeRng, randInt, pick } from "./rng.js";
 
 const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
@@ -17,15 +22,14 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const BAG_SIZE = 30;
 // Summoned helpers: speed, damage (x player attack), look.
 const ALLIES = {
-  wolf: { speed: 7.5, dmg: 0.55, height: 1.1, color: 0x9fd8ff },
-  ghoul: { speed: 6, dmg: 0.45, height: 1.6, color: 0x6ad8ff },
+  wolf: { speed: 7.5, dmg: 0.32, height: 1.1, color: 0x9fd8ff, hpPct: 0.35 },
+  ghoul: { speed: 6, dmg: 0.32, height: 1.6, color: 0x6ad8ff, hpPct: 0.25 },
 };
 
 export class Game {
   constructor(canvas, ui) {
     this.ui = ui;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -41,6 +45,14 @@ export class Game {
     this.torchLights = [];
     for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xff8a3a, 0, 14, 1.6); this.scene.add(l); this.torchLights.push(l); }
 
+    // Glow (bloom) on fire, magic, eyes and projectiles. Turned off on the Low graphics setting.
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 0.82);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.quality = loadQuality();
+
     this.fx = new Fx(this.scene);
     this.input = { x: 0, z: 0, attack: false };
     this.paused = true;
@@ -51,9 +63,22 @@ export class Game {
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
+  setQuality(q) {
+    this.quality = q;
+    try { localStorage.setItem("ashen-depths-gfx", q); } catch { /* ignore */ }
+    this.resize();
+  }
+
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
+    const high = this.quality === "high";
+    const pr = Math.min(window.devicePixelRatio || 1, high ? 1.75 : 1);
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(pr);
+    this.composer.setSize(w, h);
+    // Bloom works at half resolution; it's a soft glow, so that's plenty and much cheaper on phones.
+    this.bloom.resolution.set(Math.round((w * pr) / 2), Math.round((h * pr) / 2));
     this.camera.aspect = w / h;
     // Portrait screens see less sideways, so pull the camera back a bit.
     const k = w < h ? 1.5 : 1;
@@ -109,11 +134,11 @@ export class Game {
 
   clearFloor() {
     if (!this.level) return;
-    for (const e of this.enemies) e.avatar.dispose(), e.bar?.removeFromParent();
+    for (const e of this.enemies) { e.avatar.dispose(); disposeObject(e.bar); }
     for (const a of this.allies) a.avatar.dispose();
-    for (const pr of this.projectiles) pr.mesh.removeFromParent();
-    for (const t of this.traps) t.mesh.removeFromParent();
-    for (const pk of this.pickups) pk.mesh.removeFromParent();
+    for (const pr of this.projectiles) disposeObject(pr.mesh);
+    for (const t of this.traps) disposeObject(t.mesh);
+    for (const pk of this.pickups) disposeObject(pk.mesh);
     this.trader?.avatar.dispose();
     this.player?.avatar.dispose();
     this.fx.clear();
@@ -197,7 +222,8 @@ export class Game {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     if (!this.paused && this.level) this.update(dt);
     if (this.level) this.updateCamera(dt);
-    this.renderer.render(this.scene, this.camera);
+    if (this.quality === "high") this.composer.render(dt);
+    else this.renderer.render(this.scene, this.camera);
     if (this.level) this.ui.frame(this, dt);
   }
 
@@ -476,7 +502,8 @@ export class Game {
     const pos = p.pos.clone().add(V(rand(-1.2, 1.2), rand(-1.2, 1.2)));
     if (this.level.isWall(pos.x, pos.z)) pos.copy(p.pos);
     av.root.position.copy(pos); this.scene.add(av.root);
-    this.allies.push({ pos, r: 0.45, avatar: av, life: duration, cd: 0, ...cfg });
+    const hp = this.stats.hp * cfg.hpPct;
+    this.allies.push({ pos, r: 0.45, avatar: av, life: duration, cd: 0, ...cfg, hp, maxHp: hp });
     this.fx.ring(pos, 1.5, cfg.color, 0.4);
   }
 
@@ -551,7 +578,7 @@ export class Game {
   killEnemy(e) {
     e.dying = true;
     this.fx.sparks(V(e.pos.x, e.pos.z), e.golden ? 0xffd040 : 0xbfb6a8, e.kind === "mob" ? 10 : 30, e.kind === "mob" ? 6 : 10);
-    e.avatar.dispose(); e.bar?.removeFromParent();
+    e.avatar.dispose(); disposeObject(e.bar);
     this.enemies = this.enemies.filter((x) => x !== e);
     if (e.exploded) return; // blast imps that blow themselves up give nothing
     const ch = this.char;
@@ -588,7 +615,11 @@ export class Game {
     this.ui.setBoss(null);
     this.level.openGates();
     this.level.setTeleporterActive(true);
-    this.dropItem(e.pos.clone().add(V(1.5, 0)), Math.random() < 0.12 ? "legendary" : Math.random() < 0.5 ? "epic" : "rare");
+    // Drop the loot beside the teleporter (not on it), on open floor.
+    const tp = this.level.teleporter.pos;
+    let spot = e.pos.clone();
+    for (const [ox, oz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) { const c = V(tp.x + ox, tp.z + oz); if (this.level.fits(c.x, c.z, 0.5)) { spot = c; break; } }
+    this.dropItem(spot, Math.random() < 0.12 ? "legendary" : Math.random() < 0.5 ? "epic" : "rare");
     this.char.potions.hp++;
     this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
     // Clear out leftover summons.
@@ -619,7 +650,7 @@ export class Game {
       if (pk.t > 0 || p.dead || dist2(pk.pos, p.pos) > 1.5) continue;
       if (this.char.inventory.length >= BAG_SIZE) { if (!pk.warned) { this.ui.toast("Bag is full. Sell or equip something."); pk.warned = true; } continue; }
       this.char.inventory.push(pk.item);
-      pk.mesh.removeFromParent();
+      disposeObject(pk.mesh);
       this.pickups.splice(i, 1);
       this.ui.itemToast(pk.item);
     }
@@ -687,11 +718,26 @@ export class Game {
     }
     e.cd -= dt;
     if (def.ai === "melee") {
+      // A summoned wolf or ghoul that's closer than the player draws the attack.
+      if (e.state !== "windup") e.ally = this.allyInTheWay(e, d);
+      const ally = e.ally && this.allies.includes(e.ally) ? e.ally : null;
+      const td = ally ? dist2(e.pos, ally.pos) : d;
       if (e.state === "windup") {
         e.t -= dt;
-        if (e.t <= 0) { e.state = "idle"; if (d < def.range + e.r + 0.6) this.hurtPlayer(e.atk, e); }
+        if (e.t <= 0) {
+          e.state = "idle";
+          if (ally) { if (td < def.range + e.r + 0.8) this.hurtAlly(ally, e.atk); }
+          else if (d < def.range + e.r + 0.6) this.hurtPlayer(e.atk, e);
+        }
         return false;
       }
+      if (ally && td > def.range + e.r) {
+        const dx = (ally.pos.x - e.pos.x) / td, dz = (ally.pos.z - e.pos.z) / td;
+        this.level.move(e.pos, dx * speed * dt, dz * speed * dt, e.r);
+        e.avatar.root.rotation.y = Math.atan2(dx, dz);
+        return true;
+      }
+      if (ally) { if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack(); } return false; }
       if (d > def.range + e.r) return this.chase(e, dt, speed, d);
       if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack(); }
       return false;
@@ -703,6 +749,7 @@ export class Game {
         if (e.t <= 0) {
           this.fx.ring(e.pos, def.blast, 0xff6a1a, 0.4); this.fx.sparks(V(e.pos.x, e.pos.z), 0xff8a2a, 16, 9); this.shake = 0.2;
           if (dist2(e.pos, p.pos) < def.blast + p.r) this.hurtPlayer(e.atk, e);
+          this.hurtAlliesNear(e.pos, def.blast, e.atk);
           e.exploded = true; this.killEnemy(e);
         }
         return false;
@@ -759,7 +806,7 @@ export class Game {
       }
       case "melee_wind": {
         e.t -= dt;
-        if (e.t <= 0) { if (dist2(e.pos, p.pos) < e.r + 2.8) this.hurtPlayer(e.atk * 1.2, e); this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25); e.state = "chase"; e.actionCd = pace; }
+        if (e.t <= 0) { if (dist2(e.pos, p.pos) < e.r + 2.8) this.hurtPlayer(e.atk * 1.2, e); this.hurtAlliesNear(e.pos, e.r + 2.8, e.atk * 1.2); this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25); e.state = "chase"; e.actionCd = pace; }
         return false;
       }
       case "slam_wind": {
@@ -768,6 +815,7 @@ export class Game {
           const R = boss ? 5 : 4;
           this.fx.ring(e.pos, R, 0xffa060, 0.45); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
           if (dist2(e.pos, p.pos) < R + p.r) this.hurtPlayer(e.atk * 1.7, e);
+          this.hurtAlliesNear(e.pos, R, e.atk * 1.7);
           e.state = "chase"; e.actionCd = pace;
         }
         return false;
@@ -793,6 +841,7 @@ export class Game {
           this.fx.arc(e.pos, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0xff7a1a);
           this.fx.sparks(V(e.pos.x + e.cdir.x * 4, e.pos.z + e.cdir.z * 4), 0xff7a1a, 18, 8);
           if (l < 10 + p.r && ang < THREE.MathUtils.degToRad(37)) this.hurtPlayer(e.atk * 1.5, e);
+          this.hurtAlliesNear(V(e.pos.x + e.cdir.x * 5, e.pos.z + e.cdir.z * 5), 4.5, e.atk * 1.5);
           e.state = "chase"; e.actionCd = pace;
         }
         return false;
@@ -805,6 +854,7 @@ export class Game {
           e.tick = 0.4;
           this.fx.ring(e.pos, e.r + 2.2, 0xff4040, 0.25);
           if (dist2(e.pos, p.pos) < e.r + 2.2 + p.r) this.hurtPlayer(e.atk * 0.6, e);
+          this.hurtAlliesNear(e.pos, e.r + 2.2, e.atk * 0.6);
         }
         if (e.t <= 0) { e.state = "chase"; e.actionCd = pace; }
         return moved;
@@ -814,6 +864,7 @@ export class Game {
         if (e.t <= 0) {
           this.fx.ring(e.pos, 7.5, 0x8a5aff, 0.5);
           if (dist2(e.pos, p.pos) < 7.5) this.hurtPlayer(e.atk * 1.4, e);
+          this.hurtAlliesNear(e.pos, 7.5, e.atk * 1.4);
           e.state = "chase"; e.actionCd = pace;
         }
         return false;
@@ -842,7 +893,7 @@ export class Game {
           if (e.dying) return;
           if (boss) {
             const n = e.enraged ? 18 : 14;
-            for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + w * 0.2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 8, range: 18, dmg: e.atk * 0.7, size: 0.4, color: 0xb070ff }); }
+            for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + w * 0.2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 8, range: 18, dmg: e.atk * 0.6, size: 0.4, color: 0xb070ff }); }
           } else {
             const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
             for (let i = -3; i <= 3; i++) { const a = base + i * 0.18; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 9, range: 15, dmg: e.atk * 0.7, size: 0.35, color: 0xff6a2a }); }
@@ -875,7 +926,7 @@ export class Game {
         // Vanish and reappear behind the player, then swing.
         const bx = p.pos.x - p.face.x * 3, bz = p.pos.z - p.face.z * 3;
         this.fx.ring(e.pos, 2, 0xff2a2a, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0x2a0a10, 14, 5);
-        if (!this.level.isWall(bx, bz) && !this.level.isWall(bx + e.r, bz + e.r) && !this.level.isWall(bx - e.r, bz - e.r)) e.pos.set(bx, 0, bz);
+        if (this.level.fits(bx, bz, e.r)) e.pos.set(bx, 0, bz);
         this.fx.ring(e.pos, 2, 0xff2a2a, 0.35);
         e.state = "melee_wind"; e.t = 0.65; e.avatar.attack(); this.fx.telegraph(e.pos, e.r + 2.8, 0.65);
         break;
@@ -906,6 +957,22 @@ export class Game {
   }
 
   // ================= allies =================
+  allyInTheWay(e, dPlayer) {
+    let best = null, bd = Math.min(dPlayer - 1.5, 8);
+    for (const a of this.allies) { const d = dist2(a.pos, e.pos); if (d < bd) { bd = d; best = a; } }
+    return best;
+  }
+
+  hurtAlly(a, raw) {
+    a.hp -= raw * rand(0.9, 1.1);
+    a.avatar.flash(0xff4040, 0.12);
+    if (a.hp <= 0) a.life = 0; // removed (with a puff) on the next update
+  }
+
+  hurtAlliesNear(pos, radius, raw) {
+    for (const a of this.allies) if (dist2(a.pos, pos) < radius + a.r) this.hurtAlly(a, raw);
+  }
+
   updateAllies(dt, st) {
     const p = this.player;
     for (let i = this.allies.length - 1; i >= 0; i--) {
@@ -965,7 +1032,7 @@ export class Game {
           this.fx.ring(pr.pos, pr.radius, pr.color, 0.35); this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
           for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos });
         } else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 4, 3);
-        pr.mesh.removeFromParent();
+        disposeObject(pr.mesh);
         this.projectiles.splice(i, 1);
       }
     }
@@ -983,7 +1050,7 @@ export class Game {
       if (z.t > 0) continue;
       this.fx.ring(z.pos, z.radius, z.color, 0.35);
       if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
-      if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg); }
+      if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg); this.hurtAlliesNear(z.pos, z.radius, z.dmg); }
       else for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos });
       z.left--;
       if (z.left <= 0) this.zones.splice(i, 1); else z.t = z.interval;
@@ -1002,9 +1069,13 @@ export class Game {
         this.fx.sparks(V(t.pos.x, t.pos.z), t.status.root ? 0xc8a050 : 0xffe14a, 14, 7);
         for (const e of this.enemies) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) this.hitEnemy(e, t.dmg, { ...t.status, from: t.pos });
       }
-      if (fire || t.life <= 0) { t.mesh.removeFromParent(); this.traps.splice(i, 1); }
+      if (fire || t.life <= 0) { disposeObject(t.mesh); this.traps.splice(i, 1); }
     }
   }
+}
+
+function loadQuality() {
+  try { return localStorage.getItem("ashen-depths-gfx") || "high"; } catch { return "high"; }
 }
 
 function lerpAngle(a, b, t) {

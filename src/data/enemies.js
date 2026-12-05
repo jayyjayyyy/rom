@@ -32,7 +32,7 @@ export const BOSSES = {
     xp: 220, gold: [140, 180], patterns: ["web", "summon_spiders", "charge", "web", "melee"] },
   fallen: { name: "Sir Malgrave the Fallen", model: "boss_fallen", hp: 660, atk: 19, def: 9, speed: 4.0, radius: 1.3, height: 3.8, color: 0x1e2a3a,
     xp: 230, gold: [150, 190], patterns: ["teleport", "spin", "slam", "summon_skeletons", "teleport", "melee"] },
-  colossus: { name: "The Hollow Colossus", model: "boss_colossus", hp: 920, atk: 20, def: 14, speed: 2.6, radius: 1.8, height: 4.6, color: 0x4a4440,
+  colossus: { name: "The Hollow Colossus", model: "boss_colossus", hp: 800, atk: 19, def: 12, speed: 2.6, radius: 1.8, height: 4.6, color: 0x4a4440,
     xp: 250, gold: [160, 200], patterns: ["slam", "meteor_rain", "nova", "slam", "charge"] },
 };
 
@@ -41,7 +41,9 @@ export const BOSS_ORDER = ["warden", "goblinking", "lichlord", "drake", "spiderq
 
 // Multiplier for enemy health/attack on a given floor.
 export function scaleFor(floor) {
-  return { hp: 1 + 0.22 * (floor - 1), atk: 1 + 0.14 * (floor - 1), xp: 1 + 0.15 * (floor - 1), gold: 1 + 0.2 * (floor - 1) };
+  // Gentle at first, then ramps up: by floor 10 enemies have ~4.7x health and ~3x attack.
+  const f = floor - 1;
+  return { hp: 1 + 0.28 * f + 0.016 * f * f, atk: 1 + 0.17 * f + 0.008 * f * f, xp: 1 + 0.15 * f, gold: 1 + 0.2 * f };
 }
 
 export function pickMob(rng, floor) {

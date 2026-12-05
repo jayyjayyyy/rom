@@ -53,6 +53,10 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 | ☰: skills, gear, character | Tab / Esc |
 | Map (top-left): tap to enlarge the whole floor | N |
 
+### Graphics
+
+Menu (☰) → **Character** → **Graphics**: **High** adds a glow effect to fire, magic and eyes; **Low** turns it off and renders at lower resolution, for smoother play on older phones.
+
 ## Run it on your computer
 
 Needs Node.js 20 or newer.

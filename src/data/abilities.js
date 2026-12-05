@@ -31,8 +31,8 @@ export const ABILITIES = {
 
   // ---------------- Mage ----------------
   arcane_bolt: { name: "Arcane Bolt", icon: "✦", cd: 0.55, mp: 0,
-    effects: [{ type: "proj", speed: 17, mult: 1.3, range: 15, size: 0.3, color: 0xa98bff }] },
-  fireball: { name: "Fireball", icon: "🔥", cd: 4, mp: 20, desc: "Explodes on impact.",
+    effects: [{ type: "proj", speed: 17, mult: 1.15, range: 15, size: 0.3, color: 0xa98bff }] },
+  fireball: { name: "Fireball", icon: "🔥", cd: 3.5, mp: 20, desc: "Explodes on impact.",
     effects: [{ type: "proj", speed: 14, mult: 1.8, range: 15, radius: 2.8, size: 0.5, color: 0xff7a2a }] },
   frost_nova: { name: "Frost Nova", icon: "❄", cd: 8, mp: 24, desc: "Freeze nearby enemies, slowing them 50%.",
     effects: [{ type: "aoe", at: "self", radius: 4.5, mult: 0.8, slow: 3, color: 0x8fdcff }] },
@@ -63,7 +63,7 @@ export const ABILITIES = {
 
   // ---------------- Archer ----------------
   arrow_shot: { name: "Arrow", icon: "➳", cd: 0.5, mp: 0,
-    effects: [{ type: "proj", speed: 24, mult: 1.0, range: 17, size: 0.22, color: 0xf2e3b5 }] },
+    effects: [{ type: "proj", speed: 24, mult: 1.1, range: 17, size: 0.22, color: 0xf2e3b5 }] },
   multishot: { name: "Multishot", icon: "⋔", cd: 5, mp: 14, desc: "Five arrows in a spread.",
     effects: [{ type: "proj", speed: 24, mult: 0.8, count: 5, spread: 40, range: 15, size: 0.22, color: 0xf2e3b5 }] },
   rain_of_arrows: { name: "Rain of Arrows", icon: "⇊", cd: 9, mp: 22, desc: "Arrows pour onto an area five times.",
@@ -95,34 +95,34 @@ export const ABILITIES = {
 
   // ---------------- Death Knight ----------------
   runeblade_strike: { name: "Runeblade Strike", icon: "⚔", cd: 0.6, mp: 0,
-    effects: [{ type: "melee", range: 2.8, arc: 130, mult: 1.15, drain: 0.08, color: 0x6ad8ff }] },
+    effects: [{ type: "melee", range: 2.8, arc: 130, mult: 1.15, drain: 0.025, color: 0x6ad8ff }] },
   death_grip: { name: "Death Grip", icon: "☋", cd: 7, mp: 15, desc: "Drag enemies around your target to you and stun them.",
     effects: [{ type: "aoe", at: "target", radius: 3.2, mult: 0.8, pull: true, stun: 0.9, color: 0x6ad8ff }] },
   blood_boil: { name: "Blood Boil", icon: "♨", cd: 7, mp: 18, desc: "Boil the blood of all nearby enemies. Heals you for part of the damage.",
-    effects: [{ type: "aoe", at: "self", radius: 4.2, mult: 1.3, poison: 4, drain: 0.25, color: 0xd8202a }] },
-  bone_armor: { name: "Bone Armor", icon: "☗", cd: 14, mp: 18, desc: "+25 defense for 7s and heal 10%.",
-    effects: [{ type: "buff", duration: 7, mods: { def: 25 } }, { type: "heal", pct: 0.1 }] },
+    effects: [{ type: "aoe", at: "self", radius: 4.2, mult: 1.2, poison: 3, drain: 0.08, color: 0xd8202a }] },
+  bone_armor: { name: "Bone Armor", icon: "☗", cd: 15, mp: 18, desc: "+18 defense for 6s and heal 6%.",
+    effects: [{ type: "buff", duration: 6, mods: { def: 18 } }, { type: "heal", pct: 0.06 }] },
   soul_reaper: { name: "Soul Reaper", icon: "☠", cd: 9, mp: 24, desc: "A huge reaping cut that steals life.",
-    effects: [{ type: "melee", range: 3.6, arc: 150, mult: 2.6, drain: 0.3, knock: 1.5, color: 0x9a5aff }] },
+    effects: [{ type: "melee", range: 3.6, arc: 150, mult: 2.6, drain: 0.12, knock: 1.5, color: 0x9a5aff }] },
   army_of_the_dead: { name: "Army of the Dead", icon: "☥", cd: 26, mp: 35, desc: "Raise three ghouls to fight for you for 14s.",
     effects: [{ type: "summon", kind: "ghoul", count: 3, duration: 14 }] },
-  death_coil: { name: "Death Coil", icon: "◍", cd: 5, mp: 16, desc: "A bolt of death that heals you for half its damage.",
-    effects: [{ type: "proj", speed: 18, mult: 2.1, range: 15, size: 0.4, drain: 0.5, color: 0x7aff6a }] },
+  death_coil: { name: "Death Coil", icon: "◍", cd: 5, mp: 16, desc: "A bolt of death that heals you for a quarter of its damage.",
+    effects: [{ type: "proj", speed: 18, mult: 2.1, range: 15, size: 0.4, drain: 0.25, color: 0x7aff6a }] },
 
   // ---------------- Ranger ----------------
   twin_blades: { name: "Twin Blades", icon: "⚔", cd: 0.4, mp: 0,
     effects: [{ type: "melee", range: 2.4, arc: 110, mult: 0.6, hits: 2, interval: 0.1, color: 0xb8ffb0 }] },
   snare_trap: { name: "Snare Trap", icon: "⊗", cd: 7, mp: 12, desc: "A trap that roots enemies in place.",
     effects: [{ type: "trap", radius: 2.6, mult: 0.8, arm: 0.4, life: 15, root: 2.5 }] },
-  call_wolf: { name: "Call Wolf", icon: "🐺", cd: 18, mp: 25, desc: "A wolf fights beside you for 15s.",
+  call_wolf: { name: "Call Wolf", icon: "🐺", cd: 20, mp: 25, desc: "A wolf fights beside you for 15s.",
     effects: [{ type: "summon", kind: "wolf", count: 1, duration: 15 }] },
-  healing_herbs: { name: "Healing Herbs", icon: "✚", cd: 12, mp: 20, desc: "Heal 25% of your health.",
-    effects: [{ type: "heal", pct: 0.25 }] },
+  healing_herbs: { name: "Healing Herbs", icon: "✚", cd: 14, mp: 22, desc: "Heal 15% of your health.",
+    effects: [{ type: "heal", pct: 0.15 }] },
   venom_blades: { name: "Venom Blades", icon: "☠", cd: 7, mp: 18, desc: "Spin with poisoned blades.",
     effects: [{ type: "melee", range: 3.0, arc: 360, mult: 1.0, poison: 4, color: 0x7dff5a }] },
   hunters_volley: { name: "Hunter's Volley", icon: "⋙", cd: 5, mp: 15, desc: "Three heavy bolts in a tight spread.",
     effects: [{ type: "proj", speed: 26, mult: 1.15, count: 3, spread: 18, range: 16, size: 0.25, color: 0xd9f7c0 }] },
-  alpha_pack: { name: "Alpha Pack", icon: "🐾", cd: 24, mp: 35, desc: "Two wolves fight beside you for 18s.",
+  alpha_pack: { name: "Alpha Pack", icon: "🐾", cd: 28, mp: 35, desc: "Two wolves fight beside you for 18s.",
     effects: [{ type: "summon", kind: "wolf", count: 2, duration: 18 }] },
 };
 

@@ -22,8 +22,8 @@ export const CLASSES = {
   mage: {
     name: "Mage", color: 0x4a3aa8, accent: 0xa98bff,
     blurb: "Fragile but deadly at range. Fire, frost and teleports.",
-    base: { hp: 85, mp: 130, atk: 16, def: 2, crit: 8, speed: 5.6 },
-    mpRegen: 0.7, // spellcasters live on their MP: slower regen, so potions and timing matter
+    base: { hp: 108, mp: 130, atk: 16, def: 4, crit: 8, speed: 5.7 },
+    mpRegen: 0.85, // spellcasters live on their MP: slower regen, so potions and timing matter
     basic: "arcane_bolt", abilities: ["fireball", "frost_nova", "blink"],
     branches: [
       { name: "Pyromancy", stat: "crit", upgrade: "fireball", unlock: "meteor" },
@@ -45,7 +45,7 @@ export const CLASSES = {
   archer: {
     name: "Archer", color: 0x3f6b3a, accent: 0xf2e3b5,
     blurb: "Long-range sharpshooter. Keep moving, keep shooting.",
-    base: { hp: 95, mp: 70, atk: 13, def: 3, crit: 12, speed: 6.0 },
+    base: { hp: 105, mp: 70, atk: 13.5, def: 3, crit: 12, speed: 6.0 },
     basic: "arrow_shot", abilities: ["multishot", "rain_of_arrows", "evasive_roll"],
     branches: [
       { name: "Marksman", stat: "crit", upgrade: "multishot", unlock: "piercing_shot" },
@@ -67,7 +67,7 @@ export const CLASSES = {
   deathknight: {
     name: "Death Knight", color: 0x1e2a3a, accent: 0x6ad8ff,
     blurb: "Armored necromancer. Drains life, drags enemies in, raises the dead.",
-    base: { hp: 140, mp: 70, atk: 14, def: 8, crit: 8, speed: 5.3 },
+    base: { hp: 120, mp: 70, atk: 13.5, def: 6, crit: 8, speed: 5.3 },
     basic: "runeblade_strike", abilities: ["death_grip", "blood_boil", "bone_armor"],
     branches: [
       { name: "Blood", stat: "hp", upgrade: "blood_boil", unlock: "soul_reaper" },
@@ -78,7 +78,7 @@ export const CLASSES = {
   ranger: {
     name: "Ranger", color: 0x5a4a2a, accent: 0x9fd88a,
     blurb: "Wilderness fighter. Twin blades, traps and a wolf companion.",
-    base: { hp: 110, mp: 75, atk: 12, def: 5, crit: 10, speed: 6.0 },
+    base: { hp: 105, mp: 75, atk: 12, def: 5, crit: 10, speed: 6.0 },
     basic: "twin_blades", abilities: ["snare_trap", "call_wolf", "healing_herbs"],
     branches: [
       { name: "Beastmaster", stat: "hp", upgrade: "call_wolf", unlock: "alpha_pack" },

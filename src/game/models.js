@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
+import { SHARED, disposeObject } from "./dispose.js";
+import { textures } from "./textures.js";
 
 // Characters are simple stand-in shapes until a real model is listed in
 // public/models/manifest.json (e.g. "player_samurai": "samurai.glb").
@@ -12,7 +14,11 @@ export async function loadModels() {
   try { manifest = await (await fetch("models/manifest.json")).json(); } catch { return; }
   const loader = new GLTFLoader();
   await Promise.all(Object.entries(manifest.models || {}).map(async ([key, file]) => {
-    try { glbCache[key] = await loader.loadAsync(`models/${file}`); }
+    try {
+      glbCache[key] = await loader.loadAsync(`models/${file}`);
+      // Clones share the GLB's geometry, so never free it when one enemy dies.
+      glbCache[key].scene.traverse((o) => { if (o.geometry) SHARED.add(o.geometry); });
+    }
     catch (e) { console.warn(`Model ${key} (${file}) failed to load, using stand-in`, e); }
   }));
 }
@@ -271,6 +277,12 @@ export class Avatar {
       }
       this.materials.push({ m: o.material, e: o.material.emissive.clone(), ei: o.material.emissiveIntensity });
     });
+    // Soft shadow on the ground under the character.
+    const t = textures();
+    const sh = new THREE.Mesh(t.shadowGeo, t.shadowMat);
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.03; sh.renderOrder = 1;
+    sh.scale.setScalar(Math.max(1.1, height * 0.75));
+    this.root.add(sh);
   }
 
   useGlb(gltf) {
@@ -328,5 +340,5 @@ export class Avatar {
     }
   }
 
-  dispose() { this.root.removeFromParent(); }
+  dispose() { this.mixer?.stopAllAction(); disposeObject(this.root); }
 }

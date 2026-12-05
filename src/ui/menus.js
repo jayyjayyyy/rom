@@ -87,6 +87,7 @@ export class Menus {
     this.on("[data-tab]", (el) => this.openPause(el.dataset.tab));
     this.on("[data-act=close]", () => this.close());
     this.on("[data-act=quit]", () => this.confirmQuit());
+    this.on("[data-gfx]", (el) => { this.game.setQuality(el.dataset.gfx); this.openPause("char"); });
     if (tab === "skills") this.bindSkills();
     if (tab === "gear") this.bindGear(false);
   }
@@ -105,7 +106,10 @@ export class Menus {
     const rows = [["Class", CLASSES[ch.classId].name], ["Level", `${ch.level} (${ch.xp} / ${xpToNext(ch.level)} XP)`], ["Health", `${Math.ceil(ch.hp)} / ${st.hp}`], ["MP", `${Math.floor(ch.mp)} / ${st.mp}`],
       ["Attack", st.atk.toFixed(1)], ["Defense", st.def.toFixed(1)], ["Crit chance", `${st.crit.toFixed(1)}%`], ["Speed", st.speed.toFixed(2)],
       ["Gold", ch.gold], ["Floor", this.game.floor], ["Enemies defeated", ch.kills]];
+    const q = this.game.quality;
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
+      <div class="slot-label">Graphics</div>
+      <div class="potion-row"><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
       <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities. Keyboard: WASD, Space, 1-3, Q/E potions, F interact, Tab menu.</p>`;
   }
 
