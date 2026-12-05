@@ -8,7 +8,7 @@
     tagline: "Showroom shine, brought to your driveway.",
     intro: "Hand-corrected paint, deep-cleaned interiors, and headlights restored to clear — brought straight to your driveway.",
     area: "Mobile auto detailing · Pittsfield, MA",
-    phone: "518-687-4629",          // your phone, shown on the site and texted about new bookings
+    phone: "413-464-4100",          // your phone, shown on the site and texted about new bookings
     aiPhone: "",                    // your Twilio number for the AI assistant (see README). Blank = buttons use `phone`
     email: "",
     timezone: "America/New_York",
