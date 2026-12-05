@@ -102,6 +102,8 @@ Every character and enemy uses a built-in stand-in shape until you give it a rea
 
 Model keys: `player_samurai`, `player_mage`, `player_knight`, `player_deathknight`, `player_archer`, `player_jester`, `player_ranger`, `skeleton`, `goblin`, `imp`, `spider`, `lich`, `wolf`, `ghoul`, `trader`, `miniboss_brute`, `miniboss_warchief`, `miniboss_matriarch`, `boss_warden`, `boss_goblinking`, `boss_lichlord`, `boss_drake`, `boss_spiderqueen`, `boss_fallen`, `boss_colossus`.
 
+To see every model side by side, run `npm run dev` and open `/gallery.html` (add `?walk` to watch the walk cycle, or `?only=player_knight,boss_drake` to pick a few).
+
 Models are scaled to the right height automatically. Animation clips with **idle**, **run**/**walk** and **attack** in their names are played at the right times.
 
 ## Where things are
