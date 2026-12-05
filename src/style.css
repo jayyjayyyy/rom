@@ -29,8 +29,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 /* ---------- HUD ---------- */
 #hud { position: fixed; inset: 0; pointer-events: none; }
-#hud button, #stick-zone, #minimap { pointer-events: auto; }
-.stat-panel { position: absolute; top: calc(10px + var(--safe-t)); left: calc(12px + var(--safe-l)); width: min(260px, 38vw); background: rgba(12, 9, 8, 0.6); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+#hud button, #stick-zone, #minimap, #map-backdrop { pointer-events: auto; }
+.stat-panel { position: absolute; top: calc(10px + var(--safe-t)); left: calc(152px + var(--safe-l)); width: min(240px, 32vw); background: rgba(12, 9, 8, 0.6); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .who { font-family: var(--serif); font-size: 14px; display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
 .who .lv { color: var(--muted); font-size: 12px; }
 .sp { margin-left: auto; background: var(--gold); color: #1a1208; font-family: var(--sans); font-weight: 700; font-size: 11px; padding: 2px 7px; border-radius: 99px; animation: pulse 1.4s infinite; }
@@ -44,15 +44,18 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 3px; }
 .meta b { color: var(--text); } .gold b, .gold { color: var(--gold); }
 
-#boss-bar { position: absolute; top: calc(12px + var(--safe-t)); left: 50%; transform: translateX(-50%); width: min(440px, 44vw); text-align: center; }
+#boss-bar { position: absolute; top: calc(12px + var(--safe-t)); right: calc(68px + var(--safe-r)); width: min(380px, 34vw); text-align: center; }
 #boss-bar .name { font-family: var(--serif); font-size: 16px; color: #ffb0a0; text-shadow: 0 2px 6px #000; margin-bottom: 4px; }
 .bar.boss { height: 14px; border: 1px solid #6a2a20; } .bar.boss i { background: linear-gradient(#ff4a2a, #8a1a10); }
 
 .round-btn { position: absolute; width: 46px; height: 46px; border-radius: 50%; background: rgba(20, 15, 13, 0.8); border: 1px solid var(--line); font-size: 20px; }
 #btn-menu { top: calc(10px + var(--safe-t)); right: calc(12px + var(--safe-r)); }
-#minimap { position: absolute; top: calc(10px + var(--safe-t)); right: calc(66px + var(--safe-r)); width: 120px; height: 120px; border-radius: 10px; border: 1px solid var(--line); background: rgba(8, 6, 5, 0.55); }
+/* Floor map, top-left. Tap to enlarge. */
+#minimap { position: absolute; top: calc(10px + var(--safe-t)); left: calc(12px + var(--safe-l)); width: 132px; height: 132px; border-radius: 10px; border: 1px solid var(--line); background: rgba(8, 6, 5, 0.7); z-index: 2; transition: width 0.18s, height 0.18s, top 0.18s, left 0.18s; }
+#minimap.big { top: 50%; left: 50%; width: min(86vh, 86vw); height: min(86vh, 86vw); transform: translate(-50%, -50%); z-index: 6; border-color: #6a4a34; background: rgba(8, 6, 5, 0.92); transition: none; }
+#map-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 5; }
 
-#stick-zone { position: absolute; left: 0; bottom: 0; width: 45%; top: 150px; }
+#stick-zone { position: absolute; left: 0; bottom: 0; width: 45%; top: 156px; }
 #stick { position: absolute; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(255, 220, 190, 0.25); background: rgba(255, 220, 190, 0.06); }
 #stick-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255, 220, 190, 0.3); border: 2px solid rgba(255, 220, 190, 0.5); }
 
@@ -182,7 +185,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .death p { color: var(--muted); margin: 0 0 20px; }
 
 @media (max-height: 420px) {
-  .stat-panel { padding: 6px 8px; width: min(230px, 36vw); }
-  #minimap { width: 96px; height: 96px; }
+  .stat-panel { padding: 6px 8px; width: min(220px, 30vw); left: calc(124px + var(--safe-l)); }
+  #minimap { width: 104px; height: 104px; }
+  #stick-zone { top: 128px; }
   #banner { top: 16%; }
 }

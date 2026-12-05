@@ -51,6 +51,7 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 | ❤ / ◆: health / MP potion | Q / E |
 | Button at the bottom centre: talk, rest, descend | F |
 | ☰: skills, gear, character | Tab / Esc |
+| Map (top-left): tap to enlarge the whole floor | N |
 
 ## Run it on your computer
 

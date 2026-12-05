@@ -73,6 +73,8 @@ export class Hud {
     document.querySelectorAll(".potion").forEach((b) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); g().usePotion(b.dataset.potion); }));
     $("#btn-interact").addEventListener("pointerdown", (e) => { e.preventDefault(); g().interact(); });
     $("#btn-menu").addEventListener("pointerdown", (e) => { e.preventDefault(); this.menus.openPause(); });
+    $("#minimap").addEventListener("pointerdown", (e) => { e.preventDefault(); this.toggleBigMap(); });
+    $("#map-backdrop").addEventListener("pointerdown", (e) => { e.preventDefault(); this.toggleBigMap(false); });
   }
 
   bindKeys() {
@@ -87,6 +89,7 @@ export class Hud {
       if (k === "q") g.usePotion("hp");
       if (k === "e") g.usePotion("mp");
       if (k === "f") g.interact();
+      if (k === "n") this.toggleBigMap();
       if (k === "tab" || k === "escape" || k === "m") { e.preventDefault(); this.menus.openPause(); }
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
@@ -158,38 +161,54 @@ export class Hud {
     if ((this.mapT -= dt) <= 0) { this.mapT = 0.2; this.drawMinimap(game); }
   }
 
+  // Whole-floor map in the top-left corner. The layout is shown faintly from the start;
+  // places you've been are drawn brighter. The boss room turns red once you've seen it.
+  // Tap the map to enlarge it.
   drawMinimap(game) {
     const cv = $("#minimap"), cx = cv.getContext("2d"), lv = game.level, m = game.map;
-    // Zoomed view centred on the player (whole map when it's small, like the rest area).
-    const view = Math.min(34, Math.max(m.w, m.h));
-    const s = cv.width / view;
-    const pt = lv.tileAt(game.player.pos.x, game.player.pos.z);
-    const ox = m.w <= view ? 0 : Math.max(0, Math.min(m.w - view, pt.tx - view / 2));
-    const oy = m.h <= view ? 0 : Math.max(0, Math.min(m.h - view, pt.ty - view / 2));
+    const pad = 6, s = (cv.width - pad * 2) / Math.max(m.w, m.h);
+    const ox = pad + (cv.width - pad * 2 - m.w * s) / 2, oy = pad + (cv.height - pad * 2 - m.h * s) / 2;
     cx.clearRect(0, 0, cv.width, cv.height);
-    cx.save(); cx.translate(-ox * s, -oy * s);
+    cx.save(); cx.translate(ox, oy);
     const boss = m.bossRoom;
+    const bossSeen = boss && boss.seen;
     for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
       const i = y * m.w + x;
-      if (!lv.seen[i] || m.tiles[i] !== 1) continue;
+      if (m.tiles[i] !== 1) continue;
       const inBoss = boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
-      cx.fillStyle = lv.blocked.has(i) ? "#ff5a2a" : inBoss ? "#7a3028" : "#8a7a6c";
-      cx.fillRect(x * s, y * s, s + 0.5, s + 0.5);
+      const seen = lv.seen[i];
+      if (lv.blocked.has(i)) cx.fillStyle = "#ff5a2a";
+      else if (inBoss && bossSeen) cx.fillStyle = seen ? "#a8382c" : "#5a2620";
+      else cx.fillStyle = seen ? "#a8988a" : "#3a332e";
+      cx.fillRect(x * s, y * s, s + 0.6, s + 0.6);
     }
-    const dot = (wx, wz, color, r) => { cx.fillStyle = color; cx.beginPath(); cx.arc((wx / 2) * s, (wz / 2) * s, r, 0, 7); cx.fill(); };
+    const r = Math.max(3, s * 1.1);
+    const dot = (wx, wz, color, k = 1) => { cx.fillStyle = color; cx.beginPath(); cx.arc((wx / 2) * s, (wz / 2) * s, r * k, 0, 7); cx.fill(); };
+    const seenAt = (pos) => { const t = lv.tileAt(pos.x, pos.z); return lv.seen[t.ty * m.w + t.tx]; };
     const tp = lv.teleporter;
-    if (tp) { const t = lv.tileAt(tp.pos.x, tp.pos.z); if (lv.seen[t.ty * m.w + t.tx]) dot(tp.pos.x, tp.pos.z, tp.active ? "#b89aff" : "#5a4a7a", 6); }
-    if (lv.bonfire) dot(lv.bonfire.pos.x, lv.bonfire.pos.z, "#ffa040", 7);
-    if (game.trader) dot(game.trader.pos.x, game.trader.pos.z, "#ffd84a", 6);
+    if (tp && (tp.active || seenAt(tp.pos))) dot(tp.pos.x, tp.pos.z, tp.active ? "#b89aff" : "#6a5a8a", 1.2);
+    if (lv.bonfire) dot(lv.bonfire.pos.x, lv.bonfire.pos.z, "#ffa040", 1.3);
+    if (game.trader) dot(game.trader.pos.x, game.trader.pos.z, "#ffd84a", 1.2);
     for (const e of game.enemies) {
-      const t = lv.tileAt(e.pos.x, e.pos.z);
-      if (!lv.seen[t.ty * m.w + t.tx]) continue;
-      if (e.golden) dot(e.pos.x, e.pos.z, "#ffd040", 5);
-      else if (e.kind !== "mob") dot(e.pos.x, e.pos.z, e.kind === "boss" ? "#ff2a2a" : "#ff8a2a", 6);
+      if (!seenAt(e.pos)) continue;
+      if (e.golden) dot(e.pos.x, e.pos.z, "#ffd040", 1);
+      else if (e.kind === "boss") dot(e.pos.x, e.pos.z, "#ff2a2a", 1.4);
+      else if (e.kind === "mini") dot(e.pos.x, e.pos.z, "#ff8a2a", 1.2);
+      else if (e.aggro) dot(e.pos.x, e.pos.z, "#d8504a", 0.55);
     }
-    for (const p of game.pickups) dot(p.pos.x, p.pos.z, "#b35cff", 4);
-    dot(game.player.pos.x, game.player.pos.z, "#ffffff", 7);
+    for (const p of game.pickups) dot(p.pos.x, p.pos.z, "#b35cff", 0.8);
+    // player: white dot with a facing tick
+    const px = (game.player.pos.x / 2) * s, pz = (game.player.pos.z / 2) * s, f = game.player.face;
+    cx.strokeStyle = "#ffffff"; cx.lineWidth = Math.max(1.5, s * 0.5);
+    cx.beginPath(); cx.moveTo(px, pz); cx.lineTo(px + f.x * r * 2.4, pz + f.z * r * 2.4); cx.stroke();
+    dot(game.player.pos.x, game.player.pos.z, "#ffffff", 1.3);
     cx.restore();
+  }
+
+  toggleBigMap(on = !$("#minimap").classList.contains("big")) {
+    $("#minimap").classList.toggle("big", on);
+    $("#map-backdrop").classList.toggle("hidden", !on);
+    this.mapT = 0;
   }
 
   // ---------------- called by the game ----------------
@@ -249,6 +268,7 @@ export class Hud {
   }
 
   onFloor() {
+    this.toggleBigMap(false);
     for (const f of this.floaters) f.el.remove();
     this.floaters = [];
     this.lastInteract = undefined;
