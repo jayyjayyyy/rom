@@ -1,7 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">Peak Shine</string>
-    <string name="title_activity_main">Peak Shine</string>
-    <string name="package_name">com.peakshinedetailing.booking</string>
-    <string name="custom_url_scheme">com.peakshinedetailing.booking</string>
-</resources>

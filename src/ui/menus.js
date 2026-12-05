@@ -1,0 +1,230 @@
+import { ABILITIES } from "../data/abilities.js";
+import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL } from "../data/classes.js";
+import { RARITY, SLOTS, POTIONS, statText, sellPrice } from "../data/items.js";
+import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
+import { loadSave, clearSave } from "../game/save.js";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// Full-screen menus: title, class select, pause (character / skills / gear), trader, death.
+export class Menus {
+  constructor(game, hud) {
+    this.game = game; this.hud = hud;
+    this.root = $("#screen");
+    this.open = false; this.closable = false;
+  }
+
+  render(html, cls = "dim", closable = false) {
+    this.root.className = cls;
+    this.root.innerHTML = html;
+    this.open = true; this.closable = closable;
+    this.game.paused = true;
+  }
+
+  close() {
+    this.root.innerHTML = ""; this.root.className = "";
+    this.open = false;
+    if (this.game.char && !this.game.player?.dead) this.game.paused = false;
+  }
+
+  on(sel, fn) { this.root.querySelectorAll(sel).forEach((el) => el.addEventListener("click", (e) => fn(el, e))); }
+
+  // ---------------- title ----------------
+  openTitle() {
+    this.hud.show(false);
+    const save = loadSave();
+    const c = save?.char;
+    this.render(`
+      <div class="logo">ASHEN DEPTHS</div>
+      <div class="tag">Descend · Fight · Rest by the fire</div>
+      ${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · Floor ${c.floor} bonfire</span></button>` : ""}
+      <button class="btn ${c ? "" : "primary"}" data-act="new">New game</button>
+      ${c ? `<div class="empty-note" style="margin-top:10px">Starting a new game replaces your saved run.</div>` : ""}
+    `, "title-screen");
+    this.on("[data-act=continue]", () => this.startGame(structuredClone(save.char)));
+    this.on("[data-act=new]", () => this.openClassSelect());
+  }
+
+  openClassSelect(selected = "samurai") {
+    const max = { hp: 170, mp: 135, atk: 17, def: 11, crit: 22, speed: 6.6 };
+    const card = (id) => {
+      const c = CLASSES[id];
+      const bars = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => `<span>${STAT_LABEL[k]}</span><div class="m"><i style="width:${Math.min(100, (c.base[k] / max[k]) * 100)}%"></i></div>`).join("");
+      const abl = [c.basic, ...c.abilities].map((a) => `${ABILITIES[a].icon} ${ABILITIES[a].name}`).join(" · ");
+      return `<button class="class-card ${id === selected ? "on" : ""}" data-id="${id}">
+        <h3><span class="sw" style="background:#${c.color.toString(16).padStart(6, "0")}"></span>${c.name}</h3>
+        <p>${c.blurb}</p><div class="mini-stats">${bars}</div><div class="abl">${abl}</div></button>`;
+    };
+    this.render(`<div class="panel">
+      <div class="panel-head"><button class="x" data-act="back">←</button><h2>Choose your class</h2><div class="spacer"></div>
+        <button class="btn primary small" data-act="go">Begin as ${CLASSES[selected].name}</button></div>
+      <div class="panel-body"><div class="classes">${CLASS_ORDER.map(card).join("")}</div></div></div>`);
+    this.on(".class-card", (el) => this.openClassSelect(el.dataset.id));
+    this.on("[data-act=back]", () => this.openTitle());
+    this.on("[data-act=go]", () => { clearSave(); this.startGame(newCharacter(selected)); });
+  }
+
+  startGame(char) {
+    this.close();
+    this.hud.show(true);
+    this.hud.fade(() => this.game.startRun(char));
+  }
+
+  // ---------------- pause menu ----------------
+  openPause(tab = this.lastTab || "skills") {
+    if (!this.game.char || this.game.player?.dead) return;
+    this.lastTab = tab;
+    const tabs = [["skills", "Skills"], ["gear", "Gear"], ["char", "Character"]];
+    const ch = this.game.char;
+    const body = tab === "skills" ? this.skillsHtml() : tab === "gear" ? this.gearHtml(false) : this.charHtml();
+    this.render(`<div class="panel">
+      <div class="panel-head">
+        <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${n}${k === "skills" && ch.skillPoints ? ` (${ch.skillPoints})` : ""}</button>`).join("")}</div>
+        <div class="spacer"></div><button class="btn small" data-act="quit">Quit to title</button><button class="x" data-act="close">✕</button>
+      </div>
+      <div class="panel-body">${body}</div></div>`, "dim", true);
+    this.on("[data-tab]", (el) => this.openPause(el.dataset.tab));
+    this.on("[data-act=close]", () => this.close());
+    this.on("[data-act=quit]", () => this.confirmQuit());
+    this.on("[data-gfx]", (el) => { this.game.setQuality(el.dataset.gfx); this.openPause("char"); });
+    if (tab === "skills") this.bindSkills();
+    if (tab === "gear") this.bindGear(false);
+  }
+
+  confirmQuit() {
+    const save = loadSave();
+    this.render(`<div class="panel" style="max-width:420px"><div class="panel-body" style="text-align:center">
+      <p>${save ? `You'll return to your last bonfire (floor ${save.char.floor}). Progress since then is lost.` : "You haven't rested at a bonfire yet, so this run will be lost."}</p>
+      <button class="btn" data-act="no">Keep playing</button><button class="btn primary" data-act="yes">Quit to title</button></div></div>`, "dim", true);
+    this.on("[data-act=no]", () => this.openPause());
+    this.on("[data-act=yes]", () => { this.game.clearFloor(); this.game.char = null; this.openTitle(); });
+  }
+
+  charHtml() {
+    const ch = this.game.char, st = computeStats(ch, this.game.player.buffs);
+    const rows = [["Class", CLASSES[ch.classId].name], ["Level", `${ch.level} (${ch.xp} / ${xpToNext(ch.level)} XP)`], ["Health", `${Math.ceil(ch.hp)} / ${st.hp}`], ["MP", `${Math.floor(ch.mp)} / ${st.mp}`],
+      ["Attack", st.atk.toFixed(1)], ["Defense", st.def.toFixed(1)], ["Crit chance", `${st.crit.toFixed(1)}%`], ["Speed", st.speed.toFixed(2)],
+      ["Gold", ch.gold], ["Floor", this.game.floor], ["Enemies defeated", ch.kills]];
+    const q = this.game.quality;
+    return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
+      <div class="slot-label">Graphics</div>
+      <div class="potion-row"><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
+      <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities. Keyboard: WASD, Space, 1-3, Q/E potions, F interact, Tab menu.</p>`;
+  }
+
+  // ---------------- skills ----------------
+  skillsHtml() {
+    const ch = this.game.char, tree = skillTree(ch.classId), c = CLASSES[ch.classId];
+    const sel = this.selNode;
+    const slots = ch.slots.map((id, i) => `<button class="slot ${this.pickSlot === i ? "picking" : ""}" data-slot="${i}"><span class="ic">${ABILITIES[id].icon}</span><span><small style="color:var(--muted)">Slot ${i + 1}</small><br>${ABILITIES[id].name}</span></button>`).join("");
+    const picker = this.pickSlot !== undefined
+      ? `<div class="picker">${availableAbilities(ch).map((id) => `<button class="btn small" data-pick="${id}">${ABILITIES[id].icon} ${ABILITIES[id].name}${ch.slots.includes(id) ? " ✓" : ""}</button>`).join("")}</div>` : "";
+    const branches = c.branches.map((b, bi) => {
+      const nodes = tree.filter((n) => n.branch === bi).map((n) => {
+        const r = ch.ranks[n.id] || 0;
+        const prevOk = n.tier === 1 || (ch.ranks[`${bi}-${n.tier - 1}`] || 0) > 0;
+        const cls = [r ? "learned" : "", r >= n.maxRank ? "max" : "", prevOk && r < n.maxRank ? "open" : "", !prevOk ? "locked" : "", n.unlock ? "attack" : "", sel === n.id ? "sel" : ""].join(" ");
+        return `<button class="node ${cls}" data-node="${n.id}"><span class="r">${r}/${n.maxRank}</span>${n.unlock ? ABILITIES[n.unlock].icon + " " : ""}${esc(n.name)}</button>`;
+      }).join("");
+      return `<div class="branch"><h4>${b.name}<small>${STAT_LABEL[b.stat]}</small></h4>${nodes}</div>`;
+    }).join("");
+    let detail = "";
+    if (sel) {
+      const n = tree.find((x) => x.id === sel), r = ch.ranks[n.id] || 0, can = canLearn(ch, n);
+      detail = `<div class="detail"><div class="grow"><b>${esc(n.name)}</b> <span style="color:var(--muted)">(${r}/${n.maxRank})</span><br>${esc(n.desc)}</div>
+        <button class="btn primary small" data-act="learn" ${can.ok ? "" : "disabled"}>${can.ok ? "Learn (1 point)" : can.why}</button></div>`;
+    }
+    return `<div class="slots">${slots}<span class="pts">${ch.skillPoints} skill point${ch.skillPoints === 1 ? "" : "s"}</span></div>
+      ${this.pickSlot !== undefined ? `<div class="empty-note">Choose an attack for slot ${this.pickSlot + 1}:</div>${picker}` : `<div class="empty-note" style="margin-top:-6px">Tap a slot to swap in an attack you've unlocked. You earn 1 point every level.</div>`}
+      <div class="tree">${branches}</div>${detail}`;
+  }
+
+  bindSkills() {
+    const ch = this.game.char;
+    this.on("[data-node]", (el) => { this.selNode = el.dataset.node; this.openPause("skills"); });
+    this.on("[data-act=learn]", () => { learn(ch, this.selNode); this.openPause("skills"); });
+    this.on("[data-slot]", (el) => { const i = +el.dataset.slot; this.pickSlot = this.pickSlot === i ? undefined : i; this.openPause("skills"); });
+    this.on("[data-pick]", (el) => { equipAbility(ch, this.pickSlot, el.dataset.pick); this.pickSlot = undefined; this.openPause("skills"); });
+  }
+
+  // ---------------- gear ----------------
+  itemHtml(it, extra = "", attrs = "") {
+    const R = RARITY[it.rarity];
+    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(it.name)}</div><div class="s">${R.name} ${SLOTS[it.slot]} · ${statText(it.stats)}</div></div>${extra}</button>`;
+  }
+
+  compareText(it) {
+    const cur = this.game.char.equipment[it.slot];
+    const keys = new Set([...Object.keys(it.stats), ...Object.keys(cur?.stats || {})]);
+    return [...keys].map((k) => {
+      const d = +((it.stats[k] || 0) - (cur?.stats[k] || 0)).toFixed(2);
+      if (!d) return "";
+      return `<span class="${d > 0 ? "better" : "worse"}">${d > 0 ? "+" : ""}${d} ${k.toUpperCase()}</span>`;
+    }).filter(Boolean).join(" ");
+  }
+
+  gearHtml(trading) {
+    const ch = this.game.char, st = computeStats(ch, this.game.player.buffs);
+    const eq = Object.keys(SLOTS).map((s) => `<div class="slot-label">${SLOTS[s]}</div>${ch.equipment[s] ? this.itemHtml(ch.equipment[s]) : `<div class="empty-note">Nothing equipped</div>`}`).join("");
+    const bag = ch.inventory.length
+      ? ch.inventory.map((it) => this.itemHtml(it, trading ? `<span class="price">${sellPrice(it)}g</span>` : "", `data-item="${it.id}"`)).join("")
+      : `<div class="empty-note">Your bag is empty. Enemies, mini-bosses, bosses and golden enemies drop gear.</div>`;
+    const sel = ch.inventory.find((i) => i.id === this.selItem);
+    const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(sel.name)}</b><br>${statText(sel.stats)}<br><small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
+      ${trading ? `<button class="btn small" data-act="sell">Sell ${sellPrice(sel)}g</button>` : `<button class="btn small" data-act="drop">Drop</button>`}
+      <button class="btn primary small" data-act="equip">Equip</button></div>` : "";
+    const stats = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => `<span>${STAT_LABEL[k]}</span><span>${k === "crit" ? st[k].toFixed(1) + "%" : k === "speed" ? st[k].toFixed(2) : Math.round(st[k])}</span>`).join("");
+    return `<div class="gear-grid"><div><div class="slot-label" style="margin-top:0">Equipped</div>${eq}<div class="slot-label">Stats</div><div class="stats-list">${stats}</div></div>
+      <div><div class="slot-label" style="margin-top:0">Bag (${ch.inventory.length}/30)</div><div class="items">${bag}</div>${detail}</div></div>`;
+  }
+
+  bindGear(trading, reopen = () => this.openPause("gear")) {
+    const ch = this.game.char;
+    this.on("[data-item]", (el) => { this.selItem = el.dataset.item; reopen(); });
+    this.on("[data-act=equip]", () => { equipItem(ch, this.selItem); this.selItem = null; reopen(); });
+    this.on("[data-act=drop]", () => { ch.inventory = ch.inventory.filter((i) => i.id !== this.selItem); this.selItem = null; reopen(); });
+    this.on("[data-act=sell]", () => {
+      const it = ch.inventory.find((i) => i.id === this.selItem);
+      if (it) { ch.gold += sellPrice(it); ch.inventory = ch.inventory.filter((i) => i !== it); }
+      this.selItem = null; reopen();
+    });
+  }
+
+  // ---------------- trader ----------------
+  openTrader(game, tab = "buy") {
+    const ch = game.char, stock = game.trader.stock;
+    const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < p.price ? "disabled" : ""}>${p.icon} ${p.name} · <span style="color:var(--gold)">${p.price}g</span> (have ${ch.potions[k]})</button>`).join("");
+    const buy = `<div class="slot-label" style="margin-top:0">Potions</div><div class="potion-row">${potions}</div>
+      <div class="slot-label">Equipment, armor & accessories</div><div class="items">${stock.length ? stock.map((it) => this.itemHtml(it, `<span class="price">${it.price}g</span>`, `data-buy="${it.id}"`)).join("") : `<div class="empty-note">Sold out.</div>`}</div>
+      ${(() => { const it = stock.find((i) => i.id === this.selBuy); return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br><small>vs equipped: ${this.compareText(it) || "same"}</small></div>
+        <button class="btn primary small" data-act="buy" ${ch.gold < it.price || ch.inventory.length >= 30 ? "disabled" : ""}>${ch.inventory.length >= 30 ? "Bag full" : `Buy ${it.price}g`}</button></div>` : ""; })()}`;
+    const body = tab === "buy" ? buy : this.gearHtml(true);
+    this.render(`<div class="panel"><div class="panel-head"><h2>Trader</h2>
+      <div class="tabs"><button class="tab ${tab === "buy" ? "on" : ""}" data-tab="buy">Buy</button><button class="tab ${tab === "sell" ? "on" : ""}" data-tab="sell">Sell & equip</button></div>
+      <div class="spacer"></div><span class="gold" style="font-weight:700;margin-right:8px">● ${ch.gold}g</span><button class="x" data-act="close">✕</button></div>
+      <div class="panel-body">${body}</div></div>`, "dim", true);
+    this.on("[data-tab]", (el) => this.openTrader(game, el.dataset.tab));
+    this.on("[data-act=close]", () => this.close());
+    this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion]; if (ch.gold >= p.price) { ch.gold -= p.price; ch.potions[el.dataset.potion]++; } this.openTrader(game, "buy"); });
+    this.on("[data-buy]", (el) => { this.selBuy = el.dataset.buy; this.openTrader(game, "buy"); });
+    this.on("[data-act=buy]", () => {
+      const it = stock.find((i) => i.id === this.selBuy);
+      if (it && ch.gold >= it.price && ch.inventory.length < 30) { ch.gold -= it.price; stock.splice(stock.indexOf(it), 1); delete it.price; ch.inventory.push(it); this.hud.itemToast(it); }
+      this.selBuy = null; this.openTrader(game, "buy");
+    });
+    if (tab === "sell") this.bindGear(true, () => this.openTrader(game, "sell"));
+  }
+
+  // ---------------- death ----------------
+  openDeath(game) {
+    const save = loadSave();
+    this.render(`<h1>You Died</h1><p>Floor ${game.floor} · Level ${game.char.level}</p>
+      ${save ? `<button class="btn primary" data-act="load">Return to bonfire<span class="sub">Floor ${save.char.floor} · Level ${save.char.level}</span></button>` : ""}
+      <button class="btn ${save ? "" : "primary"}" data-act="retry">New run as ${CLASSES[game.char.classId].name}</button>
+      <button class="btn" data-act="title">Title screen</button>`, "death");
+    this.on("[data-act=load]", () => this.startGame(structuredClone(loadSave().char)));
+    this.on("[data-act=retry]", () => { const id = game.char.classId; clearSave(); this.startGame(newCharacter(id)); });
+    this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
+  }
+}

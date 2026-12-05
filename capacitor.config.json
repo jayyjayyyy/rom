@@ -1,0 +1,6 @@
+{
+  "appId": "com.jayyjayyyy.ashendepths",
+  "appName": "Ashen Depths",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#0b0908" }
+}

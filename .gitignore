@@ -1,10 +1,36 @@
-node_modules/
-server/data/
-.env
-android-app/www/
-android-app/android/app/build/
-android-app/android/.gradle/
-android-app/android/local.properties
+# Unity
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+*.csproj
+*.sln
+*.pidb.meta
+*.pdb.meta
+
+# Godot
+.godot/
+.import/
+export_presets.cfg
+
+# Android
+.gradle/
+local.properties
+*.apk
+*.aab
 *.keystore
 *.jks
-*.apk
+!android/app/ashen-debug.keystore
+
+# Web / Capacitor
+node_modules/
+dist/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
