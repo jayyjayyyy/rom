@@ -11,19 +11,19 @@ export const CLASSES = {
   samurai: {
     name: "Samurai", color: 0xb8312f, accent: 0xe8e2d0,
     blurb: "Fast blade-dancer. Big crits and dashing cuts.",
-    base: { hp: 115, mp: 60, atk: 14, def: 4, crit: 15, speed: 6.2 },
-    basic: "katana_slash", abilities: ["iaido_dash", "whirlwind_cut", "focus_stance"],
+    base: { hp: 130, mp: 60, atk: 13, def: 6, crit: 15, speed: 6.2 },
+    basic: "katana_slash", abilities: ["riposte", "whirlwind_cut", "focus_stance"],
     branches: [
       { name: "Way of the Blade", stat: "crit", upgrade: "whirlwind_cut", unlock: "crescent_moon" },
-      { name: "Way of the Wind", stat: "speed", upgrade: "iaido_dash", unlock: "wind_blade" },
+      { name: "Way of the Wind", stat: "speed", upgrade: "riposte", unlock: "wind_blade" },
       { name: "Way of the Spirit", stat: "hp", upgrade: "focus_stance", unlock: "thousand_cuts" },
     ],
   },
   mage: {
     name: "Mage", color: 0x4a3aa8, accent: 0xa98bff,
     blurb: "Fragile but deadly at range. Fire, frost and teleports.",
-    base: { hp: 108, mp: 130, atk: 16, def: 4, crit: 8, speed: 5.7 },
-    mpRegen: 0.85, // spellcasters live on their MP: slower regen, so potions and timing matter
+    base: { hp: 125, mp: 130, atk: 16.5, def: 5, crit: 8, speed: 5.7 },
+    mpRegen: 0.95, // spellcasters live on their MP: slower regen, so potions and timing matter
     basic: "arcane_bolt", abilities: ["fireball", "frost_nova", "blink"],
     branches: [
       { name: "Pyromancy", stat: "crit", upgrade: "fireball", unlock: "meteor" },
@@ -45,18 +45,18 @@ export const CLASSES = {
   archer: {
     name: "Archer", color: 0x3f6b3a, accent: 0xf2e3b5,
     blurb: "Long-range sharpshooter. Keep moving, keep shooting.",
-    base: { hp: 105, mp: 70, atk: 13.5, def: 3, crit: 12, speed: 6.0 },
+    base: { hp: 130, mp: 70, atk: 14, def: 6, crit: 12, speed: 6.0 },
     basic: "arrow_shot", abilities: ["multishot", "rain_of_arrows", "evasive_roll"],
     branches: [
       { name: "Marksman", stat: "crit", upgrade: "multishot", unlock: "piercing_shot" },
-      { name: "Skirmisher", stat: "speed", upgrade: "evasive_roll", unlock: "eagle_eye" },
+      { name: "Skirmisher", stat: "def", upgrade: "evasive_roll", unlock: "eagle_eye" },
       { name: "Demolition", stat: "mp", upgrade: "rain_of_arrows", unlock: "explosive_arrow" },
     ],
   },
   jester: {
     name: "Jester", color: 0x9a2a7a, accent: 0xffe14a,
     blurb: "Chaotic trickster. Knives, traps and vanishing acts.",
-    base: { hp: 100, mp: 80, atk: 12, def: 3, crit: 20, speed: 6.4 },
+    base: { hp: 122, mp: 80, atk: 12.5, def: 4, crit: 20, speed: 6.4 },
     basic: "juggled_dagger", abilities: ["knife_fan", "smoke_and_mirrors", "jack_in_the_box"],
     branches: [
       { name: "Sleight of Hand", stat: "crit", upgrade: "knife_fan", unlock: "wild_card" },
@@ -67,7 +67,7 @@ export const CLASSES = {
   deathknight: {
     name: "Death Knight", color: 0x1e2a3a, accent: 0x6ad8ff,
     blurb: "Armored necromancer. Drains life, drags enemies in, raises the dead.",
-    base: { hp: 120, mp: 70, atk: 13.5, def: 6, crit: 8, speed: 5.3 },
+    base: { hp: 115, mp: 70, atk: 13, def: 5, crit: 8, speed: 5.3 },
     basic: "runeblade_strike", abilities: ["death_grip", "blood_boil", "bone_armor"],
     branches: [
       { name: "Blood", stat: "hp", upgrade: "blood_boil", unlock: "soul_reaper" },

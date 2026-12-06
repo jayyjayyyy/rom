@@ -13,7 +13,10 @@ export function loadSave() {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    return data?.char ? data : null;
+    if (!data?.char) return null;
+    // Iaido Dash was replaced by Riposte.
+    for (const list of [data.char.slots, data.char.unlocked]) if (Array.isArray(list)) list.forEach((id, i) => { if (id === "iaido_dash") list[i] = "riposte"; });
+    return data;
   } catch { return null; }
 }
 

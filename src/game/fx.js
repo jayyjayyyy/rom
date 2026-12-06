@@ -81,6 +81,63 @@ export class Fx {
     this.add(l, 0.15, (it, k) => { l.material.opacity = k; });
   }
 
+  // Forked lightning through a list of points (caster, then each enemy it jumps to).
+  // Flat glowing ribbons that re-crackle every few frames, so it reads well from the overhead camera.
+  lightning(points, color = 0x9ad8ff, life = 0.35) {
+    const y = 1.15;
+    const jag = () => {
+      const path = [];
+      for (let i = 0; i < points.length - 1; i++) {
+        const a = points[i], b = points[i + 1], dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+        const n = Math.max(2, Math.ceil(len / 0.6)), px = -dz / len, pz = dx / len;
+        for (let j = i ? 1 : 0; j <= n; j++) {
+          const k = j / n, off = j === 0 || j === n ? 0 : (Math.random() - 0.5) * Math.min(1.1, len * 0.18);
+          path.push([a.x + dx * k + px * off, a.z + dz * k + pz * off]);
+        }
+      }
+      return path;
+    };
+    const ribbon = (w, mat) => {
+      const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      m.userData.w = w; m.frustumCulled = false;
+      return m;
+    };
+    const setRibbon = (m, path) => {
+      const w = m.userData.w / 2, pos = [], idx = [];
+      path.forEach(([x, z], i) => {
+        const [x0, z0] = path[Math.max(0, i - 1)], [x1, z1] = path[Math.min(path.length - 1, i + 1)];
+        const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * w, nz = (dx / l) * w;
+        pos.push(x + nx, y, z + nz, x - nx, y, z - nz);
+        if (i) { const v = i * 2; idx.push(v - 2, v - 1, v, v - 1, v + 1, v); }
+      });
+      m.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      m.geometry.setIndex(idx);
+    };
+    const add = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const g = new THREE.Group();
+    const glow = ribbon(0.6, add(color, 0.4)), core = ribbon(0.13, add(0xe0f4ff, 0.9)), fork = ribbon(0.08, add(color, 0.8));
+    g.add(glow, core, fork);
+    // A flash where it strikes each enemy.
+    for (const p of points.slice(1)) {
+      const f = new THREE.Mesh(this.projGeo, add(color, 0.45)); f.position.set(p.x, y, p.z); f.scale.setScalar(0.42); g.add(f);
+    }
+    let next = 0;
+    const crackle = () => {
+      const path = jag();
+      setRibbon(glow, path); setRibbon(core, path);
+      // A short side fork off a random point.
+      const [sx, sz] = path[Math.floor(Math.random() * path.length)], a = Math.random() * Math.PI * 2, l = 0.8 + Math.random() * 0.9;
+      setRibbon(fork, [[sx, sz], [sx + Math.cos(a) * l * 0.5 + (Math.random() - 0.5) * 0.3, sz + Math.sin(a) * l * 0.5], [sx + Math.cos(a) * l, sz + Math.sin(a) * l]]);
+    };
+    crackle();
+    this.add(g, life, (it, k) => {
+      if (it.life < next) { next = it.life - 0.05; crackle(); }
+      const flick = k * (0.65 + Math.random() * 0.35);
+      glow.material.opacity = 0.4 * flick; core.material.opacity = 0.9 * flick; fork.material.opacity = 0.8 * flick;
+    });
+    next = life - 0.05;
+  }
+
   projectileMesh(color, size) {
     const m = new THREE.Mesh(this.projGeo, new THREE.MeshBasicMaterial({ color }));
     m.scale.setScalar(size);

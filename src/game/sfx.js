@@ -23,7 +23,7 @@ export const VOLUME_LEVELS = [["Off", 0], ["Low", 0.35], ["Medium", 0.7], ["High
 
 // Sound each ability makes when used. Anything not listed falls back to its effect type.
 export const ABILITY_SFX = {
-  katana_slash: "slash", iaido_dash: "dash_slash", whirlwind_cut: "slash", focus_stance: "focus", wind_blade: "wind_blade", thousand_cuts: "slash_quick", crescent_moon: "slash_big",
+  katana_slash: "slash", riposte: "stance", whirlwind_cut: "slash", focus_stance: "focus", wind_blade: "wind_blade", thousand_cuts: "slash_quick", crescent_moon: "slash_big",
   arcane_bolt: "arcane", fireball: "fire_cast", frost_nova: "frost_nova", blink: "blink", chain_lightning: "lightning", meteor: "meteor_call", arcane_shield: "shield",
   greatsword_cleave: "swing_heavy", shield_bash: "shield_bash", iron_wall: "iron_wall", ground_slam: "ground_slam", juggernaut_charge: "charge_rush", war_cry: "war_cry", earthsplitter: "earth_cast",
   arrow_shot: "bow", multishot: "bow_multi", rain_of_arrows: "bow_volley", evasive_roll: "roll", piercing_shot: "bow_heavy", explosive_arrow: "bow", eagle_eye: "focus",
@@ -54,6 +54,8 @@ const R = {
   reaper: (s) => { s.noise(0.45, 0.55, { type: "bandpass", f0: 400, f1: 2200, q: 1, atk: 0.05 }); s.osc("sawtooth", 110, 70, 0.5, 0.12, { lp: 600 }); s.osc("sine", 520, 260, 0.5, 0.08, { vib: [7, 15] }); },
   venom: (s) => { R.swing(s); R.bubble(s); },
   dash: (s) => s.noise(0.3, 0.5, { type: "bandpass", f0: 300, f1: 1800, q: 0.8, atk: 0.03 }),
+  stance: (s) => { s.noise(0.25, 0.3, { type: "bandpass", f0: 2500, f1: 4500, q: 3, atk: 0.02 }); s.osc("triangle", 1900, 1900, 0.5, 0.06, { at: 0.05 }); },
+  parry: (s) => { s.osc("triangle", 2300, 2100, 0.6, 0.22); s.osc("triangle", 3450, 3300, 0.45, 0.1); s.noise(0.08, 0.7, { type: "highpass", f0: 2500 }); s.osc("sine", 180, 70, 0.2, 0.4); s.noise(0.3, 0.4, { at: 0.04, type: "bandpass", f0: 700, f1: 2600, q: 1 }); },
   dash_slash: (s) => { R.dash(s); s.noise(0.12, 0.4, { at: 0.18, type: "bandpass", f0: 2000, f1: 4500, q: 2 }); },
   roll: (s) => { s.noise(0.24, 0.35, { type: "lowpass", f0: 900, f1: 300, atk: 0.02 }); s.osc("sine", 90, 60, 0.12, 0.25, { at: 0.18 }); },
   charge_rush: (s) => { s.noise(0.35, 0.5, { type: "bandpass", f0: 200, f1: 900, q: 0.8, atk: 0.04 }); for (let i = 0; i < 3; i++) s.osc("sine", 80, 45, 0.1, 0.35, { at: i * 0.09 }); },

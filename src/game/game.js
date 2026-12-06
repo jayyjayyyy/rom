@@ -391,6 +391,8 @@ export class Game {
       p.avatar.update(dt, moving);
       p.avatar.root.visible = !(p.invisible > 0) || Math.sin(this.time * 30) > 0.3;
       p.invisible = Math.max(0, (p.invisible || 0) - dt);
+      // Riposte guard that nothing hit: give back half the cooldown.
+      if (p.counter && !p.counter.done) { p.counter.t -= dt; if (p.counter.t <= 0) { p.counter.done = true; const id = p.counter.id; if (p.cds[id] > 0) p.cds[id] *= 0.5; } }
 
       this.basicBuffer = Math.max(0, (this.basicBuffer || 0) - dt);
       if (this.input.attack || this.basicBuffer > 0) { if (this.useAbility(CLASSES[ch.classId].basic, true)) this.basicBuffer = 0; }
@@ -606,6 +608,44 @@ export class Game {
           if (e.invisible) { p.invisible = e.duration; for (const en of this.enemies) if (en.kind === "mob") en.aggro = false; }
           this.fx.ring(p.pos, 2, 0xffe08a, 0.5);
           break;
+        case "counter": {
+          // Samurai Riposte: a guard window. hurtPlayer() checks it and strikes back.
+          p.counter = { t: e.window, e, pow: dmgMul, id };
+          const ring = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.25, 40), new THREE.MeshBasicMaterial({ color: e.color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+          ring.rotation.x = -Math.PI / 2;
+          const guard = p.counter;
+          this.fx.add(ring, e.window, (it, k) => {
+            ring.visible = p.counter === guard && guard.t > 0;
+            ring.position.set(p.pos.x, 0.15, p.pos.z);
+            ring.scale.setScalar(1 + Math.sin(this.time * 18) * 0.06);
+            ring.material.opacity = 0.5 + 0.4 * k;
+          });
+          break;
+        }
+        case "chain": {
+          // Chain Lightning: hits the enemy you're aiming at, then leaps to the nearest one it
+          // hasn't hit yet, getting a little weaker each jump.
+          const hit = new Set(), pts = [p.pos.clone()];
+          let from = p.pos, dmg = atk() * e.mult;
+          let target = tgt && dist2(tgt.pos, p.pos) <= e.range ? tgt : null;
+          for (let j = 0; j <= e.jumps && target; j++) {
+            hit.add(target); pts.push(target.pos.clone());
+            this.hitEnemy(target, dmg, { stun: e.stun, from });
+            this.fx.sparks(V(target.pos.x, target.pos.z), e.color, 6, 6);
+            from = target.pos; dmg *= e.falloff;
+            let next = null, bd = e.jump;
+            for (const en of this.enemies) {
+              if (en.dying || en.asleep || hit.has(en)) continue;
+              const d = dist2(en.pos, from);
+              if (d < bd && this.level.lineOfSight(from, en.pos)) { bd = d; next = en; }
+            }
+            target = next;
+          }
+          // Nothing in reach: the bolt crackles out ahead of you.
+          if (pts.length === 1) pts.push(V(p.pos.x + dir.x * e.range * 0.6, p.pos.z + dir.z * e.range * 0.6));
+          this.fx.lightning(pts, e.color);
+          break;
+        }
         case "heal": {
           const st = this.stats, amt = st.hp * e.pct;
           this.char.hp = Math.min(st.hp, this.char.hp + amt);
@@ -891,6 +931,20 @@ export class Game {
     if (e.hp <= 0) this.killEnemy(e);
   }
 
+  // Samurai Riposte: the hit is blocked and you cut everything around you.
+  riposte() {
+    const p = this.player, c = p.counter, e = c.e;
+    c.t = 0; c.done = true;
+    p.invuln = Math.max(p.invuln, 0.5);
+    sfx.play("parry");
+    this.ui.floater(p.pos, "Parry!", "crit", 1.6);
+    this.fx.ring(p.pos, e.range, e.color, 0.35);
+    this.fx.arc(p.pos, 0, e.range, 360, e.color);
+    this.fx.sparks(V(p.pos.x, p.pos.z), 0xffffff, 14, 9);
+    this.shake = Math.max(this.shake || 0, 0.18);
+    for (const en of [...this.enemies]) if (!en.dying && !en.asleep && dist2(en.pos, p.pos) < e.range + en.r) this.hitEnemy(en, this.stats.atk * e.mult * c.pow, { stun: e.stun, knock: 2.2, from: p.pos });
+  }
+
   // Traps hurt monsters too (no crits, no XP bonus, but a kill still counts).
   trapHurtEnemy(e, dmg) {
     if (e.dying || e.asleep) return;
@@ -903,6 +957,7 @@ export class Game {
   hurtPlayer(raw, src) {
     const p = this.player;
     if (p.dead || p.invuln > 0) return;
+    if (p.counter && p.counter.t > 0) { this.riposte(); return; }
     const st = this.stats;
     const dmg = Math.max(1, raw * rand(0.9, 1.1) * (50 / (50 + st.def)));
     this.char.hp -= dmg;
