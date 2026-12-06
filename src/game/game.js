@@ -5,7 +5,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
-import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
+import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob, bossForFloor, FINAL_FLOOR } from "../data/enemies.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { ELITE_AFFIXES, ELITE_STATS, eliteChance, ASH_MODS, ashModCount, SHRINES, SHRINE_CHANCE, mimicChance } from "../data/floor.js";
@@ -15,7 +15,9 @@ import { setCounts } from "../data/items.js";
 import { generateFloor, isRestFloor } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower } from "./progression.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
-import { recordFeat } from "./feats.js";
+import { recordFeat, loreFound, collectLore, setFlag } from "./feats.js";
+import { LORE } from "../data/lore.js";
+import { POKE_LINES } from "../data/trader.js";
 import { Level, TILE } from "./world.js";
 import { Avatar } from "./models.js";
 import { Fx } from "./fx.js";
@@ -212,8 +214,7 @@ export class Game {
     this.spawnBossLike("mini", miniId, this.level.tileCenter(map.miniRoom.cx, map.miniRoom.cy));
     for (let i = 0; i < 2; i++) this.spawnMob(MINIBOSSES[miniId].base, spotIn(map.miniRoom));
     // Floor boss, asleep until the doors lock.
-    const bossIdx = (n - 1 - Math.floor(n / 5)) % BOSS_ORDER.length;
-    this.boss = this.spawnBossLike("boss", BOSS_ORDER[bossIdx], this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy));
+    this.boss = this.spawnBossLike("boss", bossForFloor(n), this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy));
     // Golden enemy: 35% chance somewhere on the floor.
     if (rng() < 0.35 && normal.length) {
       const room = pick(rng, normal);
@@ -493,9 +494,10 @@ export class Game {
   interactable() {
     const p = this.player;
     if (!p || p.dead) return null;
+    const fighting = this.bossLocked && !this.bossDead;
     const tp = this.level.teleporter;
-    if (tp?.active && dist2(tp.pos, p.pos) < 2.2) return { label: isRestFloor(this.floor + 1) ? `To rest area (floor ${this.floor + 1})` : `Descend to floor ${this.floor + 1}`, act: () => this.descend() };
-    if (this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Rest & save", act: () => this.rest() };
+    if (!fighting && tp?.active && dist2(tp.pos, p.pos) < 2.2) return { label: isRestFloor(this.floor + 1) ? `To rest area (floor ${this.floor + 1})` : `Descend to floor ${this.floor + 1}`, act: () => this.descend() };
+    if (!fighting && this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Rest & save", act: () => this.rest() };
     if (this.trader && dist2(this.trader.pos, p.pos) < 3.2) return { label: "Trade", act: () => this.ui.openTrader(this) };
     for (const pr of this.props || []) {
       if (pr.used || dist2(pr.pos, p.pos) > 2.4) continue;
@@ -573,6 +575,7 @@ export class Game {
       this.fx.ring(p.pos, 1.2, 0xffd24a, 0.25);
     }
     this.runEffects(effects, dir, tgt, pow.dmgMul);
+    if (this.trader) this.pokeTrader();
     if (basic && this.hasRelic("storm_sigil") && ++p.basicCount % 8 === 0) {
       this.runEffects([{ type: "proj", speed: 24, mult: 0.7, count: 3, spread: 30, range: 14, size: 0.3, color: 0xfff27a }], dir, tgt, 1);
     }
@@ -719,6 +722,98 @@ export class Game {
     this.sfx.play("heal");
     if (kind === "hp") { const a = st.hp * POTIONS.hp.restore * this.healMul(); ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
     else { const a = st.mp * POTIONS.mp.restore; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
+  }
+
+  // ================= boss arenas =================
+  // Each boss room has a hazard of its own while the fight is on.
+  updateArena(e, dt) {
+    const room = this.map.bossRoom, p = this.player;
+    const a = this.level.tileCenter(room.x, room.y), b = this.level.tileCenter(room.x + room.w - 1, room.y + room.h - 1), c = this.level.tileCenter(room.cx, room.cy);
+    e.arenaT = (e.arenaT ?? 6) - dt;
+    switch (e.def.arena) {
+      case "rubble": // the ceiling comes down in chunks
+        if (e.arenaT <= 0) {
+          e.arenaT = e.enraged ? 5 : 7;
+          for (let i = 0; i < (e.enraged ? 4 : 3); i++) {
+            const pos = i === 0 ? p.pos.clone() : V(rand(a.x, b.x), rand(a.z, b.z));
+            this.spawnZone({ owner: "enemy", pos, radius: 1.8, delay: 1.3, ticks: 1, dmg: e.atk * 1.1, status: {}, color: 0xa08060, boom: true });
+          }
+        }
+        break;
+      case "spike_walls": // a row of spikes shoots across the room
+        if (e.arenaT <= 0) {
+          e.arenaT = e.enraged ? 6.5 : 9;
+          const across = Math.random() < 0.5;
+          const from = across ? V(a.x - 1, rand(a.z, b.z)) : V(rand(a.x, b.x), a.z - 1);
+          if (Math.random() < 0.6) { if (across) from.z = p.pos.z; else from.x = p.pos.x; } // usually lined up with you
+          const dir = across ? { x: 1, z: 0 } : { x: 0, z: 1 }, len = (across ? b.x - a.x : b.z - a.z) + 2;
+          this.fx.lineTelegraph(from, dir.x, dir.z, len, 1.8, 1.1, 0xc8b8a0);
+          this.later(1.1, () => {
+            if (e.dying) return;
+            this.fx.beam(from, V(from.x + dir.x * len, from.z + dir.z * len), 0xe8d8c0);
+            this.fx.sparks(V(from.x + dir.x * len / 2, from.z + dir.z * len / 2), 0xc8b8a0, 14, 6);
+            this.sfx.play("slam");
+            if (!p.dead && this.onLine(p.pos, from, dir, len, 0.9 + p.r)) this.hurtPlayer(e.atk * 1.2, e);
+          });
+        }
+        break;
+      case "ash_tide": { // burning ash creeps in from the walls; stay near the middle
+        const before = e.tideT || 0;
+        e.tideT = before + dt;
+        const half = Math.min(b.x - a.x, b.z - a.z) / 2 + 1;
+        const r = Math.max(4.5, half - Math.max(0, e.tideT - 15) * (half - 4.5) / 60);
+        if (before < 12 && e.tideT >= 12) this.ui.toast("Burning ash creeps in from the walls. Stay near the middle!");
+        e.tideTick = (e.tideTick || 0) - dt;
+        if (e.tideT > 12 && e.tideTick <= 0) {
+          e.tideTick = 0.5;
+          this.fx.ring(c, r, 0x8a8090, 0.5);
+          if (e.tideT > 15 && !p.dead && dist2(p.pos, c) > r) { this.hurtPlayer(e.atk * 0.3, e); this.ui.floater(p.pos, "The ash burns!", "hurt"); }
+        }
+        break;
+      }
+    }
+  }
+
+  // ================= the trader =================
+  // Hitting the trader three times turns him into a secret boss.
+  pokeTrader() {
+    const t = this.trader, p = this.player;
+    if (!t || this.bossLocked) return;
+    const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z, d = Math.hypot(dx, dz);
+    if (d > 3.5 || (dx * p.face.x + dz * p.face.z) / (d || 1) < 0.5) return;
+    if (this.time - (t.pokeT ?? -99) > 6) t.pokes = 0;
+    t.pokeT = this.time;
+    t.pokes = (t.pokes || 0) + 1;
+    t.avatar.flash(0xffffff, 0.1);
+    if (t.pokes < 3) { this.ui.toast(`Trader: "${POKE_LINES[t.pokes - 1]}"`, "#ffd84a"); return; }
+    const pos = t.pos.clone();
+    t.avatar.dispose(); this.trader = null;
+    const e = this.spawnBossLike("boss", "hoarder", pos);
+    e.asleep = false; e.aggro = true; e.actionCd = 1.5;
+    this.boss = e; this.bossLocked = true; this.bossHitTaken = false;
+    this.ui.setBoss(e);
+    this.ui.banner("Mordecai the Hoarder", "\"Everything's for sale. Including you.\"");
+    this.sfx.play("roar"); this.sfx.setMood("boss"); this.sfx.vibrate(200); this.shake = 0.5;
+    setFlag("secretSeen");
+  }
+
+  // ================= lore =================
+  placeLore(take, spotIn) {
+    if (this.rng() > 0.4) return;
+    const found = loreFound(), next = LORE.find((l) => !found.includes(l.id));
+    const r = take();
+    if (!next || !r) return;
+    const mesh = makeScroll(), pos = spotIn(r);
+    mesh.position.copy(pos); this.scene.add(mesh);
+    this.props.push({ type: "lore", pos, mesh, lore: next });
+  }
+
+  readLore(pr) {
+    pr.used = true; disposeObject(pr.mesh);
+    const n = collectLore(pr.lore.id);
+    this.track("lore");
+    this.sfx.play("item");
+    this.ui.openLore?.(pr.lore, n, LORE.length);
   }
 
   // ================= shrines & chests =================
@@ -1126,6 +1221,9 @@ export class Game {
 
   bossDefeated(e) {
     this.bossDead = true;
+    this.track("bosses");
+    if (e.def.secret) { this.track("secretBoss"); this.dropItem(e.pos.clone().add(V(2, 0)), "legendary"); }
+    if (e.def.final) this.later(3.5, () => !this.player.dead && this.ui.openClear?.(this));
     if (!this.bossHitTaken) this.announceUnlocks(recordFeat("flawlessBoss"));
     this.ui.setBoss(null);
     this.level.openGates();
@@ -1161,6 +1259,7 @@ export class Game {
   updatePickups(dt) {
     const p = this.player;
     this.updateEmberPile();
+    for (const pr of this.props) if (pr.type === "lore" && !pr.used) pr.mesh.userData.paper.position.y = 0.9 + Math.sin(this.time * 2.5) * 0.1;
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i];
       pk.gem.rotation.y += dt * 2; pk.gem.position.y = 0.8 + Math.sin(this.time * 3) * 0.12;
@@ -1387,11 +1486,20 @@ export class Game {
     const p = this.player, def = e.def, boss = e.kind === "boss";
     if (!e.aggro) return false;
     if (boss && !e.enraged && e.hp < e.maxHp * 0.5) {
-      e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
-      if (boss) { this.sfx.play("roar"); this.sfx.setMood("enraged"); }
+      e.enraged = true; this.shake = 0.3;
+      this.sfx.play("roar"); this.sfx.setMood("enraged");
       e.speed *= 1.2;
+      if (def.armorBreak) {
+        // Armor-break phase: defense crumbles, but it gets much faster and angrier.
+        e.defn *= 0.4; e.speed *= 1.25;
+        for (const m of e.avatar.materials) { m.e.set(0x8a1a0a); m.ei = Math.max(m.ei, 0.5); }
+        this.fx.sparks(V(e.pos.x, e.pos.z), 0xc0c8d8, 40, 12); this.fx.ring(e.pos, 4, 0xff5a2a, 0.6);
+        this.ui.banner("Armor shattered!", `${e.name} is exposed and furious`);
+        this.sfx.play("slam");
+      } else this.ui.toast(`${e.name} is enraged!`);
     }
     const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
+    if (boss && def.arena && this.bossLocked) this.updateArena(e, dt);
     switch (e.state) {
       case "chase": {
         e.actionCd -= dt;

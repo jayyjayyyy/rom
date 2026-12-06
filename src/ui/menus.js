@@ -6,6 +6,9 @@ import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
 import { ASH_MODS } from "../data/floor.js";
 import { RELICS } from "../data/relics.js";
+import { LORE } from "../data/lore.js";
+import { traderLine } from "../data/trader.js";
+import { loreFound, getFlag } from "../game/feats.js";
 import { SETS, setCounts, setText } from "../data/items.js";
 import { HeroPreview } from "./preview.js";
 
@@ -140,6 +143,7 @@ export class Menus {
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       <div class="slot-label">Relics (${(ch.relics || []).length})</div>${relics ? `<ul class="abilities">${relics}</ul>` : `<div class="empty-note">Beat a floor boss to choose a relic.</div>`}
       ${sets ? `<div class="slot-label">Set bonuses</div><ul class="abilities">${sets}</ul>` : ""}
+      ${this.journalHtml()}
       <div class="slot-label">Graphics</div>
       <div class="potion-row"><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
       <div class="slot-label">Sound</div>
@@ -229,6 +233,7 @@ export class Menus {
   // ---------------- trader ----------------
   openTrader(game, tab = "buy") {
     const ch = game.char, stock = game.trader.stock;
+    game.trader.quote ||= traderLine({ secretSeen: getFlag("secretSeen"), lowHp: ch.hp < computeStats(ch).hp * 0.35, ngPlus: ch.ngPlus || 0, embers: ch.embers || 0, floor: game.floor, relics: (ch.relics || []).length, gold: ch.gold });
     const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < p.price ? "disabled" : ""}>${p.icon} ${p.name} · <span style="color:var(--gold)">${p.price}g</span> (have ${ch.potions[k]})</button>`).join("");
     const buy = `<div class="slot-label" style="margin-top:0">Potions</div><div class="potion-row">${potions}</div>
       <div class="slot-label">Equipment, armor & accessories</div><div class="items">${stock.length ? stock.map((it) => this.itemHtml(it, `<span class="price">${it.price}g</span>`, `data-buy="${it.id}"`)).join("") : `<div class="empty-note">Sold out.</div>`}</div>
@@ -238,7 +243,7 @@ export class Menus {
     this.render(`<div class="panel"><div class="panel-head"><h2>Trader</h2>
       <div class="tabs"><button class="tab ${tab === "buy" ? "on" : ""}" data-tab="buy">Buy</button><button class="tab ${tab === "sell" ? "on" : ""}" data-tab="sell">Sell & equip</button><button class="tab ${tab === "forge" ? "on" : ""}" data-tab="forge">Reforge</button></div>
       <div class="spacer"></div><span class="gold" style="font-weight:700;margin-right:8px">● ${ch.gold}g</span><span class="ember" style="font-weight:700;margin-right:8px">✹ ${ch.embers || 0}</span><button class="x" data-act="close">✕</button></div>
-      <div class="panel-body">${body}</div></div>`, "dim", true);
+      <div class="panel-body"><div class="quote">“${esc(game.trader.quote)}”</div>${body}</div></div>`, "dim", true);
     this.on("[data-tab]", (el) => this.openTrader(game, el.dataset.tab));
     this.on("[data-act=close]", () => this.close());
     this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion]; if (ch.gold >= p.price) { ch.gold -= p.price; ch.potions[el.dataset.potion]++; } this.openTrader(game, "buy"); });
@@ -250,6 +255,19 @@ export class Menus {
     });
     if (tab === "sell") this.bindGear(true, () => this.openTrader(game, "sell"));
     if (tab === "forge") this.bindForge(game);
+  }
+
+  // ---------------- lore ----------------
+  journalHtml() {
+    const found = loreFound();
+    const notes = LORE.filter((l) => found.includes(l.id)).map((l) => `<details class="note"><summary>${esc(l.title)}</summary><p>${esc(l.text)}</p></details>`).join("");
+    return `<div class="slot-label">Journal (${found.length}/${LORE.length})</div>${notes || `<div class="empty-note">Notes left by earlier adventurers turn up on some floors.</div>`}`;
+  }
+
+  openLore(lore, n, total) {
+    this.render(`<div class="panel" style="max-width:520px"><div class="panel-head"><h2>${esc(lore.title)}</h2><div class="spacer"></div><button class="x" data-act="close">✕</button></div>
+      <div class="panel-body"><p class="lore-text">${esc(lore.text)}</p><div class="empty-note">Journal: ${n}/${total} notes found. Read them again in the Character tab.</div></div></div>`, "dim", true);
+    this.on("[data-act=close]", () => this.close());
   }
 
   // ---------------- relic choice ----------------

@@ -200,6 +200,10 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .item .s { color: var(--muted); font-size: 11.5px; }
 .trait, .item .s.trait { color: #7ad8c8; font-size: 11.5px; }
 .item .s.set { color: #ffb86a; font-size: 11.5px; }
+.quote { font-family: var(--serif); color: #ffd890; font-style: italic; margin: -4px 0 10px; font-size: 14px; }
+.lore-text { font-family: var(--serif); font-size: 15px; line-height: 1.55; color: #e8dcc8; }
+.note { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 6px; font-size: 13px; }
+.note summary { cursor: pointer; font-weight: 700; color: #ffd890; } .note p { margin: 6px 0 2px; color: var(--muted); line-height: 1.45; }
 .relic-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 @media (max-width: 560px) { .relic-pick { grid-template-columns: 1fr; } }
 .relic { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 14px 10px; background: var(--panel-2); border: 2px solid var(--line); border-radius: 12px; }

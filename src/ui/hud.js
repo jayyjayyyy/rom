@@ -343,4 +343,6 @@ export class Hud {
   onDeath(game) { this.menus.openDeath(game); }
   openTrader(game) { this.menus.openTrader(game); }
   openRelicPick(game, choices) { this.menus.openRelicPick(game, choices); }
+  openLore(lore, n, total) { this.menus.openLore(lore, n, total); }
+  openClear(game) { this.menus.openClear(game); }
 }

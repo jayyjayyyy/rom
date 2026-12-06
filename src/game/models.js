@@ -402,6 +402,22 @@ BUILDERS.boss_lichlord = () => {
   return b;
 };
 
+BUILDERS.boss_hierophant = () => {
+  const b = BUILDERS.lich(0x5a2a10, 0xff8a2a);
+  crown(b.head, [0, 0.34, 0.02], 0.15, 0xffb84a);
+  return b;
+};
+BUILDERS.boss_tyrant = () => {
+  const b = BUILDERS.spider(0x4a2a1a, 0xff6a2a, 0xff8a2a);
+  crown(b.body, [0, 0.66, 0.33], 0.14, 0xffb84a);
+  return b;
+};
+BUILDERS.boss_emberking = () => {
+  const b = BUILDERS.player_deathknight(0x6a2a0a, 0xffaa2a);
+  crown(b.head, [0, 0.38, 0], 0.17, 0xffc84a);
+  return b;
+};
+
 BUILDERS.boss_fallen = () => {
   const b = BUILDERS.player_deathknight(0x5a0a10, 0xff2a2a);
   crown(b.head, [0, 0.38, 0], 0.15, 0x9a9aa0);

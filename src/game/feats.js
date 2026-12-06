@@ -42,3 +42,15 @@ export function unlockAll(s = store) {
   for (const id of Object.keys(LOCKED)) f.unlocked[id] = true;
   s.set(f);
 }
+
+// Lore notes found, kept across runs.
+export function loreFound(s = store) { return loadFeats(s).lore || []; }
+export function collectLore(id, s = store) {
+  const f = loadFeats(s);
+  f.lore ||= [];
+  if (!f.lore.includes(id)) f.lore.push(id);
+  s.set(f);
+  return f.lore.length;
+}
+export function setFlag(flag, s = store) { const f = loadFeats(s); f[flag] = true; s.set(f); }
+export function getFlag(flag, s = store) { return !!loadFeats(s)[flag]; }
