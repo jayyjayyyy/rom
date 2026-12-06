@@ -10,6 +10,8 @@ import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER } fro
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { ELITE_AFFIXES, ELITE_STATS, eliteChance, ASH_MODS, ashModCount, SHRINES, SHRINE_CHANCE, mimicChance } from "../data/floor.js";
 import { makeShrine, dimShrine, makeScroll } from "./props.js";
+import { RELICS, relicChoices } from "../data/relics.js";
+import { setCounts } from "../data/items.js";
 import { generateFloor, isRestFloor } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower } from "./progression.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
@@ -117,7 +119,7 @@ export class Game {
   // ================= runs & floors =================
   startRun(char) {
     this.char = char;
-    char.embers ||= 0;
+    char.embers ||= 0; char.relics ||= []; char.ash ||= 0;
     if (this.player) this.player.hand = [];
     this.runSeed = (Math.random() * 1e9) | 0;
     this.enterFloor(char.floor);
@@ -149,7 +151,7 @@ export class Game {
     this.ui.setBoss(null);
 
     const p = this.player = {
-      pos: V(), r: 0.5, face: { x: 0, z: 1 }, cds: {}, buffs: [], invuln: 0, invisible: 0, potionCd: 0, dash: null, hurtT: 99, dead: false, stillT: 0, foolsLuck: 0,
+      pos: V(), r: 0.5, face: { x: 0, z: 1 }, cds: {}, buffs: [], invuln: 0, invisible: 0, potionCd: 0, dash: null, hurtT: 99, dead: false, stillT: 0, foolsLuck: 0, basicCount: 0, cloakCd: 0, phoenixUsed: false,
       hand: this.player?.hand || [], drawT: CARD_DRAW,
       avatar: new Avatar(`player_${this.char.classId}`, 1.85),
     };
@@ -552,7 +554,9 @@ export class Game {
     }
     const pow = abilityPower(ch, id);
     ch.mp -= a.mp;
-    p.cds[id] = a.cd * pow.cdMul;
+    const dashy = a.effects.some((x) => x.type === "dash");
+    p.cds[id] = a.cd * pow.cdMul * (dashy && this.setCount("wind") >= 3 ? 0.75 : 1);
+    if (!basic && this.hasRelic("echo_stone") && Math.random() < 0.15) { p.cds[id] = 0; this.ui.floater(p.pos, "Echo!", "info"); }
     // Aim at the nearest enemy, otherwise straight ahead.
     const tgt = this.autoTarget(basic ? 13 : 15);
     let dir = { x: p.face.x, z: p.face.z };
@@ -569,6 +573,9 @@ export class Game {
       this.fx.ring(p.pos, 1.2, 0xffd24a, 0.25);
     }
     this.runEffects(effects, dir, tgt, pow.dmgMul);
+    if (basic && this.hasRelic("storm_sigil") && ++p.basicCount % 8 === 0) {
+      this.runEffects([{ type: "proj", speed: 24, mult: 0.7, count: 3, spread: 30, range: 14, size: 0.3, color: 0xfff27a }], dir, tgt, 1);
+    }
     if (!basic) this.ui.abilityFired(id);
     return true;
   }
@@ -619,6 +626,10 @@ export class Game {
         }
         case "dash": {
           const dx = e.back ? -dir.x : dir.x, dz = e.back ? -dir.z : dir.z;
+          if (this.hasRelic("cinder_heart")) {
+            const fire = (pos) => this.spawnZone({ owner: "player", pos: pos.clone(), radius: 2, delay: 0, ticks: 3, interval: 0.4, dmg: atk() * 0.5, status: {}, color: 0xff7a2a });
+            fire(p.pos); this.later(0.22, () => fire(p.pos));
+          }
           if (e.teleport) {
             const from = p.pos.clone();
             for (let i = 0; i < 20; i++) this.level.move(p.pos, (dx * e.dist) / 20, (dz * e.dist) / 20, p.r);
@@ -771,6 +782,26 @@ export class Game {
     if (Math.random() < 0.15) { ch.potions.hp++; this.ui.toast("Found a health potion"); }
     this.fx.sparks(V(pr.pos.x, pr.pos.z), 0xffd040, 14, 5);
     this.sfx.play("chest"); this.sfx.play("gold");
+  }
+
+  hasRelic(id) { return !!this.char?.relics?.includes(id); }
+  relicEmberMul() { return this.hasRelic("ember_magnet") ? 1.3 : 1; }
+  setCount(id) { return setCounts(this.char?.equipment)[id] || 0; }
+
+  // After a boss: choose 1 of 3 relics. With every relic owned, take embers instead.
+  offerRelic() {
+    if (this.player.dead) return;
+    const choices = relicChoices(this.char.relics);
+    if (!choices.length) { const a = Math.round(60 * this.scale().gold); this.char.embers += a; this.ui.banner("Every relic found", `+${a} ✹ instead`); return; }
+    this.ui.openRelicPick?.(this, choices);
+  }
+
+  takeRelic(id) {
+    if (!RELICS[id] || this.char.relics.includes(id)) return;
+    this.char.relics.push(id);
+    this.track("relics");
+    this.ui.banner(`${RELICS[id].icon} ${RELICS[id].name}`, RELICS[id].desc);
+    this.sfx.play("rare");
   }
 
   // Counts toward achievements and hero unlocks.
@@ -955,7 +986,10 @@ export class Game {
     const st = this.stats;
     const weak = o.proj && e.weakOpen > 0; // Archer weak point: guaranteed, heavier crit
     const crit = weak || Math.random() * 100 < st.crit;
-    const marked = e.mark > 0 ? MARK_BONUS : 1;
+    const marked = (e.mark > 0 ? MARK_BONUS : 1) * (this.hasRelic("glass_crown") ? 1.3 : 1) * (this.hasRelic("executioner") && e.hp < e.maxHp * 0.25 ? 1.4 : 1);
+    if (crit && this.setCount("pyre") >= 3) o = { ...o, poison: Math.max(o.poison || 0, 3) };
+    if (this.setCount("grave") >= 2) o = { ...o, drain: Math.max(o.drain || 0, 0.03) };
+    if (crit && this.hasRelic("vampire_tooth") && !this.player.dead) this.char.hp = Math.min(st.hp, this.char.hp + st.hp * 0.02 * this.healMul());
     const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 : crit ? 1.75 : 1) * marked * (50 / (50 + e.defn)));
     if (weak) this.fx.sparks(V(e.pos.x, e.pos.z), 0xffe060, 8, 6);
     this.sfx.play(crit ? "crit" : "hit");
@@ -997,16 +1031,25 @@ export class Game {
     const p = this.player;
     if (p.dead || p.invuln > 0) return;
     const st = this.stats;
-    const dmg = Math.max(1, raw * rand(0.9, 1.1) * (50 / (50 + st.def)));
+    let taken = this.hasRelic("glass_crown") ? 1.2 : 1;
+    if (this.hasRelic("iron_will") && this.char.hp < st.hp * 0.3) taken *= 0.75;
+    const dmg = Math.max(1, raw * rand(0.9, 1.1) * taken * (50 / (50 + st.def)));
     this.char.hp -= dmg;
     if (this.bossLocked && !this.bossDead) this.bossHitTaken = true;
     if (src?.affix === "vampiric" && !src.dying) { src.hp = Math.min(src.maxHp, src.hp + dmg * 1.5); src.avatar.flash(0xff3a5a, 0.12); }
     p.hurtT = 0; p.invuln = 0.12;
+    if (this.hasRelic("wraith_cloak") && this.time > p.cloakCd) { p.invuln = 0.8; p.cloakCd = this.time + 6; this.fx.ring(p.pos, 1.5, 0xc8c8ff, 0.4); }
     if (this.char.hp <= 0 && p.foolsLuck > 0) {
       // Jester's Fool's Luck card: cheat death once.
       p.foolsLuck = 0; this.char.hp = st.hp * 0.25; p.invuln = 1.2;
       this.fx.ring(p.pos, 3, 0xffe14a, 0.6);
       this.ui.banner("Fool's Luck!", "Death missed you this time");
+    }
+    if (this.char.hp <= 0 && this.hasRelic("phoenix_ash") && !p.phoenixUsed) {
+      p.phoenixUsed = true; this.char.hp = st.hp * 0.3; p.invuln = 1.5;
+      this.fx.ring(p.pos, 4, 0xff8a2a, 0.8); this.fx.sparks(V(p.pos.x, p.pos.z), 0xff8a2a, 24, 9);
+      this.ui.banner("Phoenix Ash!", "You rise from the flames");
+      this.sfx.play("fire");
     }
     p.avatar.flash(0xff2020, 0.15);
     this.ui.floater(p.pos, Math.round(dmg), "hurt");
@@ -1053,6 +1096,8 @@ export class Game {
       this.spawnZone({ owner: "enemy", pos: e.pos.clone(), radius: 2.2, delay: 0.8, ticks: 1, dmg: e.atk, status: {}, color: 0xff6a1a, boom: true });
     }
     if (e.shrineDrop) this.dropItem(e.pos, "epic");
+    const kHeal = (this.setCount("grave") >= 3 ? 0.03 : 0) + (this.hasRelic("bone_charm") && Math.random() < 0.12 ? 0.05 : 0);
+    if (kHeal && !this.player.dead) { const st = this.stats, a = st.hp * kHeal * this.healMul(); ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(this.player.pos, `+${Math.round(a)}`, "heal"); }
     if (e.mimic) { this.track("mimics"); this.dropItem(e.pos, Math.random() < 0.4 ? "epic" : "rare"); }
     const lv = gainXp(ch, e.xp);
     if (lv) {
@@ -1093,6 +1138,7 @@ export class Game {
     this.char.potions.hp++;
     this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
     this.sfx.play("victory"); this.sfx.setMood("calm");
+    this.later(1.6, () => this.offerRelic());
     // Clear out leftover summons.
     for (const x of [...this.enemies]) if (x.summoned) { x.exploded = true; this.killEnemy(x); }
   }

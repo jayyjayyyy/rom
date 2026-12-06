@@ -199,6 +199,12 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .item .n { font-weight: 700; color: var(--c); }
 .item .s { color: var(--muted); font-size: 11.5px; }
 .trait, .item .s.trait { color: #7ad8c8; font-size: 11.5px; }
+.item .s.set { color: #ffb86a; font-size: 11.5px; }
+.relic-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 560px) { .relic-pick { grid-template-columns: 1fr; } }
+.relic { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 14px 10px; background: var(--panel-2); border: 2px solid var(--line); border-radius: 12px; }
+.relic:active, .relic:hover { border-color: var(--ember); }
+.relic .ri { font-size: 34px; } .relic b { font-family: var(--serif); font-size: 15px; } .relic small { color: var(--muted); font-size: 12px; }
 .item .grow { flex: 1; min-width: 0; }
 .item .price { color: var(--gold); font-weight: 700; white-space: nowrap; }
 .item.sel { outline: 2px solid var(--ember); }

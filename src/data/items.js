@@ -37,6 +37,27 @@ export const SUMMONS = {
   gravemoth: { name: "Grave Moth", desc: "nibbles foes and slowly heals you" },
 };
 const SUMMON_CHANCE = { common: 0, rare: 0.12, epic: 0.25, legendary: 0.4 };
+
+// Gear sets: epic and legendary items can belong to a set. Wear 2 or 3 pieces of the same set for bonuses.
+export const SETS = {
+  warden: { name: "Warden's Iron", prefix: "Warden's", two: "+15% defense", three: "+20% max health" },
+  pyre: { name: "Ashen Pyre", prefix: "Pyre-forged", two: "+10% attack", three: "Critical hits set enemies burning" },
+  grave: { name: "Gravebound", prefix: "Gravebound", two: "Every hit drains 3% of its damage as health", three: "Kills heal you for 3%" },
+  wind: { name: "Windwalker", prefix: "Windwalker", two: "+0.6 speed", three: "Dash, roll and blink abilities recharge 25% faster" },
+};
+const SET_CHANCE = { common: 0, rare: 0, epic: 0.3, legendary: 0.35 };
+
+// How many pieces of each set are equipped, e.g. { warden: 2 }.
+export function setCounts(equipment) {
+  const n = {};
+  for (const it of Object.values(equipment || {})) if (it?.set) n[it.set] = (n[it.set] || 0) + 1;
+  return n;
+}
+
+export function setText(item) {
+  const S = item?.set && SETS[item.set];
+  return S ? `Set: ${S.name} (2 pieces: ${S.two}; 3 pieces: ${S.three})` : "";
+}
 export const SUMMON_POWER = { common: 1, rare: 1, epic: 1.3, legendary: 1.7 };
 
 let nextId = 1;
@@ -59,6 +80,11 @@ export function makeItem(rng, slot, rarity, floor) {
     : `${pick(rng, NAMES[slot].prefix)} ${pick(rng, NAMES[slot].base)}`;
   let value = Math.round((18 + floor * 7) * R.price);
   const item = { id: `i${Date.now().toString(36)}${nextId++}`, slot, rarity, name, stats, value, floor };
+  if (rng() < SET_CHANCE[rarity]) {
+    item.set = pick(rng, Object.keys(SETS));
+    item.name = `${SETS[item.set].prefix} ${pick(rng, NAMES[slot].base)}`;
+    item.value = Math.round(value * 1.2);
+  }
   if (slot !== "weapon" && rng() < SUMMON_CHANCE[rarity]) {
     item.summon = pick(rng, Object.keys(SUMMONS));
     item.value = Math.round(value * 1.3);

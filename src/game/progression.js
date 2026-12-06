@@ -1,4 +1,5 @@
 import { CLASSES, skillTree } from "../data/classes.js";
+import { setCounts } from "../data/items.js";
 
 // All character progression rules, kept free of 3D code so they can be tested.
 
@@ -8,7 +9,7 @@ export function newCharacter(classId) {
     classId, level: 1, xp: 0, gold: 0, embers: 0, skillPoints: 0,
     ranks: {}, slots: [...c.abilities], unlocked: [],
     inventory: [], equipment: { weapon: null, armor: null, accessory: null },
-    potions: { hp: 2, mp: 1 }, floor: 1, kills: 0,
+    potions: { hp: 2, mp: 1 }, floor: 1, kills: 0, relics: [], ash: 0,
   };
   const s = computeStats(st);
   st.hp = s.hp; st.mp = s.mp;
@@ -45,6 +46,11 @@ export function computeStats(st, buffs = []) {
   }
   for (const it of Object.values(st.equipment)) if (it) for (const [k, v] of Object.entries(it.stats)) s[k] += v;
   s.atk *= 1 + atkPct / 100;
+  const sets = setCounts(st.equipment);
+  if (sets.warden >= 2) s.def *= 1.15;
+  if (sets.warden >= 3) s.hp *= 1.2;
+  if (sets.pyre >= 2) s.atk *= 1.1;
+  if (sets.wind >= 2) s.speed += 0.6;
   let atkMul = 1;
   for (const b of buffs) {
     const m = b.mods || {};

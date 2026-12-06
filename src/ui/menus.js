@@ -5,6 +5,8 @@ import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipA
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
 import { ASH_MODS } from "../data/floor.js";
+import { RELICS } from "../data/relics.js";
+import { SETS, setCounts, setText } from "../data/items.js";
 import { HeroPreview } from "./preview.js";
 
 const $ = (s) => document.querySelector(s);
@@ -133,7 +135,11 @@ export class Menus {
       ["Attack", st.atk.toFixed(1)], ["Defense", st.def.toFixed(1)], ["Crit chance", `${st.crit.toFixed(1)}%`], ["Speed", st.speed.toFixed(2)],
       ["Gold", ch.gold], ["Embers", ch.embers || 0], ["Floor", this.game.floor], ["Ash level", `${ch.ash || 0}${this.game.ashMods?.length ? ` (${this.game.ashMods.map((m) => `${ASH_MODS[m].name}: ${ASH_MODS[m].desc}`).join("; ")})` : ""}`], ["Enemies defeated", ch.kills]];
     const q = this.game.quality;
+    const relics = (ch.relics || []).map((id) => `<li><span class="ai">${RELICS[id].icon}</span><span><b>${RELICS[id].name}</b><br><small>${esc(RELICS[id].desc)}</small></span></li>`).join("");
+    const sets = Object.entries(setCounts(ch.equipment)).filter(([, n]) => n >= 2).map(([id, n]) => `<li><span class="ai">◈</span><span><b>${SETS[id].name} (${n}/3)</b><br><small>${SETS[id].two}${n >= 3 ? `; ${SETS[id].three}` : ""}</small></span></li>`).join("");
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
+      <div class="slot-label">Relics (${(ch.relics || []).length})</div>${relics ? `<ul class="abilities">${relics}</ul>` : `<div class="empty-note">Beat a floor boss to choose a relic.</div>`}
+      ${sets ? `<div class="slot-label">Set bonuses</div><ul class="abilities">${sets}</ul>` : ""}
       <div class="slot-label">Graphics</div>
       <div class="potion-row"><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
       <div class="slot-label">Sound</div>
@@ -180,7 +186,7 @@ export class Menus {
   // ---------------- gear ----------------
   itemHtml(it, extra = "", attrs = "") {
     const R = RARITY[it.rarity];
-    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${SLOTS[it.slot]} · ${statText(it.stats)}</div>${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}</div>${extra}</button>`;
+    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${SLOTS[it.slot]} · ${statText(it.stats)}</div>${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.set ? `<div class="s set">◈ ${esc(setText(it))}</div>` : ""}</div>${extra}</button>`;
   }
 
   compareText(it) {
@@ -244,6 +250,13 @@ export class Menus {
     });
     if (tab === "sell") this.bindGear(true, () => this.openTrader(game, "sell"));
     if (tab === "forge") this.bindForge(game);
+  }
+
+  // ---------------- relic choice ----------------
+  openRelicPick(game, choices) {
+    this.render(`<div class="panel" style="max-width:640px"><div class="panel-head"><h2>Choose a relic</h2></div>
+      <div class="panel-body"><div class="relic-pick">${choices.map((id) => `<button class="relic" data-relic="${id}"><span class="ri">${RELICS[id].icon}</span><b>${RELICS[id].name}</b><small>${esc(RELICS[id].desc)}</small></button>`).join("")}</div></div></div>`, "dim", false);
+    this.on("[data-relic]", (el) => { game.takeRelic(el.dataset.relic); this.close(); });
   }
 
   // ---------------- reforge (ember upgrades) ----------------
