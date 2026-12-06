@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
-import { RARITY } from "../data/items.js";
+import { RARITY, SUMMONS } from "../data/items.js";
 import { computeStats, xpToNext } from "../game/progression.js";
 
 const $ = (s) => document.querySelector(s);
@@ -271,7 +271,7 @@ export class Hud {
     setTimeout(() => t.remove(), 2600);
   }
 
-  itemToast(item) { this.toast(`Picked up ${item.name} (${RARITY[item.rarity].name})`, RARITY[item.rarity].color); }
+  itemToast(item) { this.toast(`Picked up ${item.name} (${RARITY[item.rarity].name})${item.summon ? ` ✦ Summons ${SUMMONS[item.summon].name}` : ""}`, RARITY[item.rarity].color); }
 
   hurt() {
     const v = $("#vignette");

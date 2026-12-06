@@ -55,8 +55,8 @@ export class Fx {
   }
 
   // Warning strip for charges: from pos along (dx, dz).
-  lineTelegraph(pos, dx, dz, length, width, duration) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(width, length), new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+  lineTelegraph(pos, dx, dz, length, width, duration, color = 0xff3020) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(width, length), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
     const g = new THREE.Group(); g.add(m);
     m.rotation.set(-Math.PI / 2, 0, 0); m.position.z = length / 2;
     g.rotation.y = Math.atan2(dx, dz);

@@ -1,7 +1,7 @@
 import { newCharacter, gainXp, computeStats, learn, xpToNext, equipAbility, availableAbilities, equipItem } from "../src/game/progression.js";
 import { CLASS_ORDER, skillTree } from "../src/data/classes.js";
 import { ABILITIES } from "../src/data/abilities.js";
-import { makeItem } from "../src/data/items.js";
+import { makeItem, SUMMONS, traitText } from "../src/data/items.js";
 import { makeRng } from "../src/game/rng.js";
 
 let fails = 0;
@@ -39,5 +39,17 @@ for (const id of CLASS_ORDER) {
   equipItem(st, item.id);
   check(computeStats(st).atk > pre, `${id}: weapon raises attack`);
 }
+// Summon trait: only armor/accessories, never common, more often on higher rarity.
+{
+  const rng = makeRng(42), count = {};
+  for (const slot of ["weapon", "armor", "accessory"]) for (const r of ["common", "rare", "epic", "legendary"]) {
+    count[slot + r] = 0;
+    for (let i = 0; i < 2000; i++) { const it = makeItem(rng, slot, r, 4); if (it.summon) { count[slot + r]++; check(!!SUMMONS[it.summon] && traitText(it).startsWith("Summons:"), `valid summon ${it.summon}`); } }
+  }
+  check(count.weaponlegendary === 0, "weapons never summon");
+  check(count.armorcommon === 0 && count.accessorycommon === 0, "common items never summon");
+  check(count.accessorylegendary > count.accessoryrare && count.armorepic > 200, `summon odds rise with rarity (${JSON.stringify(count)})`);
+}
+
 console.log(fails ? `progression: ${fails} failures` : `progression: all checks passed (${CLASS_ORDER.length} classes)`);
 process.exit(fails ? 1 : 0);

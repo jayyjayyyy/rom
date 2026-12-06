@@ -28,6 +28,17 @@ const SLOT_STATS = {
 const STAT_BASE = { atk: 2.2, def: 2.0, hp: 14, mp: 12, crit: 2.5, speed: 0.25 };
 const STAT_GROWTH = { atk: 0.55, def: 0.5, hp: 4, mp: 3, crit: 0.4, speed: 0.04 };
 
+// Summon trait: armor and accessories can call a companion that fights beside you while equipped.
+// It comes back a while after it dies. Stronger with higher rarity.
+export const SUMMONS = {
+  bonehound: { name: "Bone Hound", desc: "fast melee biter" },
+  emberwisp: { name: "Ember Wisp", desc: "shoots fire from range" },
+  sentinel: { name: "Stone Sentinel", desc: "tough; draws enemies to it" },
+  gravemoth: { name: "Grave Moth", desc: "nibbles foes and slowly heals you" },
+};
+const SUMMON_CHANCE = { common: 0, rare: 0.12, epic: 0.25, legendary: 0.4 };
+export const SUMMON_POWER = { common: 1, rare: 1, epic: 1.3, legendary: 1.7 };
+
 let nextId = 1;
 
 export function makeItem(rng, slot, rarity, floor) {
@@ -46,8 +57,13 @@ export function makeItem(rng, slot, rarity, floor) {
   const name = rarity === "legendary"
     ? pick(rng, LEGENDARY_NAMES[slot])
     : `${pick(rng, NAMES[slot].prefix)} ${pick(rng, NAMES[slot].base)}`;
-  const value = Math.round((18 + floor * 7) * R.price);
-  return { id: `i${Date.now().toString(36)}${nextId++}`, slot, rarity, name, stats, value, floor };
+  let value = Math.round((18 + floor * 7) * R.price);
+  const item = { id: `i${Date.now().toString(36)}${nextId++}`, slot, rarity, name, stats, value, floor };
+  if (slot !== "weapon" && rng() < SUMMON_CHANCE[rarity]) {
+    item.summon = pick(rng, Object.keys(SUMMONS));
+    item.value = Math.round(value * 1.3);
+  }
+  return item;
 }
 
 export function randomSlot(rng) {
@@ -73,6 +89,12 @@ export const POTIONS = {
 };
 
 export function sellPrice(item) { return Math.max(1, Math.round(item.value * 0.4)); }
+
+// Extra line for a summon item, e.g. "Summons: Bone Hound (fast melee biter)".
+export function traitText(item) {
+  const s = item?.summon && SUMMONS[item.summon];
+  return s ? `Summons: ${s.name} (${s.desc})` : "";
+}
 
 export function statText(stats) {
   return Object.entries(stats).map(([k, v]) => `+${k === "crit" ? v + "%" : v} ${LABEL[k]}`).join("  ");

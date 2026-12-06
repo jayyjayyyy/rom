@@ -1,10 +1,13 @@
 // Enemy stats are for floor 1; they scale up each floor (see scaleFor).
-// ai: melee | bomber | caster | boss
+// ai: melee | bomber | caster | archer | heavy | stalker
 export const MOBS = {
   skeleton: { name: "Skeleton", hp: 34, atk: 7, def: 2, speed: 3.4, radius: 0.55, ai: "melee", range: 1.7, cd: 1.2, xp: 9, gold: [3, 6], color: 0xe6e0cf, height: 1.8, minFloor: 1, weight: 4 },
   goblin: { name: "Goblin", hp: 24, atk: 5, def: 1, speed: 4.8, radius: 0.45, ai: "melee", range: 1.4, cd: 0.8, xp: 8, gold: [4, 8], color: 0x5f9a3a, height: 1.2, minFloor: 1, weight: 4 },
   imp: { name: "Blast Imp", hp: 18, atk: 16, def: 0, speed: 4.4, radius: 0.45, ai: "bomber", range: 2.0, fuse: 0.8, blast: 2.8, xp: 10, gold: [3, 7], color: 0xd8401c, height: 1.0, minFloor: 1, weight: 2 },
   spider: { name: "Cave Spider", hp: 20, atk: 6, def: 1, speed: 5.4, radius: 0.5, ai: "melee", range: 1.3, cd: 0.7, xp: 8, gold: [3, 6], color: 0x2a2228, height: 0.8, minFloor: 3, weight: 2 },
+  archer: { name: "Husk Archer", hp: 26, atk: 8, def: 1, speed: 3.6, radius: 0.5, ai: "archer", range: 11, keep: 7, cd: 2.0, aim: 0.55, xp: 11, gold: [4, 8], color: 0x8a7a5a, height: 1.75, minFloor: 2, weight: 2 },
+  ogre: { name: "Chained Ogre", hp: 95, atk: 15, def: 4, speed: 2.4, radius: 0.85, ai: "heavy", range: 2.6, cd: 2.6, windup: 0.85, xp: 22, gold: [8, 14], color: 0x7a7468, height: 2.4, minFloor: 3, weight: 1.5 },
+  stalker: { name: "Shadow Stalker", hp: 30, atk: 11, def: 1, speed: 4.2, radius: 0.5, ai: "stalker", range: 1.5, lunge: 6.5, cd: 3.2, xp: 14, gold: [5, 10], color: 0x1a1424, height: 1.8, minFloor: 4, weight: 1.5 },
   lich: { name: "Lich", hp: 42, atk: 9, def: 2, speed: 2.6, radius: 0.55, ai: "caster", range: 9, keep: 6.5, cd: 2.2, summonEvery: 9, xp: 15, gold: [6, 12], color: 0x5b3d8a, height: 2.0, minFloor: 2, weight: 2 },
 };
 
@@ -34,10 +37,16 @@ export const BOSSES = {
     xp: 230, gold: [150, 190], patterns: ["teleport", "spin", "slam", "summon_skeletons", "teleport", "melee"] },
   colossus: { name: "The Hollow Colossus", model: "boss_colossus", hp: 800, atk: 19, def: 12, speed: 2.6, radius: 1.8, height: 4.6, color: 0x4a4440,
     xp: 250, gold: [160, 200], patterns: ["slam", "meteor_rain", "nova", "slam", "charge"] },
+  gaoler: { name: "Ugrath the Gaoler", model: "boss_gaoler", hp: 720, atk: 18, def: 10, speed: 3.2, radius: 1.5, height: 4.0, color: 0x5a3a2a,
+    xp: 220, gold: [140, 180], patterns: ["hook", "slam", "summon_ogres", "charge", "hook", "melee"] },
+  plaguemother: { name: "The Plague Mother", model: "boss_plaguemother", hp: 640, atk: 16, def: 6, speed: 2.8, radius: 1.4, height: 3.6, color: 0x4a6a2a,
+    xp: 230, gold: [150, 190], patterns: ["poison_pools", "spit", "summon_imps", "poison_pools", "nova"] },
+  revenant: { name: "Kael the Frost Revenant", model: "boss_revenant", hp: 680, atk: 19, def: 8, speed: 3.8, radius: 1.3, height: 3.8, color: 0x2a4a6a,
+    xp: 240, gold: [155, 195], patterns: ["frost_lines", "teleport", "frost_nova", "spin", "frost_lines", "melee"] },
 };
 
 // One boss per normal floor, in this order (then it loops, stronger each time).
-export const BOSS_ORDER = ["warden", "goblinking", "lichlord", "drake", "spiderqueen", "fallen", "colossus"];
+export const BOSS_ORDER = ["warden", "goblinking", "lichlord", "gaoler", "drake", "spiderqueen", "plaguemother", "fallen", "revenant", "colossus"];
 
 // Multiplier for enemy health/attack on a given floor.
 export function scaleFor(floor) {
