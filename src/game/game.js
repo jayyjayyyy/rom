@@ -17,6 +17,7 @@ import { Avatar } from "./models.js";
 import { Fx } from "./fx.js";
 import { disposeObject } from "./dispose.js";
 import { makeRng, randInt, pick } from "./rng.js";
+import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX } from "./sfx.js";
 
 const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -354,6 +355,7 @@ export class Game {
       this.checkRooms();
     }
 
+    sfx.listen(p.pos);
     this.updateEnemies(dt, st);
     this.updateAllies(dt, st);
     this.syncSummons();
@@ -488,21 +490,27 @@ export class Game {
       p.stillT = 0;
       this.fx.ring(p.pos, 1.2, 0xffd24a, 0.25);
     }
-    this.runEffects(effects, dir, tgt, pow.dmgMul);
+    this.runEffects(effects, dir, tgt, pow.dmgMul, id);
     if (!basic) this.ui.abilityFired(id);
     return true;
   }
 
-  runEffects(effects, dir, tgt, dmgMul) {
+  runEffects(effects, dir, tgt, dmgMul, id) {
     const p = this.player;
     const atk = () => this.stats.atk * dmgMul;
+    // One sound per use (melee plays it on every swing of a multi-hit attack).
+    let cast = false;
+    const castSound = (type) => { if (cast) return; cast = true; sfx.play(ABILITY_SFX[id] || DEFAULT_SFX[type] || "cast"); };
+    const impact = IMPACT_SFX[id];
     for (const e of effects) {
+      if (e.type !== "melee" && e.type !== "random") castSound(e.type);
       switch (e.type) {
         case "melee": {
           const hits = e.hits || 1;
           for (let h = 0; h < hits; h++) {
             this.later(h * (e.interval || 0.1), () => {
               if (p.dead) return;
+              cast = true; sfx.play(ABILITY_SFX[id] || "swing", null, { gap: 0.02 });
               this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range, e.arc, e.color || 0xffffff);
               for (const en of this.enemies) {
                 if (en.dying || en.asleep) continue;
@@ -524,14 +532,14 @@ export class Game {
             const off = n > 1 ? THREE.MathUtils.degToRad(-e.spread / 2 + (e.spread * i) / (n - 1)) : 0;
             const c = Math.cos(off), s = Math.sin(off);
             const dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
-            this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: e.size || 0.3, color: e.color, status: e });
+            this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: e.size || 0.3, color: e.color, status: e, sfx: impact });
           }
           break;
         }
         case "aoe": {
           let pos = p.pos.clone();
           if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
-          this.spawnZone({ owner: "player", pos, radius: e.radius, delay: e.delay || 0, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: e, color: e.color || 0xffffff });
+          this.spawnZone({ owner: "player", pos, radius: e.radius, delay: e.delay || 0, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: e, color: e.color || 0xffffff, sfx: impact });
           break;
         }
         case "dash": {
@@ -564,14 +572,15 @@ export class Game {
           break;
         case "trap": {
           const pos = p.pos.clone().add(V(dir.x * 1.6, dir.z * 1.6));
-          this.traps.push({ pos, radius: e.radius, arm: e.arm, life: e.life, dmg: atk() * e.mult, status: e, mesh: this.fx.trapMesh(e.root ? 0x9a7a3a : 0xff4ad0, e.radius), triggered: false });
+          this.traps.push({ pos, radius: e.radius, arm: e.arm, life: e.life, dmg: atk() * e.mult, status: e, mesh: this.fx.trapMesh(e.root ? 0x9a7a3a : 0xff4ad0, e.radius), triggered: false, sfx: impact });
           this.traps.at(-1).mesh.position.copy(pos);
           break;
         }
         case "random": {
-          const id = e.pool[Math.floor(Math.random() * e.pool.length)];
-          this.ui.floater(p.pos, ABILITIES[id].name + "!", "info");
-          this.runEffects(ABILITIES[id].effects, dir, tgt, dmgMul);
+          sfx.play(ABILITY_SFX[id] || "card_flip");
+          const pickId = e.pool[Math.floor(Math.random() * e.pool.length)];
+          this.ui.floater(p.pos, ABILITIES[pickId].name + "!", "info");
+          this.runEffects(ABILITIES[pickId].effects, dir, tgt, dmgMul, pickId);
           break;
         }
       }
@@ -808,6 +817,7 @@ export class Game {
     e.hp -= dmg;
     e.aggro = true; e.asleep = false;
     e.avatar.flash(crit ? 0xffe060 : 0xffffff);
+    sfx.play(crit ? "crit" : "hit", e.pos, { pitch: (e.kind === "mob" ? 1 : 0.8) * (0.9 + Math.random() * 0.2) });
     this.ui.floater(e.pos, Math.round(dmg) + (crit ? "!" : ""), crit ? "crit" : "dmg", e.def.height);
     const resist = e.kind === "boss" ? 0.3 : e.kind === "mini" ? 0.5 : 1;
     if (o.stun) e.stun = Math.max(e.stun, o.stun * resist);
@@ -843,6 +853,7 @@ export class Game {
     this.char.hp -= dmg;
     if (this.bossLocked && !this.bossDead) this.bossHitTaken = true;
     p.hurtT = 0; p.invuln = 0.12;
+    sfx.play("hurt");
     if (this.char.hp <= 0 && p.foolsLuck > 0) {
       // Jester's Fool's Luck card: cheat death once.
       p.foolsLuck = 0; this.char.hp = st.hp * 0.25; p.invuln = 1.2;
@@ -874,6 +885,9 @@ export class Game {
     e.avatar.dispose(); disposeObject(e.bar);
     if (e.weakMesh) disposeObject(e.weakMesh);
     this.enemies = this.enemies.filter((x) => x !== e);
+    if (e.kind === "boss") bossSound("boss_die", e, { vol: 1.2 });
+    else if (e.kind === "mini") bossSound("boss_die", e, { vol: 0.8 });
+    else if (!e.exploded) sfx.mob(e.type, "die", e.pos, "enemy_die");
     if (e.exploded) return; // blast imps that blow themselves up give nothing
     const ch = this.char;
     this.char.kills++;
@@ -972,6 +986,9 @@ export class Game {
         const d = dist2(e.pos, p.pos);
         if (!e.aggro && p.invisible <= 0 && d < 12 && this.level.lineOfSight(e.pos, p.pos)) e.aggro = true;
         if (e.aggro && p.invisible > 0 && e.kind === "mob") e.aggro = false;
+        // Growl, rattle or hiss the moment it notices you.
+        if (e.aggro && !e.voiced) { e.voiced = true; if (e.kind === "mob") sfx.mob(e.type, "aggro", e.pos); else bossSound("boss_roar", e, { vol: e.kind === "boss" ? 1.1 : 0.75 }); }
+        else if (!e.aggro) e.voiced = false;
         const speed = e.speed * (e.slow > 0 ? 0.5 : 1) * (e.root > 0 ? 0 : 1);
         if (e.confused > 0) moving = this.confusedAI(e, dt, speed);
         else if (e.kind === "mob") moving = this.mobAI(e, dt, d, speed);
@@ -1040,9 +1057,9 @@ export class Game {
         e.avatar.root.rotation.y = Math.atan2(dx, dz);
         return true;
       }
-      if (ally) { if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack(); } return false; }
+      if (ally) { if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack(); sfx.mob(e.type, "attack", e.pos, "swing"); } return false; }
       if (d > def.range + e.r) return this.chase(e, dt, speed, d);
-      if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack(); }
+      if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack(); sfx.mob(e.type, "attack", e.pos, "swing"); }
       return false;
     }
     if (def.ai === "bomber") {
@@ -1051,13 +1068,14 @@ export class Game {
         e.avatar.flash(0xffaa00, 0.05);
         if (e.t <= 0) {
           this.fx.ring(e.pos, def.blast, 0xff6a1a, 0.4); this.fx.sparks(V(e.pos.x, e.pos.z), 0xff8a2a, 16, 9); this.shake = 0.2;
+          sfx.play("explosion", e.pos, { pitch: 1.15 });
           if (dist2(e.pos, p.pos) < def.blast + p.r) this.hurtPlayer(e.atk, e);
           this.hurtAlliesNear(e.pos, def.blast, e.atk);
           e.exploded = true; this.killEnemy(e);
         }
         return false;
       }
-      if (d < def.range) { e.state = "fuse"; e.t = def.fuse; this.fx.telegraph(e.pos, def.blast, def.fuse, 0xff6a1a); return false; }
+      if (d < def.range) { e.state = "fuse"; e.t = def.fuse; sfx.mob(e.type, "fuse", e.pos); this.fx.telegraph(e.pos, def.blast, def.fuse, 0xff6a1a); return false; }
       return this.chase(e, dt, speed, d);
     }
     if (def.ai === "caster") {
@@ -1067,7 +1085,7 @@ export class Game {
         e.summonT = def.summonEvery;
         const mine = this.enemies.filter((x) => x.summoner === e).length;
         const spot = e.pos.clone().add(V(rand(-1.5, 1.5), rand(-1.5, 1.5)));
-        if (mine < 2 && !this.level.isWall(spot.x, spot.z)) { const s = this.spawnMob("skeleton", spot, { summoned: true }); s.summoner = e; this.fx.ring(s.pos, 1.2, 0x6aff8a, 0.5); }
+        if (mine < 2 && !this.level.isWall(spot.x, spot.z)) { const s = this.spawnMob("skeleton", spot, { summoned: true }); s.summoner = e; this.fx.ring(s.pos, 1.2, 0x6aff8a, 0.5); sfx.mob(e.type, "summon", e.pos, "raise_dead"); }
       }
       if (d > def.range || !los) return this.chase(e, dt, speed, d);
       if (d < def.keep - 1.5) {
@@ -1075,7 +1093,7 @@ export class Game {
         this.level.move(e.pos, (dx / d) * speed * dt, (dz / d) * speed * dt, e.r);
       }
       if (e.cd <= 0) {
-        e.cd = def.cd; e.avatar.attack();
+        e.cd = def.cd; e.avatar.attack(); sfx.mob(e.type, "cast", e.pos, "arcane");
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z;
         this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: dx / d, dz: dz / d, speed: 10, range: 14, dmg: e.atk, size: 0.35, color: 0x6aff8a });
       }
@@ -1085,7 +1103,7 @@ export class Game {
       // Keeps its distance, then shows a red line and fires one fast arrow down it. Step aside.
       if (e.state === "aim") {
         e.t -= dt;
-        if (e.t <= 0) { e.state = "idle"; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: e.adir.x, dz: e.adir.z, speed: 17, range: 15, dmg: e.atk, size: 0.22, color: 0xf0d890 }); }
+        if (e.t <= 0) { e.state = "idle"; sfx.mob(e.type, "shoot", e.pos, "bow"); this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: e.adir.x, dz: e.adir.z, speed: 17, range: 15, dmg: e.atk, size: 0.22, color: 0xf0d890 }); }
         return false;
       }
       const los = this.level.lineOfSight(e.pos, p.pos);
@@ -1096,7 +1114,7 @@ export class Game {
         moved = true;
       }
       if (e.cd <= 0) {
-        e.cd = def.cd; e.state = "aim"; e.t = def.aim;
+        e.cd = def.cd; e.state = "aim"; e.t = def.aim; sfx.mob(e.type, "attack", e.pos);
         e.adir = { x: (p.pos.x - e.pos.x) / d, z: (p.pos.z - e.pos.z) / d };
         this.fx.lineTelegraph(e.pos, e.adir.x, e.adir.z, 13, 0.45, def.aim, 0xffd070);
         this.later(def.aim - 0.25, () => !e.dying && e.avatar.attack());
@@ -1110,6 +1128,7 @@ export class Game {
         if (e.t <= 0) {
           e.state = "idle";
           this.fx.ring(e.pos, def.range, 0xc8a070, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15);
+          sfx.mob(e.type, "slam", e.pos, "slam");
           if (dist2(e.pos, p.pos) < def.range + p.r) this.hurtPlayer(e.atk, e);
           this.hurtAlliesNear(e.pos, def.range, e.atk);
         }
@@ -1118,6 +1137,7 @@ export class Game {
       const allyNear = this.allies.some((a) => dist2(a.pos, e.pos) < def.range - 0.3);
       if (e.cd <= 0 && (d < def.range - 0.3 || allyNear)) {
         e.state = "windup"; e.t = def.windup; e.cd = def.cd;
+        sfx.mob(e.type, "attack", e.pos, "slam_wind");
         this.fx.telegraph(e.pos, def.range, def.windup);
         this.later(def.windup - 0.3, () => !e.dying && e.avatar.attack());
         return false;
@@ -1143,7 +1163,7 @@ export class Game {
         return false;
       }
       if (e.cd <= 0 && d > 2.2 && d < def.lunge && this.level.lineOfSight(e.pos, p.pos)) {
-        e.cd = def.cd; e.state = "lunge_wind"; e.t = 0.45;
+        e.cd = def.cd; e.state = "lunge_wind"; e.t = 0.45; sfx.mob(e.type, "lunge", e.pos);
         e.ldir = { x: (p.pos.x - e.pos.x) / d, z: (p.pos.z - e.pos.z) / d };
         this.fx.lineTelegraph(e.pos, e.ldir.x, e.ldir.z, 7, e.r * 2 + 0.4, 0.45, 0xb050ff);
         e.avatar.flash(0xb050ff, 0.45);
@@ -1151,7 +1171,7 @@ export class Game {
       }
       if (d > def.range + e.r) return this.chase(e, dt, speed, d);
       e.swing = (e.swing ?? 0) - dt;
-      if (e.swing <= 0) { e.state = "windup"; e.t = 0.3; e.swing = 1.1; e.avatar.attack(); }
+      if (e.swing <= 0) { e.state = "windup"; e.t = 0.3; e.swing = 1.1; e.avatar.attack(); sfx.mob(e.type, "attack", e.pos, "swing"); }
       return false;
     }
     return false;
@@ -1169,6 +1189,7 @@ export class Game {
     if (!e.aggro) return false;
     if (boss && !e.enraged && e.hp < e.maxHp * 0.5) {
       e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
+      bossSound("boss_roar", e, { vol: 1.2 });
       e.speed *= 1.2;
     }
     const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
@@ -1189,12 +1210,12 @@ export class Game {
       }
       case "melee_chase": {
         e.t -= dt;
-        if (d < e.r + 2.2 || e.t <= 0) { e.state = "melee_wind"; e.t = 0.5; e.avatar.attack(); this.fx.telegraph(e.pos, e.r + 2.8, 0.5); }
+        if (d < e.r + 2.2 || e.t <= 0) { e.state = "melee_wind"; e.t = 0.5; e.avatar.attack(); this.fx.telegraph(e.pos, e.r + 2.8, 0.5); bossSound("boss_swing", e); }
         return this.chase(e, dt, speed * 1.1, d);
       }
       case "melee_wind": {
         e.t -= dt;
-        if (e.t <= 0) { if (dist2(e.pos, p.pos) < e.r + 2.8) this.hurtPlayer(e.atk * 1.2, e); this.hurtAlliesNear(e.pos, e.r + 2.8, e.atk * 1.2); this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25); e.state = "chase"; e.actionCd = pace; }
+        if (e.t <= 0) { bossSound("boss_hit", e); if (dist2(e.pos, p.pos) < e.r + 2.8) this.hurtPlayer(e.atk * 1.2, e); this.hurtAlliesNear(e.pos, e.r + 2.8, e.atk * 1.2); this.fx.ring(e.pos, e.r + 2.8, 0xff5030, 0.25); e.state = "chase"; e.actionCd = pace; }
         return false;
       }
       case "slam_wind": {
@@ -1202,6 +1223,7 @@ export class Game {
         if (e.t <= 0) {
           const R = boss ? 5 : 4;
           this.fx.ring(e.pos, R, 0xffa060, 0.45); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
+          bossSound("slam", e);
           if (dist2(e.pos, p.pos) < R + p.r) this.hurtPlayer(e.atk * 1.7, e);
           this.hurtAlliesNear(e.pos, R, e.atk * 1.7);
           e.state = "chase"; e.actionCd = pace;
@@ -1211,14 +1233,14 @@ export class Game {
       case "charge_wind": {
         e.t -= dt;
         e.avatar.flash(0xff4020, 0.05);
-        if (e.t <= 0) { e.state = "charging"; e.t = 0.65; e.hitPlayer = false; }
+        if (e.t <= 0) { e.state = "charging"; e.t = 0.65; e.hitPlayer = false; bossSound("charge_rush", e); }
         return false;
       }
       case "charging": {
         e.t -= dt;
         const bumped = this.level.move(e.pos, e.cdir.x * 17 * dt, e.cdir.z * 17 * dt, e.r);
         if (!e.hitPlayer && dist2(e.pos, p.pos) < e.r + p.r + 0.5) { e.hitPlayer = true; this.hurtPlayer(e.atk * 1.5, e); this.shake = 0.25; }
-        if (e.t <= 0 || bumped) { e.state = "chase"; e.actionCd = pace; if (bumped) { this.shake = 0.2; e.stun = 0.6; } }
+        if (e.t <= 0 || bumped) { e.state = "chase"; e.actionCd = pace; if (bumped) { this.shake = 0.2; e.stun = 0.6; bossSound("thud", e); } }
         return true;
       }
       case "breath_wind": {
@@ -1227,6 +1249,7 @@ export class Game {
           const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
           const ang = Math.acos(Math.max(-1, Math.min(1, (dx * e.cdir.x + dz * e.cdir.z) / l)));
           this.fx.arc(e.pos, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0xff7a1a);
+          bossSound("fire_breath", e);
           this.fx.sparks(V(e.pos.x + e.cdir.x * 4, e.pos.z + e.cdir.z * 4), 0xff7a1a, 18, 8);
           if (l < 10 + p.r && ang < THREE.MathUtils.degToRad(37)) this.hurtPlayer(e.atk * 1.5, e);
           this.hurtAlliesNear(V(e.pos.x + e.cdir.x * 5, e.pos.z + e.cdir.z * 5), 4.5, e.atk * 1.5);
@@ -1240,6 +1263,7 @@ export class Game {
         const moved = this.chase(e, dt, speed * 0.75, d);
         if (e.tick <= 0) {
           e.tick = 0.4;
+          bossSound("swing_heavy", e);
           this.fx.ring(e.pos, e.r + 2.2, 0xff4040, 0.25);
           if (dist2(e.pos, p.pos) < e.r + 2.2 + p.r) this.hurtPlayer(e.atk * 0.6, e);
           this.hurtAlliesNear(e.pos, e.r + 2.2, e.atk * 0.6);
@@ -1251,6 +1275,7 @@ export class Game {
         e.t -= dt;
         if (e.t <= 0) {
           this.fx.ring(e.pos, 7.5, e.frost ? 0x9ae8ff : 0x8a5aff, 0.5);
+          bossSound(e.frost ? "frost_nova" : "nova", e);
           if (dist2(e.pos, p.pos) < 7.5) {
             this.hurtPlayer(e.atk * 1.4, e);
             if (e.frost && !p.dead) { p.slowT = 2.5; this.ui.toast("Frozen! You're slowed."); }
@@ -1266,6 +1291,7 @@ export class Game {
         if (e.t <= 0) {
           const end = V(e.pos.x + e.cdir.x * 12, e.pos.z + e.cdir.z * 12);
           this.fx.beam(e.pos, end, 0xb0a090);
+          bossSound("chain", e);
           if (this.onLine(p.pos, e.pos, e.cdir, 12, 0.7 + p.r)) {
             this.hurtPlayer(e.atk * 0.8, e);
             const tx = e.pos.x + e.cdir.x * (e.r + 1.4), tz = e.pos.z + e.cdir.z * (e.r + 1.4);
@@ -1288,6 +1314,7 @@ export class Game {
           const tx = e.pos.x - (dx / l) * (e.r + 1.4), tz = e.pos.z - (dz / l) * (e.r + 1.4);
           for (let i = 0; i < 12; i++) this.level.move(p.pos, (tx - p.pos.x) / (12 - i), (tz - p.pos.z) / (12 - i), p.r);
           p.dash = null; p.slowT = Math.max(p.slowT || 0, 1);
+          bossSound("chain", e, { gap: 0 });
           this.fx.beam(e.pos, p.pos, 0xd8e0f0); this.fx.sparks(V(p.pos.x, p.pos.z), 0xc0c8d8, 12, 6); this.shake = 0.3;
           this.hurtPlayer(e.atk * 0.5, e);
           this.ui.toast("Chained! The Warden drags you in.");
@@ -1308,6 +1335,7 @@ export class Game {
             if (!hit && this.onLine(p.pos, e.pos, dir, 13, 0.8 + p.r)) hit = true;
             for (const al of this.allies) if (this.onLine(al.pos, e.pos, dir, 13, 0.8 + al.r)) this.hurtAlly(al, e.atk * 1.3);
           }
+          bossSound("ice_crack", e);
           if (hit && !p.dead) { this.hurtPlayer(e.atk * 1.3, e); p.slowT = 1.5; }
           this.shake = 0.2;
           e.state = "chase"; e.actionCd = pace;
@@ -1331,11 +1359,11 @@ export class Game {
     const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
     switch (pat) {
       case "melee": e.state = "melee_chase"; e.t = 2; break;
-      case "slam": e.state = "slam_wind"; e.t = 1.05; e.avatar.attack(); this.fx.telegraph(e.pos, boss ? 5 : 4, 1.05); break;
+      case "slam": e.state = "slam_wind"; e.t = 1.05; e.avatar.attack(); this.fx.telegraph(e.pos, boss ? 5 : 4, 1.05); bossSound("slam_wind", e); break;
       case "charge": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
         e.cdir = { x: dx / l, z: dz / l };
-        e.state = "charge_wind"; e.t = 0.75;
+        e.state = "charge_wind"; e.t = 0.75; bossSound("charge_wind", e);
         this.fx.lineTelegraph(e.pos, e.cdir.x, e.cdir.z, 11, e.r * 2 + 0.6, 0.75);
         break;
       }
@@ -1344,6 +1372,7 @@ export class Game {
         const waves = boss ? 2 : 1;
         for (let w = 0; w < waves; w++) this.later(w * 0.45, () => {
           if (e.dying) return;
+          bossSound("volley", e);
           if (boss) {
             const n = e.enraged ? 18 : 14;
             for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + w * 0.2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 8, range: 18, dmg: e.atk * 0.6, size: 0.4, color: 0xb070ff }); }
@@ -1355,12 +1384,12 @@ export class Game {
         e.state = "chase"; e.actionCd = pace + 0.4;
         break;
       }
-      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); break;
-      case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); break;
+      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); bossSound("nova_wind", e); break;
+      case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); bossSound("nova_wind", e); break;
       case "hook": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
         e.cdir = { x: dx / l, z: dz / l };
-        e.state = "hook_wind"; e.t = 0.8;
+        e.state = "hook_wind"; e.t = 0.8; bossSound("slam_wind", e);
         this.fx.lineTelegraph(e.pos, e.cdir.x, e.cdir.z, 12, 1.4, 0.8, 0xd8a060);
         this.later(0.5, () => !e.dying && e.avatar.attack());
         break;
@@ -1373,7 +1402,7 @@ export class Game {
           e.lines.push(a);
           this.fx.lineTelegraph(e.pos, Math.cos(a), Math.sin(a), 13, 1.6, 1.0, 0x6ac8ff);
         }
-        e.state = "lines_wind"; e.t = 1.0; e.avatar.attack();
+        e.state = "lines_wind"; e.t = 1.0; e.avatar.attack(); bossSound("nova_wind", e, { vol: 0.7 });
         break;
       }
       case "poison_pools": {
@@ -1382,14 +1411,14 @@ export class Game {
         for (let i = 0; i < n; i++) {
           const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : rand(2, 5);
           const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
-          this.later(i * 0.2, () => this.spawnZone({ owner: "enemy", pos, radius: 2.1, delay: 1.0, ticks: 7, interval: 0.5, dmg: e.atk * 0.3, status: {}, color: 0x8aff3a }));
+          this.later(i * 0.2, () => this.spawnZone({ owner: "enemy", pos, radius: 2.1, delay: 1.0, ticks: 7, interval: 0.5, dmg: e.atk * 0.3, status: {}, color: 0x8aff3a, sfx: "bubble" }));
         }
-        e.avatar.attack();
+        e.avatar.attack(); bossSound("spit", e);
         e.state = "chase"; e.actionCd = pace + 0.6;
         break;
       }
       case "spit": {
-        e.avatar.attack();
+        e.avatar.attack(); bossSound("spit", e);
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx), k = e.enraged ? 4 : 3;
         for (let i = -k; i <= k; i++) { const a = base + i * 0.16; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 9, range: 16, dmg: e.atk * 0.6, size: 0.4, color: 0x9aff4a }); }
         e.state = "chase"; e.actionCd = pace;
@@ -1398,7 +1427,7 @@ export class Game {
       case "breath": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
         e.cdir = { x: dx / l, z: dz / l };
-        e.state = "breath_wind"; e.t = 0.9; e.avatar.attack();
+        e.state = "breath_wind"; e.t = 0.9; e.avatar.attack(); bossSound("inhale", e);
         this.fx.coneTelegraph(e.pos, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0.9);
         break;
       }
@@ -1408,15 +1437,16 @@ export class Game {
         for (let i = 0; i < n; i++) {
           const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : rand(1.5, 5.5);
           const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
-          this.later(i * 0.25, () => this.spawnZone({ owner: "enemy", pos, radius: 2.2, delay: 1.2, ticks: 1, dmg: e.atk * 1.3, status: {}, color: 0xff5a1a }));
+          this.later(i * 0.25, () => this.spawnZone({ owner: "enemy", pos, radius: 2.2, delay: 1.2, ticks: 1, dmg: e.atk * 1.3, status: {}, color: 0xff5a1a, sfx: "explosion" }));
         }
-        e.avatar.attack();
+        e.avatar.attack(); bossSound("meteor_call", e);
         e.state = "chase"; e.actionCd = pace + 0.8;
         break;
       }
       case "teleport": {
         // Vanish and reappear behind the player, then swing.
         const bx = p.pos.x - p.face.x * 3, bz = p.pos.z - p.face.z * 3;
+        bossSound("warp", e);
         this.fx.ring(e.pos, 2, 0xff2a2a, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0x2a0a10, 14, 5);
         if (this.level.fits(bx, bz, e.r)) e.pos.set(bx, 0, bz);
         this.fx.ring(e.pos, 2, 0xff2a2a, 0.35);
@@ -1425,14 +1455,14 @@ export class Game {
       }
       case "spin": e.state = "spin"; e.t = 1.8; e.tick = 0.3; break;
       case "pull": {
-        e.state = "pull_wind"; e.t = 0.9; e.beamT = 0;
+        e.state = "pull_wind"; e.t = 0.9; e.beamT = 0; bossSound("chain", e);
         e.avatar.flash(0x9aa4b8, 0.9);
         this.ui.toast("The Warden readies its chain. Dodge!");
         this.later(0.55, () => !e.dying && e.avatar.attack());
         break;
       }
       case "web": {
-        e.avatar.attack();
+        e.avatar.attack(); bossSound("web", e);
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
         for (let i = -2; i <= 2; i++) { const a = base + i * 0.22; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 10, range: 16, dmg: e.atk * 0.5, size: 0.4, color: 0xe8e0f0, slowPlayer: 2.5 }); }
         e.state = "chase"; e.actionCd = pace;
@@ -1443,6 +1473,7 @@ export class Game {
         const type = { summon_skeletons: "skeleton", summon_goblins: "goblin", summon_imps: "imp", summon_spiders: "spider", summon_ogres: "ogre" }[pat];
         if (!type) { e.state = "chase"; e.actionCd = pace; break; }
         const alive = this.enemies.filter((x) => x.summoned).length;
+        bossSound("raise_dead", e);
         const n = Math.min(type === "ogre" ? 1 : boss ? 3 : 2, 6 - alive);
         for (let i = 0; i < n; i++) {
           const a = Math.random() * Math.PI * 2;
@@ -1558,6 +1589,7 @@ export class Game {
       }
       if (done) {
         if (pr.radius && pr.owner === "player") {
+          sfx.play(pr.sfx || "explosion", pr.pos);
           this.fx.ring(pr.pos, pr.radius, pr.color, 0.35); this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
           for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true });
         } else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 4, 3);
@@ -1580,6 +1612,7 @@ export class Game {
       z.t -= dt;
       if (z.t > 0) continue;
       this.fx.ring(z.pos, z.radius, z.color, 0.35);
+      if (z.sfx) sfx.play(z.sfx, z.pos);
       if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
       if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg); this.hurtAlliesNear(z.pos, z.radius, z.dmg); }
       else for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos });
@@ -1596,6 +1629,7 @@ export class Game {
       let fire = false;
       if (t.arm <= 0) for (const e of this.enemies) if (!e.asleep && !e.dying && dist2(e.pos, t.pos) < t.radius * 0.6 + e.r) { fire = true; break; }
       if (fire) {
+        sfx.play(t.sfx || "snare", t.pos);
         this.fx.ring(t.pos, t.radius, t.status.root ? 0xc8a050 : 0xff4ad0, 0.4);
         this.fx.sparks(V(t.pos.x, t.pos.z), t.status.root ? 0xc8a050 : 0xffe14a, 14, 7);
         for (const e of [...this.enemies]) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) { this.hitEnemy(e, t.dmg, { ...t.status, from: t.pos }); if (this.char.classId === "ranger") this.markEnemy(e); }
@@ -1604,6 +1638,10 @@ export class Game {
     }
   }
 }
+
+// Bigger bosses sound deeper.
+function bossPitch(e) { return Math.max(0.8, Math.min(1.4, 1.65 - e.def.height * 0.16)) * (e.enraged ? 1.06 : 1); }
+const bossSound = (name, e, o = {}) => sfx.play(name, e.pos, { pitch: bossPitch(e) * (0.97 + Math.random() * 0.06), ...o });
 
 function loadQuality() {
   try { return localStorage.getItem("ashen-depths-gfx") || "high"; } catch { return "high"; }

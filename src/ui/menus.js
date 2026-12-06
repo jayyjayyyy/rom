@@ -5,6 +5,7 @@ import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipA
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
 import { HeroPreview } from "./preview.js";
+import { sfx, VOLUME_LEVELS } from "../game/sfx.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -118,6 +119,7 @@ export class Menus {
     this.on("[data-act=close]", () => this.close());
     this.on("[data-act=quit]", () => this.confirmQuit());
     this.on("[data-gfx]", (el) => { this.game.setQuality(el.dataset.gfx); this.openPause("char"); });
+    this.on("[data-vol]", (el) => { sfx.setVolume(+el.dataset.vol); this.openPause("char"); });
     if (tab === "skills") this.bindSkills();
     if (tab === "gear") this.bindGear(false);
   }
@@ -140,6 +142,8 @@ export class Menus {
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       <div class="slot-label">Graphics</div>
       <div class="potion-row"><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
+      <div class="slot-label">Sound effects</div>
+      <div class="potion-row">${VOLUME_LEVELS.map(([n, v]) => `<button class="btn small ${Math.abs(sfx.vol - v) < 0.01 ? "primary" : ""}" data-vol="${v}">${n}</button>`).join("")}</div>
       <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities. Keyboard: WASD, Space, 1-3, Q/E potions, F interact, Tab menu${ch.classId === "jester" ? ", R play card" : ""}.</p>
       <p class="empty-note">Embers ✹ drop from enemies. Spend them at the trader's Reforge tab to upgrade your gear. If you die, the embers you picked up since your last rest stay on that floor until you get back to it.</p>`;
   }
