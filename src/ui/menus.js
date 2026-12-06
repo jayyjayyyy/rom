@@ -51,8 +51,14 @@ export class Menus {
   openClassSelect(selected = this.lastHero || "samurai") {
     this.lastHero = selected;
     const c = CLASSES[selected];
-    const max = { hp: 170, mp: 135, atk: 17, def: 11, crit: 22, speed: 6.6 };
-    const bars = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => `<span>${STAT_LABEL[k]}</span><div class="m"><i style="width:${Math.min(100, (c.base[k] / max[k]) * 100)}%"></i></div>`).join("");
+    // Bars run from the lowest to the highest value among all heroes, so the differences are easy to see.
+    const all = CLASS_ORDER.map((id) => CLASSES[id].base);
+    const fmt = (k, v) => (k === "crit" ? `${v}%` : k === "speed" ? v.toFixed(1) : `${v}`);
+    const bars = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => {
+      const lo = Math.min(...all.map((b) => b[k])), hi = Math.max(...all.map((b) => b[k]));
+      const pct = hi > lo ? 15 + ((c.base[k] - lo) / (hi - lo)) * 85 : 100;
+      return `<span>${STAT_LABEL[k]}</span><div class="m"><i style="width:${pct}%"></i></div><b class="v">${fmt(k, c.base[k])}</b>`;
+    }).join("");
     const abl = [c.basic, ...c.abilities].map((a, i) => {
       const A = ABILITIES[a];
       return `<li><span class="ai">${A.icon}</span><span><b>${A.name}</b>${A.mp ? ` <small>${A.mp} MP</small>` : ""}<br><small>${i === 0 ? "Basic attack (free, hold to repeat)" : esc(A.desc || "")}</small></span></li>`;
@@ -71,10 +77,12 @@ export class Menus {
           <ul class="abilities">${abl}</ul>
         </div>
       </div></div>`);
-    (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected);
+    // Hook up the controls first so a problem with the 3D preview can never block starting the game.
     this.root.querySelector("#hero-pick").addEventListener("change", (e) => this.openClassSelect(e.target.value));
     this.on("[data-act=back]", () => this.openTitle());
     this.on("[data-act=go]", () => { clearSave(); this.startGame(newCharacter(selected)); });
+    try { (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected); }
+    catch (err) { console.warn("Hero preview failed", err); }
   }
 
   startGame(char) {
