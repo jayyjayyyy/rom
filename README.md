@@ -26,6 +26,12 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 ## How the game works
 
 - **Classes:** Samurai, Mage, Heavy Knight, Death Knight, Archer, Jester, Ranger. Each has a basic attack plus 3 abilities.
+- **Class passives:**
+  - **Death Knight, Raise the Fallen:** enemies you kill leave a soul for 5 seconds. Walk over it to raise a ghoul for 20 seconds (2 at once, 3 after learning Army of the Dead).
+  - **Jester, Chaos Deck:** draws a card every 6 seconds (up to 3). Tap the card button (or R) to play the oldest one: **Swap** (trade places with an enemy and stun it), **Wild Card** (usually a 6-second buff, sometimes a curse), **Joker** (nearby enemies fight each other) or **Fool's Luck** (for 20 seconds a killing blow leaves you at 25% health).
+  - **Ranger, Hunter's Mark:** wolf bites and trap hits mark enemies; marked enemies take 20% more damage for 4 seconds.
+  - **Archer, Steady Aim & Weak Points:** stand still for a moment and the next arrow is a heavy piercing shot. Bosses and mini-bosses show a glowing weak point for 3 seconds every 9; arrows that land then always crit for extra damage.
+- **Unlockable heroes:** Death Knight, Jester and Ranger start locked and open up through feats, kept even if you start a new game. Death Knight: die in a boss fight 10 times. Jester: defeat a golden enemy. Ranger: beat a floor boss without taking a hit in the fight.
 - **Leveling:** kill enemies for XP. Every level gives **1 skill point**.
 - **Skill trees:** each class has 3 branches with 5 skills each. Every skill raises one stat (health, MP, crit chance, defense or speed). Each branch also unlocks a **new attack** you can swap into any of your 3 ability slots, and can empower one of your starting abilities.
 - **Enemies:** skeletons, goblins, blast imps (they explode, so kill them before they reach you), cave spiders (floor 3+) and liches (ranged; they raise skeletons). Enemies get stronger every floor. From deeper floors:
@@ -34,7 +40,7 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
   - **Shadow Stalker** (floor 4+): nearly invisible until it's close or hurt, then lunges at you along a purple line.
 - **Every floor:** a mini-boss in a random room, plus a boss in a random dead-end room. Walk into the boss room and the doors **lock** until the boss dies. Then the **teleporter** in the boss room takes you to the next floor.
 - **Bosses** (in this order, then they loop, stronger each time). Red shapes on the ground are incoming attacks, so get out of them. Below half health, bosses enrage.
-  - **The Iron Warden:** ground slams and charges
+  - **The Iron Warden:** ground slams and charges. If you keep your distance, every 30 seconds it throws a chain and drags you in for a slam. Dodge (roll, blink or dash) as the chain fires to slip it.
   - **Grukk the Goblin King:** charges and calls goblins
   - **Lich Lord Morvane:** rings of bolts, a magic nova, raises skeletons
   - **Ugrath the Gaoler:** throws a chain hook; if it catches you, you're dragged in and slammed. Calls a Chained Ogre.
@@ -51,6 +57,7 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
   - **Grave Moth:** weak bites, but heals you a little every few seconds
 - **Golden enemies:** 35% chance per floor. Killing one gives either an **epic or legendary** item, or **1–2 skill points**.
 - **Every 5th floor:** a rest area with a **trader** (equipment, armor, accessories, health and MP potions; you can also sell gear) and a **bonfire**. Resting at the bonfire restores you and **saves**. If you quit or die, Continue brings you back to the last bonfire you rested at.
+- **Embers ✹:** dropped by enemies (a few from regular enemies, more from mini-bosses, bosses and golden enemies). Spend them at the trader's **Reforge** tab: each reforge adds 8% to a weapon, armor or accessory's stats, up to +10, and costs more each level (rarer and deeper gear costs more too). If you die, the embers you picked up since your last rest stay near the start of the floor you died on. Get back there to collect them; die again first and they're gone.
 
 ### Controls
 
@@ -60,6 +67,7 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 | ⚔ big button: attack (hold to keep attacking; it auto-aims at the nearest enemy) | Space or J |
 | 3 round buttons around it: abilities | 1, 2, 3 |
 | ❤ / ◆: health / MP potion | Q / E |
+| Card button (Jester only): play a card | R |
 | Button at the bottom centre: talk, rest, descend | F |
 | ☰: skills, gear, character | Tab / Esc |
 | Map (top-left): tap to enlarge the whole floor | N |

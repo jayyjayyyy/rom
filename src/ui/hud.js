@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ABILITIES } from "../data/abilities.js";
-import { CLASSES } from "../data/classes.js";
+import { CLASSES, JESTER_CARDS } from "../data/classes.js";
 import { RARITY, SUMMONS } from "../data/items.js";
 import { computeStats, xpToNext } from "../game/progression.js";
 
@@ -72,6 +72,8 @@ export class Hud {
     });
     document.querySelectorAll(".potion").forEach((b) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); g().usePotion(b.dataset.potion); }));
     $("#btn-interact").addEventListener("pointerdown", (e) => { e.preventDefault(); g().interact(); });
+    const card = $("#btn-card");
+    card.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!g().playCard()) { card.classList.remove("denied"); void card.offsetWidth; card.classList.add("denied"); } });
     $("#btn-menu").addEventListener("pointerdown", (e) => { e.preventDefault(); this.menus.openPause(); });
     $("#minimap").addEventListener("pointerdown", (e) => { e.preventDefault(); this.toggleBigMap(); });
     $("#map-backdrop").addEventListener("pointerdown", (e) => { e.preventDefault(); this.toggleBigMap(false); });
@@ -90,6 +92,7 @@ export class Hud {
       if (k === "q") g.usePotion("hp");
       if (k === "e") g.usePotion("mp");
       if (k === "f") g.interact();
+      if (k === "r") g.playCard();
       if (k === "n") this.toggleBigMap();
       if (k === "tab" || k === "escape" || k === "m") { e.preventDefault(); this.menus.openPause(); }
     });
@@ -139,6 +142,8 @@ export class Hud {
     this.bar("#hud-xp", ch.xp / xpToNext(ch.level));
     this.text("#hud-floor", game.floor);
     this.text("#hud-gold", ch.gold);
+    this.text("#hud-embers", ch.embers || 0);
+    this.drawCard(game);
     const vig = this.el$("#vignette");
     this.put(vig, "low", ch.hp / st.hp < 0.3 && !game.player.dead, (on) => vig.classList.toggle("low", on));
 
@@ -175,6 +180,25 @@ export class Hud {
 
     if ((this.mapT -= dt) <= 0) { this.mapT = 0.15; this.drawMinimap(game); }
   }
+
+  // Jester's card button: shows the next card to be played and how many are in hand.
+  drawCard(game) {
+    const btn = this.el$("#btn-card");
+    const jester = game.char.classId === "jester";
+    const hand = game.player?.hand || [];
+    const sig = jester ? `${hand[0] || ""}|${hand.length}` : "off";
+    this.put(btn, "card", sig, () => {
+      btn.classList.toggle("hidden", !jester);
+      if (!jester) return;
+      const c = JESTER_CARDS[hand[0]];
+      btn.querySelector(".ic").textContent = c ? c.icon : "🂠";
+      btn.querySelector(".nm").textContent = c ? c.name : "Drawing…";
+      btn.querySelector("b").textContent = hand.length;
+      btn.classList.toggle("empty", !hand.length);
+    });
+  }
+
+  cardPlayed() { const b = this.el$("#btn-card"); b.classList.remove("fired"); void b.offsetWidth; b.classList.add("fired"); }
 
   // Whole-floor map in the top-left corner. The layout is shown faintly from the start;
   // places you've been are drawn brighter. The boss room turns red once you've seen it.

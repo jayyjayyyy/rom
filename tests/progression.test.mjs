@@ -1,7 +1,9 @@
 import { newCharacter, gainXp, computeStats, learn, xpToNext, equipAbility, availableAbilities, equipItem } from "../src/game/progression.js";
 import { CLASS_ORDER, skillTree } from "../src/data/classes.js";
 import { ABILITIES } from "../src/data/abilities.js";
-import { makeItem, SUMMONS, traitText } from "../src/data/items.js";
+import { makeItem, SUMMONS, traitText, upgradeCost, upgradeItem, MAX_UPGRADE, itemName } from "../src/data/items.js";
+import { LOCKED, recordFeat, isUnlocked, featProgress, loadFeats } from "../src/game/feats.js";
+import { JESTER_CARDS, CARD_ORDER, PASSIVES } from "../src/data/classes.js";
 import { makeRng } from "../src/game/rng.js";
 
 let fails = 0;
@@ -50,6 +52,39 @@ for (const id of CLASS_ORDER) {
   check(count.armorcommon === 0 && count.accessorycommon === 0, "common items never summon");
   check(count.accessorylegendary > count.accessoryrare && count.armorepic > 200, `summon odds rise with rarity (${JSON.stringify(count)})`);
 }
+
+// Ember reforging: each level adds stats, costs climb steeply, stops at the max.
+{
+  const it = makeItem(makeRng(9), "weapon", "rare", 3);
+  const atk0 = it.stats.atk, costs = [];
+  check(newCharacter("samurai").embers === 0, "new characters start with 0 embers");
+  while (upgradeCost(it) !== null) { costs.push(upgradeCost(it)); check(upgradeItem(it), "upgrade succeeds"); }
+  check(costs.length === MAX_UPGRADE && it.plus === MAX_UPGRADE, `upgrades stop at +${MAX_UPGRADE}`);
+  check(!upgradeItem(it) && upgradeCost(it) === null, "maxed item can't be upgraded");
+  check(costs.every((c, i) => i === 0 || c > costs[i - 1]), `costs rise every level (${costs.join(",")})`);
+  check(costs[9] > costs[0] * 25, "the last level costs far more than the first");
+  check(it.stats.atk > atk0 * 1.7 && it.stats.atk < atk0 * 1.85, `+10 is about +80% (${atk0} -> ${it.stats.atk})`);
+  check(itemName(it).endsWith("+10"), "name shows the level");
+  const common = makeItem(makeRng(1), "armor", "common", 3), legend = makeItem(makeRng(1), "armor", "legendary", 3), deep = makeItem(makeRng(1), "armor", "common", 12);
+  check(upgradeCost(legend) > upgradeCost(common) * 2.5, "legendary costs more to reforge");
+  check(upgradeCost(deep) > upgradeCost(common), "deeper gear costs more to reforge");
+}
+// Feats unlock heroes; the store is passed in so this runs without a browser.
+{
+  let data = {};
+  const mem = { get: () => JSON.parse(JSON.stringify(data)), set: (v) => { data = v; } };
+  check(!isUnlocked("deathknight", loadFeats(mem)) && isUnlocked("samurai", loadFeats(mem)), "Death Knight starts locked, Samurai open");
+  let got = [];
+  for (let i = 0; i < 9; i++) got = got.concat(recordFeat("bossDeaths", mem));
+  check(!got.length && featProgress("deathknight", loadFeats(mem)).have === 9, "9 boss deaths isn't enough");
+  check(recordFeat("bossDeaths", mem)[0] === "deathknight" && isUnlocked("deathknight", loadFeats(mem)), "10th boss death unlocks Death Knight");
+  check(recordFeat("goldenKills", mem)[0] === "jester", "golden kill unlocks Jester");
+  check(recordFeat("flawlessBoss", mem)[0] === "ranger", "flawless boss unlocks Ranger");
+  check(!recordFeat("flawlessBoss", mem).length, "unlocks only announce once");
+  for (const id of Object.keys(LOCKED)) check(CLASS_ORDER.includes(id), `${id} is a real class`);
+}
+check(CARD_ORDER.length === 4 && CARD_ORDER.every((c) => JESTER_CARDS[c].icon), "4 Jester cards");
+for (const id of ["deathknight", "jester", "ranger", "archer"]) check(!!PASSIVES[id], `${id} has a passive`);
 
 console.log(fails ? `progression: ${fails} failures` : `progression: all checks passed (${CLASS_ORDER.length} classes)`);
 process.exit(fails ? 1 : 0);

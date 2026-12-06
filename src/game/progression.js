@@ -5,7 +5,7 @@ import { CLASSES, skillTree } from "../data/classes.js";
 export function newCharacter(classId) {
   const c = CLASSES[classId];
   const st = {
-    classId, level: 1, xp: 0, gold: 0, skillPoints: 0,
+    classId, level: 1, xp: 0, gold: 0, embers: 0, skillPoints: 0,
     ranks: {}, slots: [...c.abilities], unlocked: [],
     inventory: [], equipment: { weapon: null, armor: null, accessory: null },
     potions: { hp: 2, mp: 1 }, floor: 1, kills: 0,

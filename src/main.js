@@ -8,6 +8,7 @@ import { Hud } from "./ui/hud.js";
 import { Menus } from "./ui/menus.js";
 import { loadModels } from "./game/models.js";
 import { learn, equipItem } from "./game/progression.js";
+import { unlockAll } from "./game/feats.js";
 
 const hud = new Hud();
 const game = new Game(document.getElementById("view"), hud);
@@ -27,6 +28,7 @@ window.__game = game;
 window.__menus = menus;
 window.__learn = learn;
 window.__equip = equipItem;
+window.__unlockAll = unlockAll; // testing: unlock every hero
 
 // Web version: cache the game so it works offline and can be installed to the home screen.
 // (The Android app already has everything built in, so it skips this.)

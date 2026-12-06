@@ -7,9 +7,11 @@ import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER } from "../data/items.js";
+import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower } from "./progression.js";
-import { saveGame } from "./save.js";
+import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
+import { recordFeat } from "./feats.js";
 import { Level, TILE } from "./world.js";
 import { Avatar } from "./models.js";
 import { Fx } from "./fx.js";
@@ -33,6 +35,20 @@ const ALLIES = {
   gravemoth: { speed: 6.5, dmg: 0.12, height: 0.9, color: 0xc8b8ff, hpPct: 0.3, heal: 0.015 },
 };
 const SUMMON_RESPAWN = 12; // seconds before a fallen item summon comes back
+
+// Embers each kind of enemy drops (scaled up with depth like gold). Summoned adds give none.
+const EMBER_DROP = { mob: [1, 3], mini: [15, 25], boss: [40, 60] };
+// Class mechanics.
+const SOUL_LIFE = 5;          // Death Knight: seconds a fallen enemy's soul lingers
+const RAISED_LIFE = 20;       // Death Knight: seconds a raised minion fights
+const CARD_DRAW = 6;          // Jester: seconds between card draws
+const HAND_SIZE = 3;          // Jester: most cards held at once
+const MARK_TIME = 4;          // Ranger: seconds Hunter's Mark lasts
+const MARK_BONUS = 1.2;       // Ranger: marked enemies take +20% damage
+const STEADY_TIME = 0.8;      // Archer: seconds standing still to charge a shot
+const WEAK_EVERY = 9, WEAK_OPEN = 3; // Archer: bosses show a weak point for 3s every 9s
+const WARDEN_PULL_CD = 30;    // Iron Warden: seconds between chain pulls
+const WARDEN_PULL_RANGE = 7;  // Iron Warden: only pulls you if you're at least this far away
 
 export class Game {
   constructor(canvas, ui) {
@@ -97,6 +113,8 @@ export class Game {
   // ================= runs & floors =================
   startRun(char) {
     this.char = char;
+    char.embers ||= 0;
+    if (this.player) this.player.hand = [];
     this.runSeed = (Math.random() * 1e9) | 0;
     this.enterFloor(char.floor);
     this.paused = false;
@@ -110,12 +128,13 @@ export class Game {
     this.map = map;
     this.level = new Level(this.scene, map);
     this.rng = makeRng(this.runSeed + n * 7 + 3);
-    this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {};
-    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null;
+    this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {}; this.souls = []; this.emberPile = null;
+    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.bossHitTaken = false;
     this.ui.setBoss(null);
 
     const p = this.player = {
-      pos: V(), r: 0.5, face: { x: 0, z: 1 }, cds: {}, buffs: [], invuln: 0, invisible: 0, potionCd: 0, dash: null, hurtT: 99, dead: false,
+      pos: V(), r: 0.5, face: { x: 0, z: 1 }, cds: {}, buffs: [], invuln: 0, invisible: 0, potionCd: 0, dash: null, hurtT: 99, dead: false, stillT: 0, foolsLuck: 0,
+      hand: this.player?.hand || [], drawT: CARD_DRAW,
       avatar: new Avatar(`player_${this.char.classId}`, 1.85),
     };
     this.scene.add(p.avatar.root);
@@ -133,6 +152,7 @@ export class Game {
       p.pos.copy(this.level.tileCenter(map.start.cx, map.start.cy));
       this.level.addTeleporter(this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy), false);
       this.spawnFloorEnemies();
+      this.placeLostEmbers();
       this.ui.banner(`Floor ${n}`, "Find the boss. Its room seals behind you.");
     }
     this.level.reveal(p.pos);
@@ -147,6 +167,9 @@ export class Game {
     for (const pr of this.projectiles) disposeObject(pr.mesh);
     for (const t of this.traps) disposeObject(t.mesh);
     for (const pk of this.pickups) disposeObject(pk.mesh);
+    for (const so of this.souls || []) disposeObject(so.mesh);
+    for (const e of this.enemies) if (e.weakMesh) disposeObject(e.weakMesh);
+    if (this.emberPile) disposeObject(this.emberPile.mesh);
     this.trader?.avatar.dispose();
     this.player?.avatar.dispose();
     this.fx.clear();
@@ -221,6 +244,12 @@ export class Game {
     e.avatar.root.position.copy(e.pos);
     e.avatar.root.rotation.y = 0;
     if (kind === "mini") { e.bar = this.makeBar(2.2, d.height + 0.6); e.bar.userData.fg.material.color.set(0xff8a2a); }
+    if (id === "warden") e.pullCd = 8; // first chain pull can come 8s into the fight, then every 30s
+    if (this.char.classId === "archer") {
+      // Archer only: a glowing weak point opens on big enemies now and then. Shots that land then always crit hard.
+      e.weakT = WEAK_EVERY * 0.5; e.weakOpen = 0;
+      e.weakMesh = this.fx.projectileMesh(0xffe060, 0.32); e.weakMesh.visible = false;
+    }
     this.scene.add(e.avatar.root);
     this.enemies.push(e);
     return e;
@@ -282,6 +311,8 @@ export class Game {
       p.slowT = Math.max(0, (p.slowT || 0) - dt);
       p.potionCd = Math.max(0, (p.potionCd || 0) - dt);
       p.hurtT += dt;
+      p.foolsLuck = Math.max(0, p.foolsLuck - dt);
+      this.updateClassPassives(dt);
       ch.mp = Math.min(st.mp, ch.mp + (1 + st.mp * 0.01) * (CLASSES[ch.classId].mpRegen ?? 1) * dt);
       if (p.hurtT > 6) ch.hp = Math.min(st.hp, ch.hp + st.hp * 0.006 * dt);
       ch.hp = Math.min(ch.hp, st.hp);
@@ -306,6 +337,7 @@ export class Game {
           moving = true;
         }
       }
+      p.stillT = moving ? 0 : p.stillT + dt;
       p.avatar.root.position.copy(p.pos);
       p.aimT = Math.max(0, (p.aimT || 0) - dt);
       const look = p.aimT > 0 && p.aim ? p.aim : p.face;
@@ -329,6 +361,7 @@ export class Game {
     this.updateZones(dt);
     this.updateTraps(dt);
     this.updatePickups(dt);
+    this.updateSouls(dt);
     this.level.update(dt, this.time);
     this.fx.update(dt, p.pos);
     this.updateLights();
@@ -448,7 +481,14 @@ export class Game {
     p.aim = dir; p.aimT = basic ? 0.22 : 0.35;
     if (!this.isMoving()) p.face = dir;
     p.avatar.attack();
-    this.runEffects(a.effects, dir, tgt, pow.dmgMul);
+    let effects = a.effects;
+    if (basic && ch.classId === "archer" && p.stillT >= STEADY_TIME) {
+      // Steady Aim: stand still briefly and your next arrow is a heavy, piercing shot.
+      effects = effects.map((e) => (e.type === "proj" ? { ...e, mult: e.mult * 1.8, pierce: true, size: 0.36, speed: e.speed * 1.3, color: 0xffd24a } : e));
+      p.stillT = 0;
+      this.fx.ring(p.pos, 1.2, 0xffd24a, 0.25);
+    }
+    this.runEffects(effects, dir, tgt, pow.dmgMul);
     if (!basic) this.ui.abilityFired(id);
     return true;
   }
@@ -584,12 +624,187 @@ export class Game {
     else { const a = st.mp * POTIONS.mp.restore; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
   }
 
+  // ================= class mechanics =================
+  updateClassPassives(dt) {
+    const p = this.player, cls = this.char.classId;
+    if (cls === "jester") {
+      // Chaos Deck: draw a card every few seconds, up to a full hand.
+      if (p.hand.length < HAND_SIZE) {
+        p.drawT -= dt;
+        if (p.drawT <= 0) { p.drawT = CARD_DRAW; p.hand.push(CARD_ORDER[Math.floor(Math.random() * CARD_ORDER.length)]); }
+      } else p.drawT = CARD_DRAW;
+    }
+  }
+
+  // Jester: play the oldest card in hand.
+  playCard() {
+    const p = this.player;
+    if (!p || p.dead || this.char.classId !== "jester" || !p.hand.length) return false;
+    const card = p.hand[0], C = JESTER_CARDS[card];
+    if (card === "swap") {
+      const t = this.autoTarget(12);
+      if (!t || t.kind === "boss") { this.ui.floater(p.pos, t ? "Too heavy to swap!" : "No one to swap with", "info"); return false; }
+      const from = p.pos.clone();
+      if (!this.level.fits(t.pos.x, t.pos.z, p.r) || !this.level.fits(from.x, from.z, t.r)) { this.ui.floater(p.pos, "No room to swap", "info"); return false; }
+      p.pos.copy(t.pos); t.pos.copy(from);
+      this.fx.ring(from, 1.5, 0xff6ad5, 0.35); this.fx.ring(p.pos, 1.5, 0xff6ad5, 0.35);
+      this.hitEnemy(t, this.stats.atk * 0.8, { stun: 1.4 });
+      p.invuln = Math.max(p.invuln, 0.3);
+    } else if (card === "wild") {
+      const r = Math.random();
+      if (r < 0.7) {
+        const boons = [["Lucky Hand: +40% damage", { atkMul: 1.4 }], ["Sharp Eyes: +50% crit", { crit: 50 }], ["Quick Feet: faster", { speed: 2 }]];
+        const [label, mods] = boons[Math.floor(Math.random() * boons.length)];
+        p.buffs.push({ mods, t: 6 });
+        this.ui.floater(p.pos, label, "info");
+        this.fx.ring(p.pos, 2, 0xffe14a, 0.5);
+      } else if (r < 0.85) {
+        p.slowT = 3;
+        this.ui.floater(p.pos, "Bad draw: slowed!", "hurt");
+      } else {
+        const st = this.stats, loss = Math.min(this.char.hp - 1, st.hp * 0.08);
+        this.char.hp -= Math.max(0, loss);
+        this.ui.floater(p.pos, "Bad draw: -8% health", "hurt");
+      }
+    } else if (card === "joker") {
+      // Nearby enemies turn on each other. Bosses are only dazed.
+      let n = 0;
+      for (const e of this.enemies) {
+        if (e.dying || e.asleep || dist2(e.pos, p.pos) > 9) continue;
+        if (e.kind === "boss") { e.stun = Math.max(e.stun, 0.6); continue; }
+        e.confused = e.kind === "mini" ? 2 : 3.5; e.cd = 0.3; n++;
+        e.avatar.flash(0xff6ad5, 0.3);
+      }
+      this.fx.ring(p.pos, 9, 0xff6ad5, 0.6);
+      this.ui.floater(p.pos, n ? "Joker! They fight each other" : "Joker! (no one nearby)", "info");
+    } else if (card === "luck") {
+      p.foolsLuck = 20;
+      this.ui.floater(p.pos, "Fool's Luck: cheat death for 20s", "info");
+      this.fx.ring(p.pos, 2, 0xffe14a, 0.5);
+    }
+    p.hand.shift();
+    if (C) this.ui.cardPlayed?.(card);
+    return true;
+  }
+
+  // Joker card: a confused enemy attacks whichever other enemy is closest.
+  confusedAI(e, dt, speed) {
+    e.confused -= dt; e.cd -= dt;
+    let t = null, bd = 9;
+    for (const o of this.enemies) { if (o === e || o.dying || o.asleep) continue; const d = dist2(o.pos, e.pos); if (d < bd) { bd = d; t = o; } }
+    if (!t) return false;
+    const dx = t.pos.x - e.pos.x, dz = t.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
+    e.avatar.root.rotation.y = Math.atan2(dx, dz);
+    if (l > e.r + t.r + 0.6) { this.level.move(e.pos, (dx / l) * speed * dt, (dz / l) * speed * dt, e.r); return true; }
+    if (e.cd <= 0) {
+      e.cd = 0.9; e.avatar.attack();
+      t.hp -= e.atk * 1.5; t.aggro = true; t.avatar.flash(0xff6ad5, 0.12);
+      this.ui.floater(t.pos, Math.round(e.atk * 1.5), "dmg", t.def.height);
+      if (t.hp <= 0) this.killEnemy(t);
+    }
+    return false;
+  }
+
+  // Death Knight: fallen enemies leave a soul for a few seconds. Walk over it to raise a minion.
+  dropSoul(pos) {
+    const mesh = this.fx.projectileMesh(0x6ad8ff, 0.32);
+    mesh.position.set(pos.x, 0.9, pos.z);
+    this.souls.push({ pos: V(pos.x, pos.z), mesh, t: SOUL_LIFE });
+  }
+
+  maxRaised() { return (this.char.ranks["1-4"] || 0) ? 3 : 2; } // Unholy: one more after Army of the Dead
+
+  updateSouls(dt) {
+    const p = this.player;
+    for (let i = this.souls.length - 1; i >= 0; i--) {
+      const so = this.souls[i];
+      so.t -= dt;
+      so.mesh.position.y = 0.9 + Math.sin(this.time * 5 + i) * 0.15;
+      so.mesh.scale.setScalar(0.32 * Math.min(1, so.t / 1.2 + 0.3));
+      let used = false;
+      if (!p.dead && dist2(so.pos, p.pos) < 1.6) {
+        const raised = this.allies.filter((a) => a.raised && a.life > 0);
+        if (raised.length >= this.maxRaised()) {
+          // At the limit: the oldest one crumbles to make room.
+          const oldest = raised.reduce((a, b) => (a.life < b.life ? a : b));
+          oldest.life = 0;
+        }
+        const a = this.spawnAlly("ghoul", RAISED_LIFE, 0.9);
+        a.raised = true; a.pos.copy(so.pos); a.avatar.root.position.copy(so.pos);
+        this.fx.beam(so.pos, p.pos, 0x6ad8ff); this.fx.sparks(V(so.pos.x, so.pos.z), 0x6ad8ff, 10, 5);
+        this.ui.floater(so.pos, "Risen!", "info");
+        used = true;
+      }
+      if (used || so.t <= 0) { disposeObject(so.mesh); this.souls.splice(i, 1); }
+    }
+  }
+
+  // Ranger: wolf bites and trap hits mark enemies; marked enemies take extra damage.
+  markEnemy(e) {
+    if (e.dying) return;
+    if (!(e.mark > 0)) { this.ui.floater(e.pos, "Marked", "info", e.def.height); e.avatar.flash(0xb8ff8a, 0.15); }
+    e.mark = MARK_TIME;
+  }
+
+  // Archer: big enemies show a glowing weak point for a few seconds now and then.
+  updateWeakPoint(e, dt) {
+    if (e.aggro && !e.asleep) {
+      e.weakT -= dt;
+      if (e.weakOpen > 0) e.weakOpen -= dt;
+      else if (e.weakT <= 0) { e.weakT = WEAK_EVERY; e.weakOpen = WEAK_OPEN; this.ui.floater(e.pos, "Weak point!", "info", e.def.height + 0.4); }
+    }
+    const show = e.weakOpen > 0;
+    e.weakMesh.visible = show;
+    if (show) e.weakMesh.position.set(e.pos.x, e.def.height * 0.8 + Math.sin(this.time * 8) * 0.1, e.pos.z + e.r * 0.5);
+  }
+
+  // ================= embers =================
+  emberDrop(e) {
+    if (e.summoned) return 0;
+    const [lo, hi] = EMBER_DROP[e.kind] || EMBER_DROP.mob;
+    const k = scaleFor(this.floor).gold * (e.golden ? 4 : 1);
+    return Math.round(randInt(Math.random, lo, hi) * k);
+  }
+
+  // Embers dropped on death wait near the start of the floor you died on.
+  placeLostEmbers() {
+    const lost = loadLostEmbers();
+    if (!lost || lost.floor !== this.floor || !(lost.amount > 0)) return;
+    const p = this.player.pos;
+    let pos = V(p.x, p.z);
+    for (const [ox, oz] of [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]]) if (this.level.fits(p.x + ox, p.z + oz, 0.6)) { pos = V(p.x + ox, p.z + oz); break; }
+    const mesh = this.fx.projectileMesh(0xff7a2a, 0.5);
+    mesh.position.set(pos.x, 0.8, pos.z);
+    this.emberPile = { pos, mesh, amount: lost.amount };
+    this.later(1.2, () => this.ui.toast(`Your lost embers (${lost.amount} ✹) are here. Grab them!`, "#ff8a3a"));
+  }
+
+  updateEmberPile() {
+    const pile = this.emberPile, p = this.player;
+    if (!pile) return;
+    pile.mesh.position.y = 0.8 + Math.sin(this.time * 3) * 0.15;
+    if (p.dead || dist2(pile.pos, p.pos) > 1.6) return;
+    this.char.embers = (this.char.embers || 0) + pile.amount;
+    this.ui.banner("Embers recovered", `+${pile.amount} ✹`);
+    this.fx.sparks(V(pile.pos.x, pile.pos.z), 0xff8a3a, 16, 6);
+    disposeObject(pile.mesh);
+    this.emberPile = null;
+    clearLostEmbers();
+  }
+
+  announceUnlocks(ids) {
+    for (const id of ids || []) this.ui.banner(`${CLASSES[id].name} unlocked!`, "Pick them on your next new game");
+  }
+
   // ================= damage =================
   hitEnemy(e, base, o = {}) {
     if (e.dying) return;
     const st = this.stats;
-    const crit = Math.random() * 100 < st.crit;
-    const dmg = Math.max(1, base * rand(0.9, 1.1) * (crit ? 1.75 : 1) * (50 / (50 + e.defn)));
+    const weak = o.proj && e.weakOpen > 0; // Archer weak point: guaranteed, heavier crit
+    const crit = weak || Math.random() * 100 < st.crit;
+    const marked = e.mark > 0 ? MARK_BONUS : 1;
+    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 : crit ? 1.75 : 1) * marked * (50 / (50 + e.defn)));
+    if (weak) this.fx.sparks(V(e.pos.x, e.pos.z), 0xffe060, 8, 6);
     e.hp -= dmg;
     e.aggro = true; e.asleep = false;
     e.avatar.flash(crit ? 0xffe060 : 0xffffff);
@@ -626,7 +841,14 @@ export class Game {
     const st = this.stats;
     const dmg = Math.max(1, raw * rand(0.9, 1.1) * (50 / (50 + st.def)));
     this.char.hp -= dmg;
+    if (this.bossLocked && !this.bossDead) this.bossHitTaken = true;
     p.hurtT = 0; p.invuln = 0.12;
+    if (this.char.hp <= 0 && p.foolsLuck > 0) {
+      // Jester's Fool's Luck card: cheat death once.
+      p.foolsLuck = 0; this.char.hp = st.hp * 0.25; p.invuln = 1.2;
+      this.fx.ring(p.pos, 3, 0xffe14a, 0.6);
+      this.ui.banner("Fool's Luck!", "Death missed you this time");
+    }
     p.avatar.flash(0xff2020, 0.15);
     this.ui.floater(p.pos, Math.round(dmg), "hurt");
     this.ui.hurt();
@@ -637,6 +859,11 @@ export class Game {
   die() {
     const p = this.player;
     this.char.hp = 0; p.dead = true;
+    if (this.bossLocked && !this.bossDead) this.announceUnlocks(recordFeat("bossDeaths"));
+    // Embers you were carrying since your last rest stay on this floor. Reach it again to get them back.
+    // Die again first and they're gone for good.
+    const lost = (this.char.embers || 0) - (loadSave()?.char.embers || 0);
+    if (lost > 0 && loadSave()) saveLostEmbers({ floor: this.floor, amount: lost });
     p.avatar.root.rotation.x = -Math.PI / 2; p.avatar.root.position.y = 0.3;
     this.timers.push({ t: 1.4, fn: () => this.ui.onDeath(this) });
   }
@@ -645,6 +872,7 @@ export class Game {
     e.dying = true;
     this.fx.sparks(V(e.pos.x, e.pos.z), e.golden ? 0xffd040 : 0xbfb6a8, e.kind === "mob" ? 10 : 30, e.kind === "mob" ? 6 : 10);
     e.avatar.dispose(); disposeObject(e.bar);
+    if (e.weakMesh) disposeObject(e.weakMesh);
     this.enemies = this.enemies.filter((x) => x !== e);
     if (e.exploded) return; // blast imps that blow themselves up give nothing
     const ch = this.char;
@@ -652,6 +880,10 @@ export class Game {
     const gold = randInt(Math.random, e.gold[0], e.gold[1]);
     ch.gold += gold;
     this.ui.floater(e.pos, `+${gold}g`, "gold", 0.6);
+    const embers = this.emberDrop(e);
+    if (embers) { ch.embers = (ch.embers || 0) + embers; this.ui.floater(e.pos, `+${embers} ✹`, "ember", 1.2); }
+    if (e.golden) this.announceUnlocks(recordFeat("goldenKills"));
+    if (ch.classId === "deathknight" && e.kind !== "boss") this.dropSoul(e.pos);
     const lv = gainXp(ch, e.xp);
     if (lv) {
       this.ui.banner(`Level ${ch.level}!`, `+${lv} skill point${lv > 1 ? "s" : ""} · open the menu to spend`);
@@ -678,6 +910,7 @@ export class Game {
 
   bossDefeated(e) {
     this.bossDead = true;
+    if (!this.bossHitTaken) this.announceUnlocks(recordFeat("flawlessBoss"));
     this.ui.setBoss(null);
     this.level.openGates();
     this.level.setTeleporterActive(true);
@@ -709,6 +942,7 @@ export class Game {
 
   updatePickups(dt) {
     const p = this.player;
+    this.updateEmberPile();
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i];
       pk.gem.rotation.y += dt * 2; pk.gem.position.y = 0.8 + Math.sin(this.time * 3) * 0.12;
@@ -728,6 +962,8 @@ export class Game {
     for (const e of [...this.enemies]) {
       if (e.dying) continue;
       e.stun = Math.max(0, e.stun - dt); e.root = Math.max(0, e.root - dt); e.slow = Math.max(0, e.slow - dt);
+      e.mark = Math.max(0, (e.mark || 0) - dt);
+      if (e.weakMesh) this.updateWeakPoint(e, dt);
       if (e.poison > 0) { e.poison -= dt; e.hp -= e.poisonDps * dt; e.poisonTick = (e.poisonTick || 0) + dt; if (e.poisonTick > 0.5) { e.poisonTick = 0; e.avatar.flash(0x5aff3a, 0.08); } if (e.hp <= 0) { this.killEnemy(e); continue; } }
       if (e.golden && (e.sparkleT += dt) > 0.4) { e.sparkleT = 0; this.fx.sparks(V(e.pos.x, e.pos.z), 0xffd040, 2, 2); }
 
@@ -737,7 +973,8 @@ export class Game {
         if (!e.aggro && p.invisible <= 0 && d < 12 && this.level.lineOfSight(e.pos, p.pos)) e.aggro = true;
         if (e.aggro && p.invisible > 0 && e.kind === "mob") e.aggro = false;
         const speed = e.speed * (e.slow > 0 ? 0.5 : 1) * (e.root > 0 ? 0 : 1);
-        if (e.kind === "mob") moving = this.mobAI(e, dt, d, speed);
+        if (e.confused > 0) moving = this.confusedAI(e, dt, speed);
+        else if (e.kind === "mob") moving = this.mobAI(e, dt, d, speed);
         else moving = this.bossAI(e, dt, d, speed);
       }
       // keep enemies from stacking on each other or on the player
@@ -750,7 +987,7 @@ export class Game {
       if (pd < pmin && pd > 0.001 && !p.dead) this.level.move(e.pos, (pdx / pd) * (pmin - pd), (pdz / pd) * (pmin - pd), e.r);
 
       e.avatar.root.position.set(e.pos.x, e.def.float ? 0.3 : 0, e.pos.z);
-      if (e.aggro && e.state !== "charging" && e.state !== "spin") e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z), Math.min(1, dt * 8));
+      if (e.aggro && !(e.confused > 0) && e.state !== "charging" && e.state !== "spin") e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z), Math.min(1, dt * 8));
       e.avatar.update(dt, moving);
       if (e.bar) {
         e.bar.visible = e.hp < e.maxHp || e.kind === "mini" && e.aggro;
@@ -938,6 +1175,11 @@ export class Game {
     switch (e.state) {
       case "chase": {
         e.actionCd -= dt;
+        if (e.type === "warden") {
+          // Kiting the Warden doesn't work: every 30s it chains you and drags you back in.
+          e.pullCd -= dt;
+          if (e.pullCd <= 0 && d > WARDEN_PULL_RANGE && this.level.lineOfSight(e.pos, p.pos)) { this.startPattern(e, "pull", d); return false; }
+        }
         const moved = d > e.r + 1.6 ? this.chase(e, dt, speed, d) : false;
         if (e.actionCd <= 0) {
           const pat = def.patterns[e.patternIdx++ % def.patterns.length];
@@ -1032,6 +1274,24 @@ export class Game {
             this.ui.toast("Hooked!");
             e.state = "slam_wind"; e.t = 0.85; this.later(0.55, () => !e.dying && e.avatar.attack()); this.fx.telegraph(e.pos, 5, 0.85);
           } else { e.state = "chase"; e.actionCd = pace; }
+        }
+        return false;
+      }
+      case "pull_wind": {
+        // The chain follows you during the wind-up; a dodge with i-frames (roll, blink, dash) slips it.
+        e.t -= dt; e.beamT = (e.beamT || 0) - dt;
+        if (e.beamT <= 0) { e.beamT = 0.08; this.fx.beam(e.pos, p.pos, 0x9aa4b8); }
+        if (e.t <= 0) {
+          e.pullCd = WARDEN_PULL_CD;
+          if (p.invuln > 0.15 || p.dead) { this.ui.toast("You slipped the chain!"); e.state = "chase"; e.actionCd = pace; return false; }
+          const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, l = Math.hypot(dx, dz) || 1;
+          const tx = e.pos.x - (dx / l) * (e.r + 1.4), tz = e.pos.z - (dz / l) * (e.r + 1.4);
+          for (let i = 0; i < 12; i++) this.level.move(p.pos, (tx - p.pos.x) / (12 - i), (tz - p.pos.z) / (12 - i), p.r);
+          p.dash = null; p.slowT = Math.max(p.slowT || 0, 1);
+          this.fx.beam(e.pos, p.pos, 0xd8e0f0); this.fx.sparks(V(p.pos.x, p.pos.z), 0xc0c8d8, 12, 6); this.shake = 0.3;
+          this.hurtPlayer(e.atk * 0.5, e);
+          this.ui.toast("Chained! The Warden drags you in.");
+          e.state = "slam_wind"; e.t = 0.9; this.later(0.6, () => !e.dying && e.avatar.attack()); this.fx.telegraph(e.pos, 5, 0.9);
         }
         return false;
       }
@@ -1164,6 +1424,13 @@ export class Game {
         break;
       }
       case "spin": e.state = "spin"; e.t = 1.8; e.tick = 0.3; break;
+      case "pull": {
+        e.state = "pull_wind"; e.t = 0.9; e.beamT = 0;
+        e.avatar.flash(0x9aa4b8, 0.9);
+        this.ui.toast("The Warden readies its chain. Dodge!");
+        this.later(0.55, () => !e.dying && e.avatar.attack());
+        break;
+      }
       case "web": {
         e.avatar.attack();
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
@@ -1249,10 +1516,11 @@ export class Game {
       } else if (target && w.cd <= 0 && shoot) {
         w.cd = w.shootCd; w.avatar.attack();
         const dx = target.pos.x - w.pos.x, dz = target.pos.z - w.pos.z, l = Math.hypot(dx, dz) || 1;
-        this.spawnProjectile({ owner: "player", pos: w.pos, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: {} });
+        this.spawnProjectile({ owner: "player", ally: true, pos: w.pos, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: {} });
       } else if (target && w.cd <= 0) {
         w.cd = 0.7; w.avatar.attack();
         this.hitEnemy(target, st.atk * w.dmg, {});
+        if (w.kind === "wolf") this.markEnemy(target);
       }
       w.avatar.root.position.copy(w.pos);
       w.avatar.update(dt, moving);
@@ -1281,7 +1549,7 @@ export class Game {
           if (dist2(e.pos, pr.pos) < e.r + pr.size + 0.25) {
             pr.hit.add(e);
             if (pr.radius) { done = true; break; }
-            this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos });
+            this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: !pr.ally });
             if (!pr.pierce) { done = true; break; }
           }
         }
@@ -1291,7 +1559,7 @@ export class Game {
       if (done) {
         if (pr.radius && pr.owner === "player") {
           this.fx.ring(pr.pos, pr.radius, pr.color, 0.35); this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
-          for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos });
+          for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true });
         } else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 4, 3);
         disposeObject(pr.mesh);
         this.projectiles.splice(i, 1);
@@ -1330,7 +1598,7 @@ export class Game {
       if (fire) {
         this.fx.ring(t.pos, t.radius, t.status.root ? 0xc8a050 : 0xff4ad0, 0.4);
         this.fx.sparks(V(t.pos.x, t.pos.z), t.status.root ? 0xc8a050 : 0xffe14a, 14, 7);
-        for (const e of this.enemies) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) this.hitEnemy(e, t.dmg, { ...t.status, from: t.pos });
+        for (const e of [...this.enemies]) if (!e.asleep && dist2(e.pos, t.pos) < t.radius + e.r) { this.hitEnemy(e, t.dmg, { ...t.status, from: t.pos }); if (this.char.classId === "ranger") this.markEnemy(e); }
       }
       if (fire || t.life <= 0) { disposeObject(t.mesh); this.traps.splice(i, 1); }
     }

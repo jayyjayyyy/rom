@@ -90,6 +90,23 @@ export const CLASSES = {
 
 export const CLASS_ORDER = ["samurai", "mage", "knight", "deathknight", "archer", "jester", "ranger"];
 
+// Each class's built-in passive, shown on the hero screen.
+export const PASSIVES = {
+  deathknight: { name: "Raise the Fallen", desc: "Enemies you kill leave a soul for 5s. Walk over it to raise a ghoul for 20s (2 at once, 3 with Army of the Dead)." },
+  jester: { name: "Chaos Deck", desc: "Draw a card every 6s (hold up to 3) and tap the card button to play it: Swap, Wild Card, Joker or Fool's Luck." },
+  ranger: { name: "Hunter's Mark", desc: "Your wolf's bites and your traps mark enemies. Marked enemies take 20% more damage for 4s." },
+  archer: { name: "Steady Aim & Weak Points", desc: "Stand still for a moment and your next arrow is a heavy piercing shot. Bosses show a glowing weak point; arrows that land then always crit hard." },
+};
+
+// Jester cards. The deck draws these at random.
+export const JESTER_CARDS = {
+  swap: { name: "Swap", icon: "⇄", desc: "Trade places with the nearest enemy and stun it." },
+  wild: { name: "Wild Card", icon: "🃏", desc: "Usually a strong buff for 6s. Sometimes a curse." },
+  joker: { name: "Joker", icon: "🤡", desc: "Nearby enemies attack each other for a few seconds." },
+  luck: { name: "Fool's Luck", icon: "🍀", desc: "For 20s, a killing blow leaves you at 25% health instead." },
+};
+export const CARD_ORDER = Object.keys(JESTER_CARDS);
+
 // Builds the 15-node tree (3 branches x 5 tiers) for a class.
 // Tier 1: stat (3 ranks) · Tier 2: empower a starting ability (2 ranks)
 // Tier 3: stat (3 ranks) · Tier 4: unlock a new attack · Tier 5: capstone (big stat + 10% attack)

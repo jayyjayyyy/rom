@@ -1,8 +1,9 @@
 import { ABILITIES } from "../data/abilities.js";
-import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL } from "../data/classes.js";
-import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice } from "../data/items.js";
+import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL, PASSIVES } from "../data/classes.js";
+import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, itemName, upgradeCost, upgradeItem, nextUpgradeStats, upgradeLevel, MAX_UPGRADE } from "../data/items.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
 import { loadSave, clearSave } from "../game/save.js";
+import { isUnlocked, featProgress } from "../game/feats.js";
 import { HeroPreview } from "./preview.js";
 
 const $ = (s) => document.querySelector(s);
@@ -63,24 +64,27 @@ export class Menus {
       const A = ABILITIES[a];
       return `<li><span class="ai">${A.icon}</span><span><b>${A.name}</b>${A.mp ? ` <small>${A.mp} MP</small>` : ""}<br><small>${i === 0 ? "Basic attack (free, hold to repeat)" : esc(A.desc || "")}</small></span></li>`;
     }).join("");
-    const options = CLASS_ORDER.map((id) => `<option value="${id}" ${id === selected ? "selected" : ""}>${CLASSES[id].name}</option>`).join("");
+    const options = CLASS_ORDER.map((id) => `<option value="${id}" ${id === selected ? "selected" : ""}>${isUnlocked(id) ? "" : "🔒 "}${CLASSES[id].name}</option>`).join("");
+    const open = isUnlocked(selected), fp = featProgress(selected);
+    const passive = PASSIVES[selected] ? `<li class="passive"><span class="ai">★</span><span><b>${PASSIVES[selected].name}</b> <small>passive</small><br><small>${esc(PASSIVES[selected].desc)}</small></span></li>` : "";
+    const lockNote = open ? "" : `<div class="lock-note">🔒 Locked. ${esc(fp.text)} (${fp.have}/${fp.need}).</div>`;
     this.render(`<div class="panel hero-panel">
       <div class="panel-head"><button class="x" data-act="back">←</button><h2>Choose your hero</h2>
         <label class="hero-select"><select id="hero-pick" aria-label="Hero">${options}</select></label>
         <div class="spacer"></div>
-        <button class="btn primary small" data-act="go">Begin</button></div>
+        <button class="btn primary small" data-act="go" ${open ? "" : "disabled"}>${open ? "Begin" : "Locked"}</button></div>
       <div class="panel-body hero-body">
         <div class="hero-view" id="hero-view"><div class="hint">Drag to turn</div></div>
         <div class="hero-info">
-          <p class="blurb">${c.blurb}</p>
+          <p class="blurb">${c.blurb}</p>${lockNote}
           <div class="mini-stats">${bars}</div>
-          <ul class="abilities">${abl}</ul>
+          <ul class="abilities">${passive}${abl}</ul>
         </div>
       </div></div>`);
     // Hook up the controls first so a problem with the 3D preview can never block starting the game.
     this.root.querySelector("#hero-pick").addEventListener("change", (e) => this.openClassSelect(e.target.value));
     this.on("[data-act=back]", () => this.openTitle());
-    this.on("[data-act=go]", () => { clearSave(); this.startGame(newCharacter(selected)); });
+    this.on("[data-act=go]", () => { if (!isUnlocked(selected)) return; clearSave(); this.startGame(newCharacter(selected)); });
     try { (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected); }
     catch (err) { console.warn("Hero preview failed", err); }
   }
@@ -125,12 +129,13 @@ export class Menus {
     const ch = this.game.char, st = computeStats(ch, this.game.player.buffs);
     const rows = [["Class", CLASSES[ch.classId].name], ["Level", `${ch.level} (${ch.xp} / ${xpToNext(ch.level)} XP)`], ["Health", `${Math.ceil(ch.hp)} / ${st.hp}`], ["MP", `${Math.floor(ch.mp)} / ${st.mp}`],
       ["Attack", st.atk.toFixed(1)], ["Defense", st.def.toFixed(1)], ["Crit chance", `${st.crit.toFixed(1)}%`], ["Speed", st.speed.toFixed(2)],
-      ["Gold", ch.gold], ["Floor", this.game.floor], ["Enemies defeated", ch.kills]];
+      ["Gold", ch.gold], ["Embers", ch.embers || 0], ["Floor", this.game.floor], ["Enemies defeated", ch.kills]];
     const q = this.game.quality;
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       <div class="slot-label">Graphics</div>
       <div class="potion-row"><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
-      <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities. Keyboard: WASD, Space, 1-3, Q/E potions, F interact, Tab menu.</p>`;
+      <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities. Keyboard: WASD, Space, 1-3, Q/E potions, F interact, Tab menu${ch.classId === "jester" ? ", R play card" : ""}.</p>
+      <p class="empty-note">Embers ✹ drop from enemies. Spend them at the trader's Reforge tab to upgrade your gear. If you die, the embers you picked up since your last rest stay on that floor until you get back to it.</p>`;
   }
 
   // ---------------- skills ----------------
@@ -171,7 +176,7 @@ export class Menus {
   // ---------------- gear ----------------
   itemHtml(it, extra = "", attrs = "") {
     const R = RARITY[it.rarity];
-    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(it.name)}</div><div class="s">${R.name} ${SLOTS[it.slot]} · ${statText(it.stats)}</div>${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}</div>${extra}</button>`;
+    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${SLOTS[it.slot]} · ${statText(it.stats)}</div>${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}</div>${extra}</button>`;
   }
 
   compareText(it) {
@@ -191,7 +196,7 @@ export class Menus {
       ? ch.inventory.map((it) => this.itemHtml(it, trading ? `<span class="price">${sellPrice(it)}g</span>` : "", `data-item="${it.id}"`)).join("")
       : `<div class="empty-note">Your bag is empty. Enemies, mini-bosses, bosses and golden enemies drop gear.</div>`;
     const sel = ch.inventory.find((i) => i.id === this.selItem);
-    const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(sel.name)}</b><br>${statText(sel.stats)}<br>${sel.summon ? `<span class="trait">✦ ${esc(traitText(sel))}</span><br>` : ""}<small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
+    const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(itemName(sel))}</b><br>${statText(sel.stats)}<br>${sel.summon ? `<span class="trait">✦ ${esc(traitText(sel))}</span><br>` : ""}<small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
       ${trading ? `<button class="btn small" data-act="sell">Sell ${sellPrice(sel)}g</button>` : `<button class="btn small" data-act="drop">Drop</button>`}
       <button class="btn primary small" data-act="equip">Equip</button></div>` : "";
     const stats = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => `<span>${STAT_LABEL[k]}</span><span>${k === "crit" ? st[k].toFixed(1) + "%" : k === "speed" ? st[k].toFixed(2) : Math.round(st[k])}</span>`).join("");
@@ -219,10 +224,10 @@ export class Menus {
       <div class="slot-label">Equipment, armor & accessories</div><div class="items">${stock.length ? stock.map((it) => this.itemHtml(it, `<span class="price">${it.price}g</span>`, `data-buy="${it.id}"`)).join("") : `<div class="empty-note">Sold out.</div>`}</div>
       ${(() => { const it = stock.find((i) => i.id === this.selBuy); return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br>${it.summon ? `<span class="trait">✦ ${esc(traitText(it))}</span><br>` : ""}<small>vs equipped: ${this.compareText(it) || "same"}</small></div>
         <button class="btn primary small" data-act="buy" ${ch.gold < it.price || ch.inventory.length >= 30 ? "disabled" : ""}>${ch.inventory.length >= 30 ? "Bag full" : `Buy ${it.price}g`}</button></div>` : ""; })()}`;
-    const body = tab === "buy" ? buy : this.gearHtml(true);
+    const body = tab === "buy" ? buy : tab === "forge" ? this.forgeHtml() : this.gearHtml(true);
     this.render(`<div class="panel"><div class="panel-head"><h2>Trader</h2>
-      <div class="tabs"><button class="tab ${tab === "buy" ? "on" : ""}" data-tab="buy">Buy</button><button class="tab ${tab === "sell" ? "on" : ""}" data-tab="sell">Sell & equip</button></div>
-      <div class="spacer"></div><span class="gold" style="font-weight:700;margin-right:8px">● ${ch.gold}g</span><button class="x" data-act="close">✕</button></div>
+      <div class="tabs"><button class="tab ${tab === "buy" ? "on" : ""}" data-tab="buy">Buy</button><button class="tab ${tab === "sell" ? "on" : ""}" data-tab="sell">Sell & equip</button><button class="tab ${tab === "forge" ? "on" : ""}" data-tab="forge">Reforge</button></div>
+      <div class="spacer"></div><span class="gold" style="font-weight:700;margin-right:8px">● ${ch.gold}g</span><span class="ember" style="font-weight:700;margin-right:8px">✹ ${ch.embers || 0}</span><button class="x" data-act="close">✕</button></div>
       <div class="panel-body">${body}</div></div>`, "dim", true);
     this.on("[data-tab]", (el) => this.openTrader(game, el.dataset.tab));
     this.on("[data-act=close]", () => this.close());
@@ -234,6 +239,48 @@ export class Menus {
       this.selBuy = null; this.openTrader(game, "buy");
     });
     if (tab === "sell") this.bindGear(true, () => this.openTrader(game, "sell"));
+    if (tab === "forge") this.bindForge(game);
+  }
+
+  // ---------------- reforge (ember upgrades) ----------------
+  forgeHtml() {
+    const ch = this.game.char;
+    const gear = [...Object.values(ch.equipment).filter(Boolean), ...ch.inventory];
+    if (!gear.length) return `<div class="empty-note">You have no gear to reforge yet.</div>`;
+    const tag = (it) => {
+      const c = upgradeCost(it);
+      return c === null ? `<span class="price">MAX</span>` : `<span class="price ember">${c} ✹</span>`;
+    };
+    const equipped = new Set(Object.values(ch.equipment).filter(Boolean).map((i) => i.id));
+    const list = gear.map((it) => this.itemHtml(it, `${equipped.has(it.id) ? `<small style="color:var(--muted)">equipped</small> ` : ""}${tag(it)}`, `data-forge="${it.id}"`)).join("");
+    const sel = gear.find((i) => i.id === this.selForge);
+    let detail = "";
+    if (sel) {
+      const cost = upgradeCost(sel), lv = upgradeLevel(sel);
+      const next = cost === null ? null : nextUpgradeStats(sel);
+      detail = `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(itemName(sel))}</b> <span style="color:var(--muted)">(level ${lv}/${MAX_UPGRADE})</span><br>
+        Now: ${statText(sel.stats)}${next ? `<br>Next: <span class="better">${statText(next)}</span>` : ""}</div>
+        ${cost === null ? `<button class="btn small" disabled>Fully reforged</button>` : `<button class="btn primary small" data-act="reforge" ${ch.embers >= cost ? "" : "disabled"}>${ch.embers >= cost ? `Reforge ${cost} ✹` : `Need ${cost} ✹`}</button>`}</div>`;
+    }
+    return `<div class="empty-note" style="margin-top:0">Each reforge adds 8% to an item's stats, up to +${MAX_UPGRADE}. The price grows with every level, and rarer or deeper gear costs more.</div>
+      <div class="items">${list}</div>${detail}`;
+  }
+
+  bindForge(game) {
+    const ch = game.char;
+    this.on("[data-forge]", (el) => { this.selForge = el.dataset.forge; this.openTrader(game, "forge"); });
+    this.on("[data-act=reforge]", () => {
+      const it = [...Object.values(ch.equipment).filter(Boolean), ...ch.inventory].find((i) => i.id === this.selForge);
+      const cost = it && upgradeCost(it);
+      if (!it || cost === null || ch.embers < cost) return;
+      const isEquipped = Object.values(ch.equipment).includes(it);
+      const before = isEquipped ? computeStats(ch) : null;
+      ch.embers -= cost;
+      upgradeItem(it);
+      if (before) { const after = computeStats(ch); ch.hp += Math.max(0, after.hp - before.hp); ch.mp += Math.max(0, after.mp - before.mp); }
+      this.hud.toast(`${itemName(it)} reforged!`, "#ff8a3a");
+      this.openTrader(game, "forge");
+    });
   }
 
   // ---------------- death ----------------

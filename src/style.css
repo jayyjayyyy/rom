@@ -42,7 +42,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .bar.mp i { background: linear-gradient(#6aa2ff, var(--mp)); }
 .bar.xp { height: 3px; } .bar.xp i { background: var(--xp); }
 .meta { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 2px; }
-.meta b { color: var(--text); } .gold b, .gold { color: var(--gold); }
+.meta b { color: var(--text); } .gold b, .gold { color: var(--gold); } .ember b, .ember { color: #ff8a3a; }
 
 #boss-bar { position: absolute; top: calc(12px + var(--safe-t)); right: calc(68px + var(--safe-r)); width: min(380px, 34vw); text-align: center; }
 #boss-bar .name { font-family: var(--serif); font-size: 16px; color: #ffb0a0; text-shadow: 0 2px 6px #000; margin-bottom: 4px; }
@@ -74,7 +74,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .ability .cd { position: absolute; inset: 0; border-radius: 50%; }
 .ability .cdt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; text-shadow: 0 1px 3px #000; }
 .ability.nomp { filter: saturate(0.2) brightness(0.7); border-color: #3a7cff; }
-.ability.denied, #btn-attack.denied { animation: shake 0.25s; }
+.ability.denied, #btn-attack.denied, #btn-card.denied { animation: shake 0.25s; }
 .ability.fired { animation: pop 0.25s; }
 @keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 @keyframes pop { 50% { transform: scale(1.12); } }
@@ -83,6 +83,12 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .potion[data-potion="mp"] { right: 324px; color: #6aa2ff; }
 .potion b { position: absolute; right: -4px; bottom: -4px; background: #000; color: var(--text); font-size: 11px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 99px; border: 1px solid var(--line); }
 .potion.empty { opacity: 0.4; }
+#btn-card { position: absolute; right: 214px; bottom: 196px; width: 56px; height: 70px; border-radius: 10px; background: linear-gradient(160deg, #4a1a3c, #1c0e18); border: 2px solid #ffe14a; box-shadow: 0 3px 10px #000a; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#btn-card .ic { font-size: 24px; line-height: 1; }
+#btn-card .nm { font-size: 8.5px; font-weight: 700; margin-top: 3px; color: #ffe9a0; max-width: 52px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#btn-card b { position: absolute; right: -6px; top: -6px; background: #000; color: var(--text); font-size: 11px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 99px; border: 1px solid #ffe14a; }
+#btn-card.empty { opacity: 0.45; border-color: #6a5a40; }
+#btn-card.fired { animation: pop 0.25s; }
 
 #btn-interact { position: absolute; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); padding: 14px 26px; border-radius: 99px; background: linear-gradient(#ffb15a, #d8701a); color: #1a0e06; font-weight: 700; font-size: 16px; box-shadow: 0 4px 18px #ff7a2a66; animation: glow 1.4s infinite; }
 @keyframes glow { 50% { box-shadow: 0 4px 26px #ff7a2aaa; } }
@@ -90,7 +96,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #floaters { position: absolute; inset: 0; overflow: hidden; }
 .fl { position: absolute; left: 0; top: 0; font-weight: 800; font-size: 15px; text-shadow: 0 2px 3px #000, 0 0 2px #000; white-space: nowrap; pointer-events: none; will-change: transform, opacity; }
 .fl.dmg { color: #fff; } .fl.crit { color: #ffd84a; font-size: 21px; } .fl.hurt { color: #ff5a4a; }
-.fl.heal { color: #6aff8a; } .fl.mana { color: #7ab0ff; } .fl.gold { color: var(--gold); font-size: 13px; } .fl.info { color: #ffb0ff; font-size: 14px; }
+.fl.ember { color: #ff8a3a; font-size: 13px; } .fl.heal { color: #6aff8a; } .fl.mana { color: #7ab0ff; } .fl.gold { color: var(--gold); font-size: 13px; } .fl.info { color: #ffb0ff; font-size: 14px; }
 
 #banner { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 0.4s; width: 90%; }
 #banner.show { opacity: 1; }
@@ -139,6 +145,9 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .hero-view canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 .hero-view .hint { position: absolute; bottom: 6px; width: 100%; text-align: center; font-size: 10px; color: var(--muted); pointer-events: none; }
 .hero-info .blurb { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+.lock-note { margin: -4px 0 10px; padding: 6px 10px; border: 1px solid #6a5a40; border-radius: 8px; background: #1c1610; color: #ffd890; font-size: 12px; }
+.abilities li.passive b { color: #ffd890; }
+.item .price.ember { color: #ff8a3a; }
 .abilities { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .abilities li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; }
 .abilities .ai { font-size: 20px; width: 26px; text-align: center; }

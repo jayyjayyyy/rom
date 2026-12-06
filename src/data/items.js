@@ -90,6 +90,46 @@ export const POTIONS = {
 
 export function sellPrice(item) { return Math.max(1, Math.round(item.value * 0.4)); }
 
+// ---------------- Ember upgrades ----------------
+// Embers drop from enemies and are spent at the trader to reforge gear, one level at a time.
+// Each level adds 8% to the item's original stats. The price climbs steeply with the item's
+// current level, its rarity and how deep it was found, so a +10 legendary is a real goal.
+export const MAX_UPGRADE = 10;
+const UPGRADE_STEP = 0.08;
+const UPGRADE_RARITY = { common: 1, rare: 1.4, epic: 2, legendary: 3 };
+
+export function upgradeLevel(item) { return item?.plus || 0; }
+
+export function upgradeCost(item) {
+  const lv = upgradeLevel(item);
+  if (lv >= MAX_UPGRADE) return null;
+  const base = 25 + (item.floor || 1) * 4;
+  return Math.round(base * UPGRADE_RARITY[item.rarity] * Math.pow(lv + 1, 1.5));
+}
+
+// Raises the item one level. Returns false if it's maxed.
+export function upgradeItem(item) {
+  if (upgradeLevel(item) >= MAX_UPGRADE) return false;
+  item.base ||= { ...item.stats };
+  item.plus = upgradeLevel(item) + 1;
+  item.stats = scaledStats(item.base, item.plus);
+  item.value = Math.round(item.value * 1.1);
+  return true;
+}
+
+// The stats the item will have after one more upgrade (for the preview).
+export function nextUpgradeStats(item) {
+  return scaledStats(item.base || item.stats, upgradeLevel(item) + 1);
+}
+
+function scaledStats(base, plus) {
+  const out = {};
+  for (const [k, v] of Object.entries(base)) out[k] = round(k, v * (1 + UPGRADE_STEP * plus));
+  return out;
+}
+
+export function itemName(item) { return item.plus ? `${item.name} +${item.plus}` : item.name; }
+
 // Extra line for a summon item, e.g. "Summons: Bone Hound (fast melee biter)".
 export function traitText(item) {
   const s = item?.summon && SUMMONS[item.summon];
