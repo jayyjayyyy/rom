@@ -1,0 +1,44 @@
+// Some heroes are unlocked by feats rather than levels. Progress is kept separately from
+// the save, so starting a new game never loses it.
+const KEY = "ashen-depths-feats-v1";
+
+export const LOCKED = {
+  deathknight: { stat: "bossDeaths", need: 10, text: "Die in a boss fight 10 times" },
+  jester: { stat: "goldenKills", need: 1, text: "Defeat a golden enemy" },
+  ranger: { stat: "flawlessBoss", need: 1, text: "Defeat a floor boss without taking a hit in the fight" },
+};
+
+const store = {
+  get() { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } },
+  set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* ignore */ } },
+};
+
+export function loadFeats(s = store) { const f = s.get(); f.unlocked ||= {}; return f; }
+
+export function isUnlocked(classId, feats = loadFeats()) {
+  return !LOCKED[classId] || !!feats.unlocked[classId];
+}
+
+export function featProgress(classId, feats = loadFeats()) {
+  const L = LOCKED[classId];
+  if (!L) return null;
+  return { text: L.text, have: Math.min(feats[L.stat] || 0, L.need), need: L.need, done: isUnlocked(classId, feats) };
+}
+
+// Counts one feat event. Returns the class ids this just unlocked.
+export function recordFeat(stat, s = store) {
+  const f = loadFeats(s);
+  f[stat] = (f[stat] || 0) + 1;
+  const fresh = [];
+  for (const [id, L] of Object.entries(LOCKED)) {
+    if (L.stat === stat && !f.unlocked[id] && f[stat] >= L.need) { f.unlocked[id] = true; fresh.push(id); }
+  }
+  s.set(f);
+  return fresh;
+}
+
+export function unlockAll(s = store) {
+  const f = loadFeats(s);
+  for (const id of Object.keys(LOCKED)) f.unlocked[id] = true;
+  s.set(f);
+}

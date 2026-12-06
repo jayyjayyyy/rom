@@ -1,0 +1,67 @@
+# Builds the Android app (APK) on every push to main and posts it as the
+# "Latest Android build" release, so you can download and install it on your phone.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install and test
+        run: |
+          npm ci
+          npm test
+
+      - name: Build game and copy into the Android project
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/AshenDepths.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AshenDepths-apk
+          path: AshenDepths.apk
+
+      - name: Publish as the "Latest Android build" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-latest --yes --cleanup-tag || true
+          gh release create android-latest AshenDepths.apk \
+            --title "Latest Android build" \
+            --notes "Built from ${GITHUB_SHA::7} (build ${{ github.run_number }}). Open this page on your phone, tap AshenDepths.apk, then open the download to install. Allow 'install unknown apps' if Android asks." \
+            --latest

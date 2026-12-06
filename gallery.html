@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Model Gallery</title>
+<style>
+  body { margin: 0; background: #0b0908; color: #ece3d6; font: 12px system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  .labels { position: fixed; inset: 0; display: grid; pointer-events: none; }
+  .labels div { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; color: #a89a8a; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="labels" id="labels"></div>
+<script type="module">
+// Dev tool: `npm run dev`, then open /gallery.html to see every model turning.
+// Add ?walk to see the walk cycle, ?attack to see attacks, ?only=key1,key2 to filter.
+import * as THREE from "three";
+import { Avatar, loadModels, MODEL_KEYS } from "./src/game/models.js";
+import { textures } from "./src/game/textures.js";
+
+await loadModels();
+const q = new URLSearchParams(location.search);
+const keys = q.get("only") ? q.get("only").split(",") : MODEL_KEYS;
+const H = { boss_warden: 4, boss_lichlord: 3.6, boss_goblinking: 3.4, boss_drake: 3.6, boss_spiderqueen: 2.4, boss_fallen: 3.8, boss_colossus: 4.6,
+  miniboss_brute: 3, miniboss_warchief: 2.3, miniboss_matriarch: 2.2, skeleton: 1.8, goblin: 1.2, imp: 1.0, lich: 2.0, spider: 0.8, wolf: 1.1, ghoul: 1.6, trader: 1.9 };
+const cols = Math.ceil(Math.sqrt(keys.length * 1.8)), rows = Math.ceil(keys.length / cols);
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("c"), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.setScissorTest(true);
+const labels = document.getElementById("labels");
+labels.style.gridTemplateColumns = `repeat(${cols}, 1fr)`; labels.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+const tex = textures();
+const cells = keys.map((key) => {
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x14100e);
+  scene.add(new THREE.HemisphereLight(0x9a8a7c, 0x140e0c, 0.9));
+  const sun = new THREE.DirectionalLight(0xffd8b0, 0.8); sun.position.set(3, 6, 5); scene.add(sun);
+  const pl = new THREE.PointLight(0xffb878, 25, 12, 1.4); pl.position.set(-2, 4, 3); scene.add(pl);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 32), new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, color: 0x8a827a }));
+  floor.rotation.x = -Math.PI / 2; scene.add(floor);
+  const h = H[key] || 1.85;
+  const av = new Avatar(key, h); scene.add(av.root);
+  const cam = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+  const d = h * 2.1 + 1; cam.position.set(0, h * 0.75 + 0.6, d); cam.lookAt(0, h * 0.5, 0);
+  const lab = document.createElement("div"); lab.textContent = key; labels.appendChild(lab);
+  return { key, scene, av, cam };
+});
+const clock = new THREE.Clock();
+let t = 0;
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05); t += dt;
+  const W = innerWidth, Hh = innerHeight; renderer.setSize(W, Hh, false);
+  const cw = W / cols, ch = Hh / rows;
+  cells.forEach((c, i) => {
+    const x = (i % cols) * cw, y = Hh - (Math.floor(i / cols) + 1) * ch;
+    c.av.root.rotation.y = q.has("front") ? 0.5 : t * 0.6;
+    if (q.has("attack") && (t % 1.2) < dt) c.av.attack();
+    c.av.update(dt, q.has("walk"));
+    c.cam.aspect = cw / ch; c.cam.updateProjectionMatrix();
+    renderer.setViewport(x, y, cw, ch); renderer.setScissor(x, y, cw, ch);
+    renderer.render(c.scene, c.cam);
+  });
+  requestAnimationFrame(frame);
+}
+frame();
+window.__ready = true;
+</script>
+</body>
+</html>

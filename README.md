@@ -1,129 +1,148 @@
-# Peak Shine Detailing — booking site + AI phone/text assistant
+# Ashen Depths
 
-Customers can book two ways:
+A 3D dungeon crawler for Android. Pick a class, fight down through randomly built floors, level up, spend skill points, and rest at the bonfire every 5th floor.
 
-1. **Online:** pick vehicle size and services, then a date, then an open time, then pay a **20% deposit** or **in full**. First-time customers can tick the box for **15% off**.
-2. **Call or text:** the **Call to book** and **Text to book** buttons reach an AI booking assistant built on Claude. It answers 24/7, quotes your real prices, checks open times, and books the appointment. It texts the customer a confirmation and texts you the details.
+It runs two ways from the same code:
 
-Both channels share one calendar, so a time booked by phone disappears from the website.
+- **Android app:** a standalone APK. Everything is built in, so it plays offline. Every push to `main` builds a fresh APK automatically.
+- **Web version:** plays in any browser on phone or computer, and can be installed to the home screen (it works offline after the first visit).
 
-```
-index.html, styles.css, app.js   the website
-config.js                        YOUR business details, services, prices, hours (edit this)
-booking-core.js                  pricing + availability rules, shared by site and assistant
-server/                          hosts the site, takes Square payments, runs the phone/text assistant
-android-app/                     the Android app (the same booking site, packaged with Capacitor)
-```
+Built with Three.js (3D), Vite (bundling) and Capacitor (Android app).
 
-## Edit your business details
+## Get the Android app
 
-Everything lives in **`config.js`**: name, phone, hours, services and prices (Interior/Exterior use car/SUV/truck prices), deposit %, new-customer discount, `aiPhone` (your Twilio number once you have one), `siteUrl` (where the server is hosted) and your Square IDs. The site, the app and the assistant all read it.
+1. On your phone, open **github.com/jayyjayyyy/rom/releases** (or the repo's new name if you renamed it) and open **Latest Android build**.
+2. Tap **AshenDepths.apk** to download it, then open the download.
+3. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
 
-The open hours are placeholders (Mon–Fri 8am–6pm, Sat 9am–3pm, closed Sunday). **Set your real hours.** Job lengths are estimates too.
+New builds install over the old one and keep your save. The build takes about 5 minutes after each push; you can watch it under the repo's **Actions** tab.
 
-## Running it
+## Play the web version
 
-- **Just the website:** open `index.html`, or host the root folder anywhere static. Without the server it runs in demo mode: sample "booked" times, and bookings are saved only in the visitor's browser.
-- **Website + AI assistant:** run the server (below). It serves the website too, with the real shared calendar.
+One-time setup: on GitHub, open the repo's **Settings → Pages**, and under **Source** pick **GitHub Actions**. After the next push (or re-running the "Web version" workflow under **Actions**), the game is live at **https://jayyjayyyy.github.io/rom/** (the last part follows the repo name).
 
-## Setting up the AI phone/text assistant
+On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share in Safari). It then opens full screen like an app. Saves live in that browser, separate from the Android app.
 
-You need three accounts: **Anthropic** (the AI), **Twilio** (the phone number), and a host that runs Node.js (see Hosting on Render below).
+## How the game works
 
-1. **Anthropic:** create an account and API key at console.anthropic.com.
-2. **Create the assistant once** (on your computer, from `server/`):
-   ```bash
-   npm install
-   ant auth login        # or: export ANTHROPIC_API_KEY=sk-ant-...
-   npm run setup
-   ```
-   It prints `AGENT_ID` and `ENVIRONMENT_ID`. Keep them for step 4. The assistant runs on Claude Managed Agents (beta). Anthropic hosts the conversation; this server handles the calendar.
-3. **Twilio:** buy a local number with Voice + SMS (a 413 number suits Pittsfield). In the US, texting businesses must complete **A2P 10DLC registration** in the Twilio console before texts deliver reliably. This takes a few days, so start early.
-4. **Deploy `server/`** to your host with start command `npm start` and these environment variables:
+- **Classes:** Samurai, Mage, Heavy Knight, Death Knight, Archer, Jester, Ranger. Each has a basic attack plus 3 abilities.
+- **Class passives:**
+  - **Death Knight, Raise the Fallen:** enemies you kill leave a soul for 5 seconds. Walk over it to raise a ghoul for 20 seconds (2 at once, 3 after learning Army of the Dead).
+  - **Jester, Chaos Deck:** draws a card every 6 seconds (up to 3). Tap the card button (or R) to play the oldest one: **Swap** (trade places with an enemy and stun it), **Wild Card** (usually a 6-second buff, sometimes a curse), **Joker** (nearby enemies fight each other) or **Fool's Luck** (for 20 seconds a killing blow leaves you at 25% health).
+  - **Ranger, Hunter's Mark:** wolf bites and trap hits mark enemies; marked enemies take 20% more damage for 4 seconds.
+  - **Archer, Steady Aim & Weak Points:** stand still for a moment and the next arrow is a heavy piercing shot. Bosses and mini-bosses show a glowing weak point for 3 seconds every 9; arrows that land then always crit for extra damage.
+- **Unlockable heroes:** Death Knight, Jester and Ranger start locked and open up through feats, kept even if you start a new game. Death Knight: die in a boss fight 10 times. Jester: defeat a golden enemy. Ranger: beat a floor boss without taking a hit in the fight.
+- **Leveling:** kill enemies for XP. Every level gives **1 skill point**.
+- **Skill trees:** each class has 3 branches with 5 skills each. Every skill raises one stat (health, MP, crit chance, defense or speed). Each branch also unlocks a **new attack** you can swap into any of your 3 ability slots, and can empower one of your starting abilities.
+- **Enemies:** skeletons, goblins, blast imps (they explode, so kill them before they reach you), cave spiders (floor 3+) and liches (ranged; they raise skeletons). Enemies get stronger every floor. From deeper floors:
+  - **Husk Archer** (floor 2+): keeps its distance and fires one fast arrow down a yellow aim line. Step out of the line.
+  - **Chained Ogre** (floor 3+): slow and tough, with a big wind-up ground slam.
+  - **Shadow Stalker** (floor 4+): nearly invisible until it's close or hurt, then lunges at you along a purple line.
+- **Every floor:** a mini-boss in a random room, plus a boss in a random dead-end room. Walk into the boss room and the doors **lock** until the boss dies. Then the **teleporter** in the boss room takes you to the next floor.
+- **Bosses** (in this order, then they loop, stronger each time). Red shapes on the ground are incoming attacks, so get out of them. Below half health, bosses enrage.
+  - **The Iron Warden:** ground slams and charges. If you keep your distance, every 30 seconds it throws a chain and drags you in for a slam. Dodge (roll, blink or dash) as the chain fires to slip it.
+  - **Grukk the Goblin King:** charges and calls goblins
+  - **Lich Lord Morvane:** rings of bolts, a magic nova, raises skeletons
+  - **Ugrath the Gaoler:** throws a chain hook; if it catches you, you're dragged in and slammed. Calls a Chained Ogre.
+  - **Cindermaw the Ashen Drake:** fire breath cone and meteor showers
+  - **Vexira, Queen of Webs:** webs that slow you, spiderlings
+  - **The Plague Mother:** poison pools that keep hurting while you stand in them, toxic spit, blast imps
+  - **Sir Malgrave the Fallen:** teleports behind you, spinning blade storm
+  - **Kael the Frost Revenant:** frost lines shooting out in every direction, a freezing nova that slows you, teleports behind you
+  - **The Hollow Colossus:** huge slams, falling rocks, shockwave
+- **Summon gear:** rare and better **armor and accessories** can roll a **Summons** trait (shown in teal on the item). While it's equipped, that companion fights beside you; if it dies it comes back after 12 seconds, and unequipping the item sends it away. Wear a summon armor and a summon accessory to have two. Epic and legendary items make stronger companions.
+  - **Bone Hound:** fast melee biter
+  - **Ember Wisp:** floats behind you and shoots fire
+  - **Stone Sentinel:** very tough; nearby enemies attack it instead of you
+  - **Grave Moth:** weak bites, but heals you a little every few seconds
+- **Golden enemies:** 35% chance per floor. Killing one gives either an **epic or legendary** item, or **1–2 skill points**.
+- **Every 5th floor:** a rest area with a **trader** (equipment, armor, accessories, health and MP potions; you can also sell gear) and a **bonfire**. Resting at the bonfire restores you and **saves**. If you quit or die, Continue brings you back to the last bonfire you rested at.
+- **Embers ✹:** dropped by enemies (a few from regular enemies, more from mini-bosses, bosses and golden enemies). Spend them at the trader's **Reforge** tab: each reforge adds 8% to a weapon, armor or accessory's stats, up to +10, and costs more each level (rarer and deeper gear costs more too). If you die, the embers you picked up since your last rest stay near the start of the floor you died on. Get back there to collect them; die again first and they're gone.
 
-   | Variable | Value |
-   |---|---|
-   | `ANTHROPIC_API_KEY` | your Anthropic API key |
-   | `AGENT_ID`, `ENVIRONMENT_ID` | from step 2 |
-   | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | from the Twilio console |
-   | `TWILIO_PHONE_NUMBER` | your Twilio number, e.g. `+14135550123` |
-   | `OWNER_PHONE` | your cell, e.g. `+15186874629` (gets a text for every booking) |
-   | `DATA_DIR` | a **persistent disk** path; bookings are saved here as JSON |
-   | `SESSION_BUDGET_CENTS` | optional; spending cap per conversation, default `300` ($3) |
-   | `SQUARE_ACCESS_TOKEN` | your Square access token (see Payments) |
+### Controls
 
-   Without a persistent disk, many hosts wipe files on each redeploy, and you would lose bookings.
-5. **Point Twilio at your server.** On the number's settings page:
-   - *A call comes in* → Webhook `https://YOUR-SITE/voice` (POST)
-   - *A message comes in* → Webhook `https://YOUR-SITE/sms` (POST)
-6. Put the Twilio number in `config.js` as `aiPhone`, so the website's Call/Text buttons go to the assistant.
+| Phone | Keyboard |
+| --- | --- |
+| Left side of the screen: move (the joystick appears where you touch) | WASD / arrow keys |
+| ⚔ big button: attack (hold to keep attacking; it auto-aims at the nearest enemy) | Space or J |
+| 3 round buttons around it: abilities | 1, 2, 3 |
+| ❤ / ◆: health / MP potion | Q / E |
+| Card button (Jester only): play a card | R |
+| Button at the bottom centre: talk, rest, descend | F |
+| ☰: skills, gear, character | Tab / Esc |
+| Map (top-left): tap to enlarge the whole floor | N |
 
-**What the assistant does and doesn't do:**
-- It collects vehicle, services, date/time, name and address.
-- It reads the booking back and gets a yes before booking.
-- It takes no card payments; payment is due at the appointment.
-- It doesn't reschedule or cancel. For those, and for complaints or a request to talk to a person, it texts you to call the customer back.
-- Its instructions are in `server/setup.js`. Its tools are in `server/tools.js`.
-- To change how it talks, edit `SYSTEM_PROMPT`, then run `npm run setup -- --force` and update `AGENT_ID`. This creates a new agent.
-- Price and hour changes in `config.js` take effect immediately.
+### Graphics
 
-**Costs:** Twilio charges a few dollars a month for the number, plus per minute and per text. Claude usage is billed per conversation on your Anthropic account. A typical booking costs a small fraction of the per-conversation cap.
+Menu (☰) → **Character** → **Graphics**: **High** adds a glow effect to fire, magic and eyes; **Low** turns it off and renders at lower resolution, for smoother play on older phones.
 
-## Hosting on Render
+## Run it on your computer
 
-`render.yaml` sets up everything on [Render](https://render.com): the website, the payment API and the AI assistant, on one always-on server (about $7.25/month: the $7 starter plan plus a 1 GB disk that keeps your bookings).
+Needs Node.js 20 or newer.
 
-1. Make a Render account at render.com and choose **Sign in with GitHub**.
-2. In the Render dashboard click **New → Blueprint**, pick the `rom` repository, and click **Apply**/**Deploy**.
-3. Render asks for the secret values (Anthropic, Twilio, Square, your cell). Leave any you don't have yet blank. You can add them later under the service's **Environment** tab; saving there redeploys.
-4. When the deploy finishes, your site is live at `https://peak-shine.onrender.com` (Render shows the exact address). Opening `/healthz` there should show `ok`.
-5. Then:
-   - Put that address in `config.js` as `siteUrl` (so the Android app talks to it), and rebuild the app.
-   - Point Twilio's webhooks at `https://YOUR-ADDRESS/voice` and `/sms` (step 5 above).
-   - To use your own domain (e.g. peakshinedetailing.com), add it under the service's **Settings → Custom Domains**.
-
-Every push to `main` that changes the website or `server/` redeploys automatically. **Until `SQUARE_ACCESS_TOKEN` and the Square IDs in `config.js` are set, the site takes bookings without payment**, so set up Square before you share the link.
-
-## Payments with Square (website and app)
-
-Until Square is connected, the card form is in **demo mode** and charges nothing. With Square connected:
-
-- The customer types their card into **Square's own secure card field**. Card numbers never touch your server.
-- The server charges the deposit or full amount. It always recalculates the price itself, then books the slot.
-- If two people pay for the same time at the same moment, the second payment is **refunded automatically**. If a refund ever fails, you get a text.
-- Square sends the money to your Square account like any other sale, and it shows in your Square Dashboard.
-
-**Set up:**
-1. Sign in at developer.squareup.com with your Square account and create an application.
-2. Test first with the **Sandbox** credentials:
-   - In `config.js`, set `square.applicationId` (`sandbox-sq0idb-...`) and `square.locationId`.
-   - On the server, set the environment variable `SQUARE_ACCESS_TOKEN` to the sandbox access token.
-   - Pay with Square's test card `4111 1111 1111 1111`, any future expiry, any CVC, ZIP `12345`.
-3. To go live, swap in your **Production** application ID (`sq0idp-...`), location ID and access token.
-
-The access token is secret. Keep it only in the server's environment variables, never in `config.js`.
-
-Phone and text bookings still pay at the appointment.
-
-Bookings and payments are recorded in `server/data/bookings.json` (or under `DATA_DIR`).
-
-## Android app
-
-`android-app/` packages the booking site as an Android app called **Peak Shine**, with your icon and splash screen. Its Call and Text buttons open the phone's dialer and messaging app.
-
-**Before you publish the app, host the server and set `siteUrl`** in `config.js` (e.g. `https://peakshine.onrender.com`). The app needs it to reach your live calendar and Square. Without it, the app runs in demo mode. With it, if the phone is offline, the app says so and points customers to call or text, instead of booking.
-
-**Build** (needs Node.js, JDK 21 and the Android SDK, or just install Android Studio):
 ```bash
-cd android-app
 npm install
-npm run apk        # test build: android/app/build/outputs/apk/debug/app-debug.apk
+npm run dev
 ```
-Install the test APK on a phone by opening the file and allowing "install unknown apps".
 
-After any change to the website or `config.js`, run `npm run sync` (or `npm run apk`). That copies the site into the app.
+Open the address it prints (also works from your phone's browser on the same Wi-Fi).
 
-**Google Play:** Play needs a signed release bundle.
-1. Open `android-app/android` in Android Studio.
-2. Choose **Build → Generate Signed App Bundle**. Create an upload key and back it up: losing it means you can't update the app.
-3. Upload the `.aab` in the Google Play Console. There is a one-time $25 developer fee, and Play asks for a privacy policy, because the app collects names, phone numbers and addresses.
+`npm test` checks floor generation (every room reachable, boss room sealed by its gates) and the leveling/skill rules.
+
+## Build the Android app yourself
+
+Only needed if you want to build it on your own computer (GitHub already does this for you). Needs Android Studio.
+
+```bash
+npm install
+npm run android
+```
+
+That builds the game, copies it into `android/` and opens Android Studio. Press **Run** with your phone plugged in (USB debugging on) or an emulator. The app runs full screen in landscape.
+
+For a file you can install or upload: **Build → Generate Signed App Bundle / APK** in Android Studio.
+
+## Adding your Meshy models
+
+Every character and enemy uses a built-in stand-in shape until you give it a real model.
+
+1. Export the model from Meshy as **GLB** (rigged, with animations if you have them).
+2. Put the file in `public/models/`.
+3. List it in `public/models/manifest.json`:
+
+```json
+{
+  "models": {
+    "player_knight": "heavy_knight.glb",
+    "boss_warden": "iron_warden.glb"
+  }
+}
+```
+
+Model keys: `player_samurai`, `player_mage`, `player_knight`, `player_deathknight`, `player_archer`, `player_jester`, `player_ranger`, `skeleton`, `goblin`, `imp`, `spider`, `lich`, `wolf`, `ghoul`, `trader`, `miniboss_brute`, `miniboss_warchief`, `miniboss_matriarch`, `boss_warden`, `boss_goblinking`, `boss_lichlord`, `boss_drake`, `boss_spiderqueen`, `boss_fallen`, `boss_colossus`.
+
+To see every model side by side, run `npm run dev` and open `/gallery.html` (add `?walk` to watch the walk cycle, or `?only=player_knight,boss_drake` to pick a few).
+
+Models are scaled to the right height automatically. Animation clips with **idle**, **run**/**walk** and **attack** in their names are played at the right times.
+
+## Where things are
+
+```
+src/data/abilities.js     every attack: damage, cooldown, MP, effects
+src/data/classes.js       classes, base stats, skill tree branches
+src/data/enemies.js       mobs, mini-bosses, bosses, per-floor scaling
+src/data/items.js         gear, rarities, trader stock, potion prices
+src/world/dungeon.js      floor layout: rooms, corridors, boss room, rest floors
+src/game/game.js          combat, enemy AI, boss patterns, loot, floors
+src/game/progression.js   XP, levels, stats, skill points, equipping
+src/game/models.js        stand-in models + GLB loading
+src/game/world.js         3D level, collision, pathfinding, gates, teleporter, bonfire
+src/ui/hud.js             on-screen controls, bars, minimap
+src/ui/menus.js           title, class select, skills, gear, trader, death screens
+```
+
+Balance numbers (damage, health, prices, drop chances) live in `src/data/`.
+
+## Signing
+
+APKs are signed with a shared test key (`android/app/ashen-debug.keystore`), so every build installs over the last one. That's fine for playing and sharing the APK, but before uploading to Google Play, create your own private release key in Android Studio (**Build → Generate Signed App Bundle**) and keep it out of the repo.

@@ -1,0 +1,115 @@
+import { CLASSES, skillTree } from "../data/classes.js";
+
+// All character progression rules, kept free of 3D code so they can be tested.
+
+export function newCharacter(classId) {
+  const c = CLASSES[classId];
+  const st = {
+    classId, level: 1, xp: 0, gold: 0, embers: 0, skillPoints: 0,
+    ranks: {}, slots: [...c.abilities], unlocked: [],
+    inventory: [], equipment: { weapon: null, armor: null, accessory: null },
+    potions: { hp: 2, mp: 1 }, floor: 1, kills: 0,
+  };
+  const s = computeStats(st);
+  st.hp = s.hp; st.mp = s.mp;
+  return st;
+}
+
+export function xpToNext(level) { return Math.round(40 * Math.pow(level, 1.45)); }
+
+// Adds XP; every level-up grants 1 skill point and refills health/MP. Returns levels gained.
+export function gainXp(st, amount) {
+  st.xp += amount;
+  let gained = 0;
+  while (st.xp >= xpToNext(st.level)) {
+    st.xp -= xpToNext(st.level);
+    st.level++; st.skillPoints++; gained++;
+  }
+  if (gained) { const s = computeStats(st); st.hp = s.hp; st.mp = s.mp; }
+  return gained;
+}
+
+export function computeStats(st, buffs = []) {
+  const c = CLASSES[st.classId];
+  const L = st.level - 1;
+  const s = {
+    hp: c.base.hp + 9 * L, mp: c.base.mp + 5 * L, atk: c.base.atk + 1.4 * L,
+    def: c.base.def + 0.6 * L, crit: c.base.crit, speed: c.base.speed,
+  };
+  let atkPct = 0;
+  for (const n of skillTree(st.classId)) {
+    const r = st.ranks[n.id] || 0;
+    if (!r) continue;
+    for (const [k, v] of Object.entries(n.stats)) s[k] += v * r;
+    if (n.atkPct) atkPct += n.atkPct * r;
+  }
+  for (const it of Object.values(st.equipment)) if (it) for (const [k, v] of Object.entries(it.stats)) s[k] += v;
+  s.atk *= 1 + atkPct / 100;
+  let atkMul = 1;
+  for (const b of buffs) {
+    const m = b.mods || {};
+    if (m.crit) s.crit += m.crit;
+    if (m.def) s.def += m.def;
+    if (m.speed) s.speed += m.speed;
+    if (m.atkMul) atkMul *= m.atkMul;
+  }
+  s.atk *= atkMul;
+  s.crit = Math.min(s.crit, 80);
+  s.speed = Math.min(s.speed, c.base.speed + 4.5);
+  s.hp = Math.round(s.hp); s.mp = Math.round(s.mp);
+  return s;
+}
+
+// Damage/cooldown bonus on an ability from "Empowered" skill nodes.
+export function abilityPower(st, abilityId) {
+  let rank = 0;
+  for (const n of skillTree(st.classId)) if (n.upgrade === abilityId) rank += st.ranks[n.id] || 0;
+  return { dmgMul: 1 + 0.3 * rank, cdMul: Math.pow(0.88, rank) };
+}
+
+export function canLearn(st, node) {
+  const r = st.ranks[node.id] || 0;
+  if (st.skillPoints <= 0) return { ok: false, why: "No skill points" };
+  if (r >= node.maxRank) return { ok: false, why: "Maxed" };
+  if (node.tier > 1 && !(st.ranks[`${node.branch}-${node.tier - 1}`] > 0)) return { ok: false, why: "Learn the skill above first" };
+  return { ok: true };
+}
+
+export function learn(st, nodeId) {
+  const node = skillTree(st.classId).find((n) => n.id === nodeId);
+  if (!node || !canLearn(st, node).ok) return false;
+  const before = computeStats(st);
+  st.ranks[nodeId] = (st.ranks[nodeId] || 0) + 1;
+  st.skillPoints--;
+  if (node.unlock && !st.unlocked.includes(node.unlock)) st.unlocked.push(node.unlock);
+  // Keep the same amount of missing health/MP after a max increase.
+  const after = computeStats(st);
+  st.hp += after.hp - before.hp; st.mp += after.mp - before.mp;
+  return true;
+}
+
+export function availableAbilities(st) {
+  return [...CLASSES[st.classId].abilities, ...st.unlocked];
+}
+
+export function equipAbility(st, slot, abilityId) {
+  if (!availableAbilities(st).includes(abilityId)) return false;
+  const other = st.slots.indexOf(abilityId);
+  if (other >= 0) st.slots[other] = st.slots[slot];
+  st.slots[slot] = abilityId;
+  return true;
+}
+
+export function equipItem(st, itemId) {
+  const idx = st.inventory.findIndex((i) => i.id === itemId);
+  if (idx < 0) return false;
+  const before = computeStats(st);
+  const item = st.inventory.splice(idx, 1)[0];
+  const old = st.equipment[item.slot];
+  if (old) st.inventory.push(old);
+  st.equipment[item.slot] = item;
+  const after = computeStats(st);
+  st.hp = Math.max(1, Math.min(after.hp, st.hp + after.hp - before.hp));
+  st.mp = Math.max(0, Math.min(after.mp, st.mp + after.mp - before.mp));
+  return true;
+}

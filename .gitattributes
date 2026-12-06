@@ -1,0 +1,8 @@
+*.glb binary
+*.gltf binary
+*.fbx binary
+*.png binary
+*.jpg binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
