@@ -1,6 +1,9 @@
 // Enemy stats are for floor 1; they scale up each floor (see scaleFor).
 // ai: melee | bomber | caster | archer | heavy | stalker
+// Optional: grab (seconds a hit slows you), rise (chance to get back up once when killed),
+// pack (extra copies that spawn alongside it).
 export const MOBS = {
+  zombie: { name: "Zombie", hp: 44, atk: 8, def: 1, speed: 2.5, radius: 0.55, ai: "melee", range: 1.6, cd: 1.5, grab: 1.0, rise: 0.35, pack: [0, 2], xp: 9, gold: [2, 6], color: 0x6f8079, height: 1.85, minFloor: 1, weight: 5 },
   skeleton: { name: "Skeleton", hp: 34, atk: 7, def: 2, speed: 3.4, radius: 0.55, ai: "melee", range: 1.7, cd: 1.2, xp: 9, gold: [3, 6], color: 0xe6e0cf, height: 1.8, minFloor: 1, weight: 4 },
   goblin: { name: "Goblin", hp: 24, atk: 5, def: 1, speed: 4.8, radius: 0.45, ai: "melee", range: 1.4, cd: 0.8, xp: 8, gold: [4, 8], color: 0x5f9a3a, height: 1.2, minFloor: 1, weight: 4 },
   imp: { name: "Blast Imp", hp: 18, atk: 16, def: 0, speed: 4.4, radius: 0.45, ai: "bomber", range: 2.0, fuse: 0.8, blast: 2.8, xp: 10, gold: [3, 7], color: 0xd8401c, height: 1.0, minFloor: 1, weight: 2 },

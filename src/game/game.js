@@ -228,7 +228,16 @@ export class Game {
     const normal = map.rooms.filter((r) => r.kind === "normal");
     for (const r of normal) {
       const count = Math.min(randInt(rng, 2, 4) + Math.floor(n / 3), 7);
-      for (let i = 0; i < count; i++) this.spawnMob(pickMob(rng, n), spotIn(r));
+      for (let i = 0; i < count; i++) {
+        const id = pickMob(rng, n), at = spotIn(r);
+        this.spawnMob(id, at);
+        // Some enemies (zombies) come in groups.
+        const pack = MOBS[id].pack;
+        if (pack) for (let k = randInt(rng, pack[0], pack[1]); k > 0 && i < count + 2; k--, i++) {
+          const near = at.clone(); near.x += rand(-1.6, 1.6); near.z += rand(-1.6, 1.6);
+          this.spawnMob(id, this.level.fits(near.x, near.z, 0.6) ? near : at);
+        }
+      }
     }
     // Mini-boss with a couple of guards.
     const miniId = pick(rng, Object.keys(MINIBOSSES));
@@ -990,6 +999,12 @@ export class Game {
   }
 
   killEnemy(e) {
+    // Zombies sometimes get back up once. Hit it while it's down to finish it for good.
+    if (e.def?.rise && e.kind === "mob" && !e.rose && !e.summoned && !e.golden && !e.exploded && Math.random() < e.def.rise) {
+      e.rose = true; e.down = 2.6; e.hp = 1; e.poison = 0; e.state = "idle";
+      sfx.mob(e.type, "die", e.pos, "enemy_die");
+      return;
+    }
     e.dying = true;
     this.fx.sparks(V(e.pos.x, e.pos.z), e.golden ? 0xffd040 : 0xbfb6a8, e.kind === "mob" ? 10 : 30, e.kind === "mob" ? 6 : 10);
     e.avatar.dispose(); disposeObject(e.bar);
@@ -1017,6 +1032,25 @@ export class Game {
     else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini"));
     else if (e.kind === "boss") this.bossDefeated(e);
     else if (Math.random() < mobDropChance(this.floor)) this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mob"));
+  }
+
+  // A zombie lying on the floor: falls, twitches, then hauls itself back up.
+  updateDowned(e, dt) {
+    const body = e.avatar.body, total = 2.6;
+    e.down -= dt;
+    const t = total - e.down;
+    let lie = Math.min(1, t / 0.35);                      // topple over
+    if (e.down < 0.7) lie = Math.max(0, e.down / 0.7);   // climb back up
+    body.rotation.x = -1.45 * lie * lie;
+    if (lie === 1 && Math.random() < 0.08) body.rotation.z = (Math.random() - 0.5) * 0.15; // twitch
+    if (e.bar) e.bar.visible = false;
+    if (e.down <= 0) {
+      e.down = 0; body.rotation.set(0, body.rotation.y, 0);
+      e.hp = e.maxHp * 0.45; e.aggro = true; e.cd = 0.6;
+      this.fx.sparks(V(e.pos.x, e.pos.z), 0x8a9a5a, 8, 4);
+      this.ui.floater(e.pos, "It rises!", "info", e.def.height);
+      sfx.mob(e.type, "rise", e.pos, "zombie_aggro");
+    }
   }
 
   goldenReward(e) {
@@ -1090,6 +1124,7 @@ export class Game {
       e.mark = Math.max(0, (e.mark || 0) - dt);
       if (e.weakMesh) this.updateWeakPoint(e, dt);
       if (e.poison > 0) { e.poison -= dt; e.hp -= e.poisonDps * dt; e.poisonTick = (e.poisonTick || 0) + dt; if (e.poisonTick > 0.5) { e.poisonTick = 0; e.avatar.flash(0x5aff3a, 0.08); } if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      if (e.down > 0) { this.updateDowned(e, dt); continue; }
       if (e.golden && (e.sparkleT += dt) > 0.4) { e.sparkleT = 0; this.fx.sparks(V(e.pos.x, e.pos.z), 0xffd040, 2, 2); }
 
       let moving = false;
@@ -1107,7 +1142,7 @@ export class Game {
       }
       // keep enemies from stacking on each other or on the player
       for (const o of this.enemies) {
-        if (o === e) continue;
+        if (o === e || o.down > 0) continue;
         const dx = e.pos.x - o.pos.x, dz = e.pos.z - o.pos.z, dd = Math.hypot(dx, dz), min = e.r + o.r;
         if (dd < min && dd > 0.001) { const push = ((min - dd) / dd) * 0.5; this.level.move(e.pos, dx * push, dz * push, e.r); }
       }
@@ -1158,7 +1193,11 @@ export class Game {
         if (e.t <= 0) {
           e.state = "idle";
           if (ally) { if (td < def.range + e.r + 0.8) this.hurtAlly(ally, e.atk); }
-          else if (d < def.range + e.r + 0.6) this.hurtPlayer(e.atk, e);
+          else if (d < def.range + e.r + 0.6) {
+            this.hurtPlayer(e.atk, e);
+            // Zombies grab hold: a hit that lands slows you for a moment.
+            if (def.grab && this.player.hurtT === 0 && !this.player.dead) { this.player.slowT = Math.max(this.player.slowT || 0, def.grab); this.ui.floater(this.player.pos, "Grabbed!", "info", 1.4); }
+          }
         }
         return false;
       }

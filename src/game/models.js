@@ -461,6 +461,35 @@ BUILDERS.archer = () => {
   return b;
 };
 
+// Zombie: grey-green rotting skin, torn clothes, ribs showing through, jaw hanging open,
+// one glowing eye, arms reaching out in front as it shambles.
+BUILDERS.zombie = () => {
+  const skin = mat(0x6f8079, { roughness: 0.85 }), dark = mat(0x3e4a3a, { roughness: 0.9 });
+  const shirt = twoSided(0x4a4640, { roughness: 1 }), blood = mat(0x3a0806, { roughness: 0.45 }), bone = mat(0xd8d0b8, { roughness: 0.6 });
+  const h = humanoid({ skin, shirt, pants: cloth(0x3a3644), sleeves: shirt, forearms: skin, gloves: skin, boots: leather(0x2a2018), hunch: 0.3, headR: 0.15, limb: 0.9 });
+  h.head.rotation.z = 0.28; h.head.position.z += 0.04; // lolling head
+  // Torn shirt hem and a ripped-open chest showing ribs.
+  tatters(h.torso, { y: 0.02, z: 0.0, w: 0.34, len: 0.28, n: 5, material: shirt, sway: 0.12 });
+  put(h.torso, G.sph(0.14, 12, 8), blood, [0.04, 0.34, 0.13], [0, 0, 0], [1, 1.1, 0.35]);
+  for (let i = 0; i < 3; i++) put(h.torso, G.tor(0.09 - i * 0.008, 0.012, PI * 0.9, 4, 10), bone, [0.04, 0.28 + i * 0.06, 0.15], [0, 0, PI * 0.05]);
+  // Wounds and rot patches.
+  for (const [part, at, sc] of [[h.hand, [0, -0.3, 0.05], 0.06], [h.offHand, [0, -0.45, 0.04], 0.05], [h.head, [-0.08, 0.26, 0.09], 0.05], [h.torso, [-0.12, 0.5, 0.12], 0.05]]) put(part, G.sph(sc, 8, 6), blood, at, [0, 0, 0], [1.2, 1, 0.4]);
+  for (const [part, at] of [[h.head, [0.08, 0.3, 0.04]], [h.hand, [0.03, -0.15, -0.04]]]) put(part, G.sph(0.06, 8, 6), dark, at, [0, 0, 0], [1, 1, 0.5]);
+  // Face: one glowing eye, one dark socket, hanging jaw, sunken nose, a few hair tufts.
+  put(h.head, G.sph(0.03, 8, 6), glow(0xe8ff8a, 2.6), [0.055, 0.21, 0.135]);
+  put(h.head, G.sph(0.04, 8, 6), mat(0x0a0806, { roughness: 1 }), [-0.055, 0.21, 0.13]);
+  put(h.head, G.box(0.13, 0.045, 0.1), skin, [0, 0.05, 0.07], [0.45, 0, 0]);
+  put(h.head, G.box(0.1, 0.04, 0.02), mat(0x1a0806), [0, 0.1, 0.135]);
+  for (let i = 0; i < 4; i++) put(h.head, G.box(0.015, 0.025, 0.015), bone, [-0.03 + i * 0.02, 0.08, 0.125]);
+  put(h.head, G.box(0.04, 0.03, 0.02), dark, [0, 0.16, 0.15]);
+  for (let i = 0; i < 5; i++) put(h.head, G.cone(0.02, 0.09, 4), mat(0x2a2218), [-0.08 + i * 0.04, 0.33, -0.04 + (i % 2) * 0.05], [-0.4 + (i % 3) * 0.3, 0, (i - 2) * 0.3]);
+  // Patchy, matted hair and a torn-open scalp, so the head reads from the overhead camera.
+  put(h.head, G.sph(0.162, 12, 8, 0, PI * 1.25, 0, PI * 0.42), mat(0x2a2218, { roughness: 1 }), [0, 0.215, -0.01], [0.15, 0.9, 0.1]);
+  put(h.head, G.sph(0.05, 8, 6), blood, [-0.06, 0.34, 0.02], [0, 0, 0], [1.2, 0.4, 1]);
+  h.zombie = true; h.stride = 6;
+  return h;
+};
+
 // Chained Ogre: a hulking grey brute dragging a chain and a stone club.
 BUILDERS.ogre = () => {
   const skin = mat(0x7a7468, { roughness: 0.8 }), iron = metal(0x4a4a50, 0.55);
@@ -726,9 +755,18 @@ export class Avatar {
       // legs
       if (p.legs) p.legs.forEach((l, i) => { l.rotation.x = Math.sin(cyc + (l.userData.phase ?? (i % 2 ? PI : 0))) * 0.65 * w; });
       // arms: swing opposite the legs; the weapon arm chops when attacking
+      if (p.zombie) {
+        // Both arms held out in front, swaying; an attack is a clawing swipe with both.
+        const reach = -1.45 + Math.sin(t * 2.3) * 0.12;
+        p.hand.rotation.x = reach - swing * 0.9 + Math.sin(cyc) * 0.1 * w;
+        p.offHand.rotation.x = reach - swing * 0.7 + Math.sin(cyc + PI) * 0.1 * w;
+        p.hand.rotation.z = -0.15 + swing * 0.4; p.offHand.rotation.z = 0.15 - swing * 0.4;
+        if (p.body) p.body.rotation.z = Math.sin(cyc * 0.5) * 0.09 * w + Math.sin(t * 0.9) * 0.03; // lurching gait
+      } else {
       if (p.hand && p.hand !== p.head) p.hand.rotation.x = swinging ? -2.3 * swing : Math.sin(cyc + PI) * 0.45 * w + Math.sin(t * 2.1) * 0.03;
       if (p.offHand) p.offHand.rotation.x = Math.sin(cyc) * 0.45 * w + (swinging ? -0.4 * swing : 0);
-      if (p.head && p.head !== p.body && p.legs && !p.spiderLegs) p.head.rotation.y = Math.sin(t * 0.7) * 0.08;
+      }
+      if (p.head && p.head !== p.body && p.legs && !p.spiderLegs) p.head.rotation.y = Math.sin(t * 0.7) * (p.zombie ? 0.25 : 0.08);
       // creature parts
       if (p.wings) p.wings.forEach((wg, i) => { const s = i ? 1 : -1; wg.rotation.z = s * (Math.sin(t * (p.wingFlap ? 4 : 14)) * (p.wingFlap || 0.5) + (p.wingFlap ? 0.15 : 0)); });
       if (p.tail) p.tail.rotation.y = Math.sin(t * 3) * 0.3;
