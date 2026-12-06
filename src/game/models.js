@@ -632,19 +632,39 @@ export class Avatar {
 
   useGlb(gltf) {
     const model = SkeletonUtils.clone(gltf.scene);
-    const bb = new THREE.Box3().setFromObject(model);
-    const h = bb.max.y - bb.min.y || 1;
-    model.scale.setScalar(this.height / h);
-    model.position.y = -bb.min.y * (this.height / h);
+    // A skinned mesh's bounds come from its rest pose, which can be off; don't let culling hide it.
+    model.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
     this.body = model; this.root.add(model);
     this.mixer = new THREE.AnimationMixer(model);
     const find = (...names) => gltf.animations.find((c) => names.some((n) => c.name.toLowerCase().includes(n)));
-    this.clips = { idle: find("idle", "stand"), run: find("run", "walk"), attack: find("attack", "slash", "punch", "hit") };
+    this.clips = {
+      idle: find("idle", "stand", "breath"),
+      run: find("run", "walk"),
+      attack: find("attack", "slash", "punch", "hit", "cast", "spell", "swing", "strike", "shoot"),
+    };
     this.actions = {};
     for (const [k, c] of Object.entries(this.clips)) if (c) this.actions[k] = this.mixer.clipAction(c);
+    // No idle clip (Meshy rigs only come with Walking/Running): hold the first frame of the walk.
+    const walk = find("walk") || this.clips.run;
+    if (!this.actions.idle && walk) {
+      const hold = this.mixer.clipAction(walk.clone());
+      hold.timeScale = 0;
+      this.actions.idle = hold;
+    }
     if (this.actions.attack) { this.actions.attack.setLoop(THREE.LoopOnce); this.actions.attack.clampWhenFinished = false; }
     this.current = null;
     this.play("idle");
+    // Measure the posed, skinned model (not the raw mesh): Meshy rigs can sit under a 0.01-scaled
+    // armature, and the rest pose can differ from the idle pose. Measured once per model file.
+    if (!gltf.userData.fit) {
+      this.mixer.update(0);
+      model.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(model, true);
+      gltf.userData.fit = { h: bb.max.y - bb.min.y || 1, minY: bb.min.y };
+    }
+    const { h, minY } = gltf.userData.fit;
+    model.scale.setScalar(this.height / h);
+    model.position.y = -minY * (this.height / h);
   }
 
   play(name) {
@@ -668,6 +688,8 @@ export class Avatar {
     if (this.mixer) {
       this.mixer.update(dt);
       if (this.swingT <= 0) this.play(moving ? "run" : "idle");
+      // No attack clip: a quick forward lunge so attacks still read on screen.
+      if (!this.actions.attack) this.body.rotation.x = this.swingT > 0 ? Math.sin((1 - this.swingT / 0.3) * Math.PI) * 0.35 : 0;
     } else if (this.parts) {
       const p = this.parts;
       this.walk += ((moving ? 1 : 0) - this.walk) * Math.min(1, dt * 10);
