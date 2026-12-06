@@ -24,7 +24,9 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--sans); user-select: none; -webkit-user-select: none; touch-action: none; overscroll-behavior: none; }
 canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: none; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+/* In-game controls must never pan or zoom; menu buttons must let a swipe scroll the list. */
+#hud button { touch-action: none; }
 .hidden { display: none !important; }
 
 /* ---------- HUD ---------- */
@@ -128,7 +130,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; width: min(980px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 .panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .panel-head h2 { font-family: var(--serif); margin: 0 8px 0 4px; font-size: 18px; }
-.panel-body { overflow-y: auto; padding: 12px; touch-action: pan-y; }
+.panel-body { overflow-y: auto; padding: 12px; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; min-height: 0; }
+.panel-body button, .panel-body select { touch-action: pan-y; }
 .tabs { display: flex; gap: 4px; }
 .tab { padding: 8px 14px; border-radius: 8px; color: var(--muted); font-weight: 600; font-size: 14px; }
 .tab.on { background: #2e221c; color: var(--text); }

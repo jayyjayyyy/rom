@@ -17,9 +17,15 @@ export class Menus {
     this.open = false; this.closable = false;
   }
 
-  render(html, cls = "dim", closable = false) {
+  // `key` names the screen + tab. Re-rendering the same key (e.g. tapping a skill
+  // node or an item) keeps the list where it was instead of jumping to the top.
+  render(html, cls = "dim", closable = false, key = null) {
+    const oldBody = this.root.querySelector(".panel-body");
+    const keep = key && key === this.screenKey && oldBody ? oldBody.scrollTop : 0;
+    this.screenKey = key;
     this.root.className = cls;
     this.root.innerHTML = html;
+    if (keep) { const b = this.root.querySelector(".panel-body"); if (b) b.scrollTop = keep; }
     this.open = true; this.closable = closable;
     this.game.paused = true;
   }
@@ -107,7 +113,7 @@ export class Menus {
         <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${n}${k === "skills" && ch.skillPoints ? ` (${ch.skillPoints})` : ""}</button>`).join("")}</div>
         <div class="spacer"></div><button class="btn small" data-act="quit">Quit to title</button><button class="x" data-act="close">✕</button>
       </div>
-      <div class="panel-body">${body}</div></div>`, "dim", true);
+      <div class="panel-body">${body}</div></div>`, "dim", true, `pause:${tab}`);
     this.on("[data-tab]", (el) => this.openPause(el.dataset.tab));
     this.on("[data-act=close]", () => this.close());
     this.on("[data-act=quit]", () => this.confirmQuit());
@@ -228,7 +234,7 @@ export class Menus {
     this.render(`<div class="panel"><div class="panel-head"><h2>Trader</h2>
       <div class="tabs"><button class="tab ${tab === "buy" ? "on" : ""}" data-tab="buy">Buy</button><button class="tab ${tab === "sell" ? "on" : ""}" data-tab="sell">Sell & equip</button><button class="tab ${tab === "forge" ? "on" : ""}" data-tab="forge">Reforge</button></div>
       <div class="spacer"></div><span class="gold" style="font-weight:700;margin-right:8px">● ${ch.gold}g</span><span class="ember" style="font-weight:700;margin-right:8px">✹ ${ch.embers || 0}</span><button class="x" data-act="close">✕</button></div>
-      <div class="panel-body">${body}</div></div>`, "dim", true);
+      <div class="panel-body">${body}</div></div>`, "dim", true, `trader:${tab}`);
     this.on("[data-tab]", (el) => this.openTrader(game, el.dataset.tab));
     this.on("[data-act=close]", () => this.close());
     this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion]; if (ch.gold >= p.price) { ch.gold -= p.price; ch.potions[el.dataset.potion]++; } this.openTrader(game, "buy"); });
