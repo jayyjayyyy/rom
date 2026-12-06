@@ -15,7 +15,8 @@ import { setCounts } from "../data/items.js";
 import { generateFloor, isRestFloor } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower } from "./progression.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
-import { recordFeat, loreFound, collectLore, setFlag } from "./feats.js";
+import { recordFeat, trackStat, loreFound, collectLore, setFlag } from "./feats.js";
+import { ACHIEVEMENTS } from "../data/achievements.js";
 import { LORE } from "../data/lore.js";
 import { POKE_LINES } from "../data/trader.js";
 import { Level, TILE } from "./world.js";
@@ -119,11 +120,11 @@ export class Game {
   }
 
   // ================= runs & floors =================
-  startRun(char) {
+  startRun(char, seed = null) {
     this.char = char;
     char.embers ||= 0; char.relics ||= []; char.ash ||= 0;
     if (this.player) this.player.hand = [];
-    this.runSeed = (Math.random() * 1e9) | 0;
+    this.runSeed = seed ?? ((Math.random() * 1e9) | 0);
     this.enterFloor(char.floor);
     this.paused = false;
     this.sfx.start();
@@ -133,6 +134,7 @@ export class Game {
     this.clearFloor();
     this.char.floor = n;
     this.floor = n;
+    if (!this.char.ngPlus) this.trackMax("deepest", n);
     const map = generateFloor(n, this.runSeed + n * 1013);
     this.map = map;
     this.level = new Level(this.scene, map);
@@ -166,7 +168,7 @@ export class Game {
       this.level.addTeleporter(this.level.tileCenter(s.teleporter.x, s.teleporter.y), true);
       const tpos = this.level.tileCenter(s.trader.x, s.trader.y);
       const av = new Avatar("trader", 1.9); av.root.position.copy(tpos); av.root.rotation.y = 0; this.scene.add(av.root);
-      this.trader = { pos: tpos, avatar: av, stock: traderStock(this.rng, n) };
+      this.trader = { pos: tpos, avatar: av, stock: traderStock(this.rng, this.lootFloor()) };
       this.ui.banner(`Floor ${n} · Rest Area`, "Rest at the bonfire to save. The trader buys and sells.");
     } else {
       p.pos.copy(this.level.tileCenter(map.start.cx, map.start.cy));
@@ -518,6 +520,7 @@ export class Game {
     this.char.hp = st.hp; this.char.mp = st.mp;
     this.char.floor = this.floor;
     if (this.char.ash) { this.char.ash = 0; this.ui.toast("The fire burns away your Ash Corruption."); }
+    if (this.char.daily) { this.fx.ring(this.level.bonfire.pos, 4, 0xffa040, 0.8); this.sfx.play("fire"); return this.ui.toast("Rested. Daily runs aren't saved."); }
     const ok = saveGame(this.char);
     this.fx.ring(this.level.bonfire.pos, 4, 0xffa040, 0.8);
     this.sfx.play("fire");
@@ -900,7 +903,33 @@ export class Game {
   }
 
   // Counts toward achievements and hero unlocks.
-  track(stat, n = 1) { for (let i = 0; i < n; i++) this.announceUnlocks(recordFeat(stat)); }
+  track(stat, n = 1) { this.announce(trackStat(stat, n)); }
+  trackMax(stat, v) { this.announce(trackStat(stat, v, undefined, { max: true })); }
+  announce({ classes, achievements }) {
+    this.announceUnlocks(classes);
+    for (const id of achievements) {
+      const a = ACHIEVEMENTS.find((x) => x.id === id);
+      this.ui.toast(`🏆 Achievement: ${a.name}`, "#ffc64a");
+      this.sfx?.play("rare");
+    }
+  }
+
+  // Item power for drops and the trader: deeper in New Game+.
+  lootFloor() { return this.floor + 10 * (this.char?.ngPlus || 0); }
+
+  // After the Ember King: start over at floor 1 with everything you've got, against much stronger enemies.
+  startNewGamePlus() {
+    const ch = this.char;
+    ch.ngPlus = (ch.ngPlus || 0) + 1;
+    ch.ash = 0;
+    const st = this.stats; ch.hp = st.hp; ch.mp = st.mp;
+    this.track("ngClears");
+    this.ui.fade(() => {
+      this.enterFloor(1);
+      if (!ch.daily) saveGame({ ...ch, floor: 1 });
+      this.ui.banner(`New Game+${ch.ngPlus > 1 ? " " + ch.ngPlus : ""}`, "The depths remember you. Everything hits harder.");
+    });
+  }
 
   // ================= class mechanics =================
   updateClassPassives(dt) {
@@ -1158,11 +1187,11 @@ export class Game {
     const p = this.player;
     this.char.hp = 0; p.dead = true;
     this.sfx.play("death"); this.sfx.vibrate([80, 60, 220]); this.sfx.setMood("calm");
-    if (this.bossLocked && !this.bossDead) this.announceUnlocks(recordFeat("bossDeaths"));
+    if (this.bossLocked && !this.bossDead) this.track("bossDeaths");
     // Embers you were carrying since your last rest stay on this floor. Reach it again to get them back.
     // Die again first and they're gone for good.
     const lost = (this.char.embers || 0) - (loadSave()?.char.embers || 0);
-    if (lost > 0 && loadSave()) saveLostEmbers({ floor: this.floor, amount: lost });
+    if (lost > 0 && loadSave() && !this.char.daily) saveLostEmbers({ floor: this.floor, amount: lost });
     p.avatar.root.rotation.x = -Math.PI / 2; p.avatar.root.position.y = 0.3;
     this.timers.push({ t: 1.4, fn: () => this.ui.onDeath(this) });
   }
@@ -1182,7 +1211,7 @@ export class Game {
     this.ui.floater(e.pos, `+${gold}g`, "gold", 0.6);
     const embers = this.emberDrop(e);
     if (embers) { ch.embers = (ch.embers || 0) + embers; this.ui.floater(e.pos, `+${embers} ✹`, "ember", 1.2); this.sfx.play("ember", 0.08); }
-    if (e.golden) this.announceUnlocks(recordFeat("goldenKills"));
+    if (e.golden) this.track("goldenKills");
     if (ch.classId === "deathknight" && e.kind !== "boss") this.dropSoul(e.pos);
     if (e.affix) {
       this.track("elites");
@@ -1224,7 +1253,7 @@ export class Game {
     this.track("bosses");
     if (e.def.secret) { this.track("secretBoss"); this.dropItem(e.pos.clone().add(V(2, 0)), "legendary"); }
     if (e.def.final) this.later(3.5, () => !this.player.dead && this.ui.openClear?.(this));
-    if (!this.bossHitTaken) this.announceUnlocks(recordFeat("flawlessBoss"));
+    if (!this.bossHitTaken) this.track("flawlessBoss");
     this.ui.setBoss(null);
     this.level.openGates();
     this.level.setTeleporterActive(true);
@@ -1242,7 +1271,7 @@ export class Game {
   }
 
   dropItem(pos, rarity) {
-    const item = makeItem(Math.random, randomSlot(Math.random), rarity, this.floor);
+    const item = makeItem(Math.random, randomSlot(Math.random), rarity, this.lootFloor());
     const color = { common: 0xc9c2b6, rare: 0x4fa3ff, epic: 0xb35cff, legendary: 0xffae2b }[rarity];
     const g = new THREE.Group();
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.35), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 }));

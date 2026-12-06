@@ -1,0 +1,21 @@
+// Achievements. Each tracks one counter kept in the feats store (see game/feats.js).
+export const ACHIEVEMENTS = [
+  { id: "boss1", name: "Boss Slayer", desc: "Defeat a floor boss", stat: "bosses", need: 1 },
+  { id: "boss25", name: "Tyrant's Bane", desc: "Defeat 25 bosses", stat: "bosses", need: 25 },
+  { id: "elite25", name: "Elite Hunter", desc: "Defeat 25 elite enemies", stat: "elites", need: 25 },
+  { id: "golden5", name: "Gold Rush", desc: "Defeat 5 golden enemies", stat: "goldenKills", need: 5 },
+  { id: "chest20", name: "Treasure Hunter", desc: "Open 20 chests", stat: "chests", need: 20 },
+  { id: "mimic1", name: "That's No Chest", desc: "Defeat a mimic", stat: "mimics", need: 1 },
+  { id: "mimic5", name: "Mimic Mauler", desc: "Defeat 5 mimics", stat: "mimics", need: 5 },
+  { id: "shrine10", name: "Devout", desc: "Use 10 shrines", stat: "shrines", need: 10 },
+  { id: "relic10", name: "Relic Keeper", desc: "Take 10 relics", stat: "relics", need: 10 },
+  { id: "lore12", name: "Historian", desc: "Find all 12 lore notes", stat: "lore", need: 12 },
+  { id: "secret", name: "Hostile Takeover", desc: "Defeat the trader's true form", stat: "secretBoss", need: 1 },
+  { id: "flawless", name: "Untouchable", desc: "Beat a floor boss without taking a hit", stat: "flawlessBoss", need: 1 },
+  { id: "deep10", name: "Into the Dark", desc: "Reach floor 10", stat: "deepest", need: 10 },
+  { id: "deep16", name: "The Bottom", desc: "Reach the Ember King's floor", stat: "deepest", need: 16 },
+  { id: "smith", name: "Master Smith", desc: "Reforge an item to +10", stat: "maxReforge", need: 10 },
+  { id: "daily3", name: "Daily Delver", desc: "Play 3 daily dungeons", stat: "dailyRuns", need: 3 },
+  { id: "ngplus", name: "Again!", desc: "Start New Game+", stat: "ngClears", need: 1 },
+  { id: "stubborn", name: "Stubborn", desc: "Die in boss fights 10 times", stat: "bossDeaths", need: 10 },
+];

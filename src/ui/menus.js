@@ -8,7 +8,7 @@ import { ASH_MODS } from "../data/floor.js";
 import { RELICS } from "../data/relics.js";
 import { LORE } from "../data/lore.js";
 import { traderLine } from "../data/trader.js";
-import { loreFound, getFlag } from "../game/feats.js";
+import { loreFound, getFlag, achievementList, todayKey, dailySeed, dailyBest, dailyScore, saveDailyScore, countDailyTry } from "../game/feats.js";
 import { SETS, setCounts, setText } from "../data/items.js";
 import { HeroPreview } from "./preview.js";
 
@@ -46,12 +46,16 @@ export class Menus {
     this.render(`
       <div class="logo">ASHEN DEPTHS</div>
       <div class="tag">Descend · Fight · Rest by the fire</div>
-      ${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · Floor ${c.floor} bonfire</span></button>` : ""}
+      ${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · Floor ${c.floor} bonfire${c.ngPlus ? ` · NG+${c.ngPlus > 1 ? c.ngPlus : ""}` : ""}</span></button>` : ""}
       <button class="btn ${c ? "" : "primary"}" data-act="new">New game</button>
-      ${c ? `<div class="empty-note" style="margin-top:10px">Starting a new game replaces your saved run.</div>` : ""}
+      <button class="btn" data-act="daily">Daily Dungeon<span class="sub">${this.dailyLabel()}</span></button>
+      <button class="btn" data-act="ach">Achievements<span class="sub">${achievementList().filter((a) => a.done).length}/${achievementList().length}</span></button>
+      ${c ? `<div class="empty-note" style="margin-top:10px">Starting a new game replaces your saved run. The daily dungeon doesn't.</div>` : ""}
     `, "title-screen");
     this.on("[data-act=continue]", () => this.startGame(structuredClone(save.char)));
     this.on("[data-act=new]", () => this.openClassSelect());
+    this.on("[data-act=daily]", () => this.startDaily());
+    this.on("[data-act=ach]", () => this.openAchievements());
   }
 
   // Hero select: pick from a dropdown, then see that one hero's model, stats and abilities.
@@ -95,10 +99,43 @@ export class Menus {
     catch (err) { console.warn("Hero preview failed", err); }
   }
 
-  startGame(char) {
+  startGame(char, seed = null) {
     this.close();
     this.hud.show(true);
-    this.hud.fade(() => this.game.startRun(char));
+    this.hud.fade(() => this.game.startRun(char, seed));
+  }
+
+  // ---------------- daily dungeon ----------------
+  // Same map seed and hero for everyone on a given day. Never touches your saved run.
+  dailyHero(key = todayKey()) { return CLASS_ORDER[dailySeed(key) % CLASS_ORDER.length]; }
+  dailyLabel() {
+    const d = dailyBest();
+    return `Today: ${CLASSES[this.dailyHero()].name}${d.best ? ` · best ${d.best}` : ""}`;
+  }
+  startDaily() {
+    const key = todayKey(), ch = newCharacter(this.dailyHero(key));
+    ch.daily = key;
+    countDailyTry(key);
+    this.startGame(ch, dailySeed(key));
+    this.game.track?.("dailyRuns");
+  }
+
+  // ---------------- achievements ----------------
+  openAchievements() {
+    const list = achievementList();
+    this.render(`<div class="panel" style="max-width:560px"><div class="panel-head"><button class="x" data-act="back">←</button><h2>Achievements</h2><div class="spacer"></div><span style="color:var(--gold);font-weight:700">${list.filter((a) => a.done).length}/${list.length}</span></div>
+      <div class="panel-body"><ul class="abilities ach">${list.map((a) => `<li class="${a.done ? "done" : ""}"><span class="ai">${a.done ? "🏆" : "🔒"}</span><span><b>${a.name}</b><br><small>${esc(a.desc)}${a.done ? "" : ` (${a.have}/${a.need})`}</small></span></li>`).join("")}</ul></div></div>`, "dim", false);
+    this.on("[data-act=back]", () => this.openTitle());
+  }
+
+  // ---------------- end of the depths ----------------
+  openClear(game) {
+    const ng = (game.char.ngPlus || 0) + 1;
+    this.render(`<h1>The Depths Are Cleared</h1><p>The Ember King has fallen. Floor ${game.floor} · Level ${game.char.level}</p>
+      <button class="btn primary" data-act="ng">Begin New Game+${ng > 1 ? " " + ng : ""}<span class="sub">Back to floor 1 with your level, gear, skills and relics. Enemies are much stronger and loot is better.</span></button>
+      <button class="btn" data-act="stay">Keep descending</button>`, "death");
+    this.on("[data-act=ng]", () => { this.close(); game.startNewGamePlus(); });
+    this.on("[data-act=stay]", () => this.close());
   }
 
   // ---------------- pause menu ----------------
@@ -126,7 +163,7 @@ export class Menus {
   confirmQuit() {
     const save = loadSave();
     this.render(`<div class="panel" style="max-width:420px"><div class="panel-body" style="text-align:center">
-      <p>${save ? `You'll return to your last bonfire (floor ${save.char.floor}). Progress since then is lost.` : "You haven't rested at a bonfire yet, so this run will be lost."}</p>
+      <p>${this.game.char?.daily ? "Daily runs aren't saved. This run will end." : save ? `You'll return to your last bonfire (floor ${save.char.floor}). Progress since then is lost.` : "You haven't rested at a bonfire yet, so this run will be lost."}</p>
       <button class="btn" data-act="no">Keep playing</button><button class="btn primary" data-act="yes">Quit to title</button></div></div>`, "dim", true);
     this.on("[data-act=no]", () => this.openPause());
     this.on("[data-act=yes]", () => { this.game.clearFloor(); this.game.char = null; this.openTitle(); });
@@ -312,6 +349,7 @@ export class Menus {
       const before = isEquipped ? computeStats(ch) : null;
       ch.embers -= cost;
       upgradeItem(it);
+      game.trackMax("maxReforge", it.plus);
       if (before) { const after = computeStats(ch); ch.hp += Math.max(0, after.hp - before.hp); ch.mp += Math.max(0, after.mp - before.mp); }
       this.hud.toast(`${itemName(it)} reforged!`, "#ff8a3a");
       this.openTrader(game, "forge");
@@ -319,7 +357,18 @@ export class Menus {
   }
 
   // ---------------- death ----------------
+  openDailyDeath(game) {
+    const score = dailyScore(game.char, game.floor), r = saveDailyScore(score, game.char.daily);
+    this.render(`<h1>Daily Run Over</h1><p>${CLASSES[game.char.classId].name} · Floor ${game.floor} · Level ${game.char.level} · ${game.char.kills} kills</p>
+      <p style="font-size:22px;color:var(--gold);font-weight:700">Score ${score}${r.record ? " · New best!" : ""}</p><p>Today's best: ${r.best}</p>
+      <button class="btn primary" data-act="again">Try today's dungeon again</button>
+      <button class="btn" data-act="title">Title screen</button>`, "death");
+    this.on("[data-act=again]", () => this.startDaily());
+    this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
+  }
+
   openDeath(game) {
+    if (game.char.daily) return this.openDailyDeath(game);
     const save = loadSave();
     this.render(`<h1>You Died</h1><p>Floor ${game.floor} · Level ${game.char.level}</p>
       ${save ? `<button class="btn primary" data-act="load">Return to bonfire<span class="sub">Floor ${save.char.floor} · Level ${save.char.level}</span></button>` : ""}
