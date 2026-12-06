@@ -445,6 +445,145 @@ BUILDERS.boss_colossus = () => {
   return h;
 };
 
+// ======================= new common enemies =======================
+// Husk Archer: a hooded, withered corpse with a longbow.
+BUILDERS.archer = () => {
+  const b = BUILDERS.skeleton(0x8a7a5a, 0xffd070);
+  b.grip.clear(); b.offGrip.clear();
+  const cloak = twoSided(0x3a3226, { roughness: 1 });
+  put(b.head, G.sph(0.2, 16, 10, PI * 0.8, PI * 1.4, 0, PI * 0.68), cloak, [0, 0.21, -0.02], [-0.15, 0, 0]); // hood
+  tatters(b.torso, { y: 0.55, z: -0.12, w: 0.36, len: 0.75, n: 5, material: cloak });
+  put(b.torso, G.cyl(0.07, 0.06, 0.5, 8), leather(0x5a3a22), [0.12, 0.45, -0.17], [0.3, 0, -0.3]); // quiver
+  for (let i = 0; i < 3; i++) put(b.torso, G.cyl(0.008, 0.008, 0.18, 4), mat(0xe8e0d0), [0.08 + i * 0.03, 0.75, -0.24], [0.3, 0, -0.3]);
+  const bowG = b.offGrip; bowG.rotation.set(0, 0, 0);
+  put(bowG, G.tor(0.55, 0.02, PI * 0.9, 5, 20), leather(0x4a3420), [0, 0, 0], [0, PI / 2, PI / 2 + PI * 0.05]);
+  put(bowG, G.cyl(0.004, 0.004, 1.06, 3), mat(0xe8e0d0), [0, 0, -0.12]);
+  return b;
+};
+
+// Chained Ogre: a hulking grey brute dragging a chain and a stone club.
+BUILDERS.ogre = () => {
+  const skin = mat(0x7a7468, { roughness: 0.8 }), iron = metal(0x4a4a50, 0.55);
+  const h = humanoid({ bulk: 1.55, limb: 1.45, legLen: 0.85, skin, shirt: skin, pants: leather(0x4a3a2a), sleeves: skin, forearms: skin, gloves: skin, boots: skin, hunch: 0.3, headR: 0.15 });
+  put(h.torso, G.sph(0.34, 16, 12), skin, [0, 0.22, 0.08], [0, 0, 0], [1.1, 1, 0.9]); // gut
+  put(h.hips, G.box(0.44, 0.26, 0.05), leather(0x5a4030), [0, -0.12, 0.2]);
+  put(h.head, G.box(0.24, 0.07, 0.08), skin, [0, 0.27, 0.11]); // heavy brow
+  for (const s of [-1, 1]) {
+    put(h.head, G.sph(0.025, 8, 6), glow(0xff8a2a, 2.4), [s * 0.06, 0.22, 0.15]);
+    put(h.head, G.cone(0.025, 0.09, 5), mat(0xe8e0c8), [s * 0.07, 0.07, 0.13], [0, 0, 0]); // tusks
+    put(h.offHand, G.tor(0.09, 0.025, PI * 2, 5, 12), iron, [0, -0.6, 0], [PI / 2, 0, 0]); // shackle
+  }
+  for (let i = 0; i < 6; i++) put(h.offHand, G.tor(0.05, 0.015, PI * 2, 4, 8), iron, [0, -0.72 - i * 0.08, 0], [0, i % 2 ? PI / 2 : 0, 0]); // dangling chain
+  forward(h.grip);
+  put(h.grip, G.cyl(0.05, 0.06, 0.9, 8), leather(0x4a3420), [0, 0.35, 0]);
+  put(h.grip, G.dode(0.22), mat(0x6a645c, { roughness: 1 }), [0, 0.9, 0]);
+  return h;
+};
+
+// Shadow Stalker: thin, dark and long-armed with glowing violet eyes and claws.
+BUILDERS.stalker = () => {
+  const shade = mat(0x1a1424, { roughness: 0.9 }), wisp = twoSided(0x2a1a3a, { roughness: 1 });
+  const h = humanoid({ bulk: 0.8, limb: 0.75, skin: shade, shirt: shade, pants: shade, sleeves: shade, forearms: shade, gloves: shade, boots: shade, noBoots: true, hunch: 0.3, headR: 0.13 });
+  for (const s of [-1, 1]) put(h.head, G.sph(0.03, 8, 6), glow(0xc070ff, 3.5), [s * 0.05, 0.19, 0.12], [0, 0, 0], [1.4, 0.7, 1]);
+  put(h.head, G.cone(0.14, 0.35, 10), wisp, [0, 0.3, -0.06], [-0.6, 0, 0]); // swept-back shadow
+  tatters(h.torso, { y: 0.5, z: -0.12, w: 0.3, len: 0.9, n: 5, material: wisp, sway: 0.14 });
+  for (const hand of [h.grip, h.offGrip]) for (let i = 0; i < 3; i++) put(hand, G.cone(0.02, 0.26, 5), glow(0x8a40d0, 1.2), [-0.04 + i * 0.04, 0.12, 0.04], [0.5, 0, 0]);
+  return h;
+};
+
+// ======================= new bosses =======================
+// Ugrath the Gaoler: a rusted jailer giant with a hook-and-chain.
+BUILDERS.boss_gaoler = () => {
+  const rust = metal(0x6a3a22, 0.55), iron = metal(0x3a3a40, 0.5), skin = mat(0x8a6a5a, { roughness: 0.8 });
+  const h = humanoid({ bulk: 1.5, limb: 1.4, skin, shirt: leather(0x3a2a1e), pants: leather(0x2a1e16), sleeves: skin, forearms: rust, gloves: iron, boots: iron, hunch: 0.15 });
+  put(h.torso, G.box(0.5, 0.5, 0.04), rust, [0, 0.25, 0.2]); // apron of plates
+  for (const s of [-1, 1]) pauldron(spot(h.torso, [s * 0.38, 0.53, 0]), s, { r: 0.18, material: rust, spikes: 1, spikeMat: iron });
+  for (let i = 0; i < 10; i++) { const a = -0.6 + i * 0.13; put(h.torso, G.tor(0.05, 0.016, PI * 2, 4, 8), iron, [Math.sin(a) * 0.32, 0.55 - Math.abs(a) * 0.5, 0.2 + Math.cos(a) * 0.02], [0, i % 2 ? PI / 2 : 0, 0]); } // chain sash
+  put(h.head, G.box(0.3, 0.36, 0.3), iron, [0, 0.2, 0]); // bucket helm
+  put(h.head, G.box(0.22, 0.03, 0.02), glow(0xffa030, 3), [0, 0.22, 0.155]);
+  for (let i = 0; i < 4; i++) put(h.head, G.box(0.02, 0.2, 0.02), iron, [-0.09 + i * 0.06, 0.12, 0.16]); // grille
+  put(h.torso, G.box(0.06, 0.1, 0.04), metal(0xc8a050, 0.3), [0.18, 0.12, 0.23]); // key ring
+  forward(h.grip);
+  for (let i = 0; i < 7; i++) put(h.grip, G.tor(0.05, 0.015, PI * 2, 4, 8), iron, [0, 0.05 + i * 0.09, 0], [0, i % 2 ? PI / 2 : 0, 0]);
+  put(h.grip, G.tor(0.18, 0.04, PI * 1.3, 6, 14), metal(0x9a9aa0, 0.3), [0, 0.85, 0.12], [0, PI / 2, 0]); // hook
+  put(h.grip, G.cone(0.05, 0.16, 6), metal(0x9a9aa0, 0.3), [0, 0.72, 0.28], [PI, 0, 0]);
+  return h;
+};
+
+// The Plague Mother: a bloated, robed horror dripping with toxic glow.
+BUILDERS.boss_plaguemother = () => {
+  const b = BUILDERS.lich(0x3a4a22, 0xb8ff3a);
+  const flesh = mat(0x7a8a5a, { roughness: 0.6 }), tox = glow(0x9aff3a, 1.8);
+  put(b.torso, G.sph(0.36, 18, 14), flesh, [0, 0.15, 0.1], [0, 0, 0], [1.1, 1, 1]); // swollen belly
+  for (const [x, y, z, r] of [[0.15, 0.25, 0.4, 0.07], [-0.18, 0.05, 0.38, 0.06], [0.05, -0.05, 0.44, 0.05], [-0.1, 0.32, 0.36, 0.045]]) put(b.torso, G.sph(r, 10, 8), tox, [x, y, z]); // pustules
+  for (let i = 0; i < 5; i++) { const a = (i / 5) * PI * 2; put(b.torso, G.sph(0.09, 10, 8), mat(0x5a6a3a), [Math.cos(a) * 0.3, 0.62, Math.sin(a) * 0.25 - 0.05]); } // fleshy collar
+  crown(b.head, [0, 0.36, 0.02], 0.13, 0x9aff3a);
+  b.orbit = pivot(b.body, [0, 1.25, 0]);
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * PI * 2; put(b.orbit, G.sph(0.06, 8, 6), tox, [Math.cos(a) * 0.7, Math.sin(a * 2) * 0.1, Math.sin(a) * 0.7]); } // flies
+  return b;
+};
+
+// Kael the Frost Revenant: an icy death knight crowned with frozen spikes.
+BUILDERS.boss_revenant = () => {
+  const b = BUILDERS.player_deathknight(0x1a3a5a, 0x8ae8ff);
+  const ice = mat(0xb8e8ff, { roughness: 0.15, metalness: 0.1, emissive: 0x2a6a8a, emissiveIntensity: 0.6 });
+  for (let i = 0; i < 7; i++) { const a = -0.9 + i * 0.3; put(b.head, G.cone(0.035, 0.28 - Math.abs(a) * 0.1, 5), ice, [Math.sin(a) * 0.16, 0.4, -Math.cos(a) * 0.05], [-0.2, 0, -a * 0.6]); }
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) put(b.torso, G.cone(0.04, 0.22 - i * 0.04, 5), ice, [s * (0.3 + i * 0.05), 0.65, -0.05 + i * 0.05], [0, 0, -s * (0.5 + i * 0.3)]); // shoulder ice
+  b.orbit = pivot(b.body, [0, 1.0, 0]);
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * PI * 2; put(b.orbit, G.oct(0.07), glow(0x9ae8ff, 2.4), [Math.cos(a) * 0.65, 0, Math.sin(a) * 0.65]); }
+  return b;
+};
+
+// ======================= item summons =======================
+BUILDERS.bonehound = () => {
+  const b = BUILDERS.wolf(0xe8dcc0, 0xff9a3a);
+  for (let i = 0; i < 5; i++) put(b.body, G.tor(0.18 - i * 0.01, 0.02, PI, 4, 10), mat(0xc8bca0), [0, 0.74, 0.2 - i * 0.12], [0, PI / 2, 0]); // exposed ribs
+  return b;
+};
+
+BUILDERS.emberwisp = () => {
+  const group = pivot(null), body = pivot(group);
+  const core = put(body, G.ico(0.22, 1), glow(0xffb04a, 2.8), [0, 0.7, 0]);
+  put(body, G.sph(0.32, 14, 10), mat(0xff6a1a, { transparent: true, opacity: 0.35, emissive: 0xff4a1a, emissiveIntensity: 1.2 }), [0, 0.7, 0]);
+  for (let i = 0; i < 4; i++) put(body, G.cone(0.08, 0.3 - i * 0.04, 6), glow(0xff7a2a, 2), [Math.cos(i * 1.6) * 0.1, 0.95 + i * 0.03, Math.sin(i * 1.6) * 0.1], [Math.sin(i) * 0.4, 0, Math.cos(i) * 0.4]); // flame tongues
+  const orbit = pivot(body, [0, 0.7, 0]);
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * PI * 2; put(orbit, G.sph(0.05, 8, 6), glow(0xffd07a, 3), [Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42]); }
+  return { group, body, head: core, hand: null, orbit, float: 0.25 };
+};
+
+BUILDERS.sentinel = () => {
+  const rock = mat(0x8a8078, { roughness: 1 }), rock2 = mat(0x6a6460, { roughness: 1 }), rune = glow(0x6ae8d8, 2.2);
+  const h = humanoid({ bulk: 1.3, limb: 1.4, noTorso: true, noHead: true, noBoots: true, noPelvis: true, pants: rock2, sleeves: rock, forearms: rock2, gloves: rock, skin: rock });
+  put(h.hips, G.dode(0.22), rock2);
+  put(h.torso, G.dode(0.32), rock, [0, 0.36, 0], [0.2, 0.3, 0], [1.15, 1, 0.9]);
+  put(h.torso, G.box(0.14, 0.03, 0.02), rune, [0, 0.4, 0.27]); put(h.torso, G.box(0.03, 0.14, 0.02), rune, [0, 0.4, 0.27]); // glowing rune
+  for (const a of [h.hand, h.offHand]) put(a, G.dode(0.17), rock2, [0, -0.6, 0.04]);
+  put(h.head, G.box(0.22, 0.18, 0.2), rock, [0, 0.06, 0.04]);
+  put(h.head, G.box(0.16, 0.03, 0.02), rune, [0, 0.08, 0.15]);
+  h.head.position.y -= 0.1;
+  h.offGrip.rotation.set(0, PI / 2, 0);
+  shield(h.offGrip, { w: 0.5, h: 0.6, face: rock2, rim: rock, emblem: rune });
+  return h;
+};
+
+BUILDERS.gravemoth = () => {
+  const fuzz = mat(0x6a5a7a, { roughness: 1 }), wingM = twoSided(0xc8b8ff, { roughness: 0.7, emissive: 0x4a3a8a, emissiveIntensity: 0.5 });
+  const group = pivot(null), body = pivot(group);
+  const core = put(body, G.cap(0.13, 0.32, 10), fuzz, [0, 0.65, 0], [PI / 2, 0, 0]);
+  put(body, G.sph(0.12, 12, 10), fuzz, [0, 0.68, 0.28]);
+  for (const s of [-1, 1]) {
+    put(body, G.sph(0.045, 8, 6), glow(0xb8a8ff, 3), [s * 0.06, 0.7, 0.37]);
+    put(body, G.cyl(0.008, 0.008, 0.25, 4), fuzz, [s * 0.06, 0.88, 0.36], [0.4, 0, -s * 0.4]); // antennae
+  }
+  for (let i = 0; i < 3; i++) put(body, G.sph(0.03, 6, 4), glow(0x6aff8a, 2), [0, 0.62 - i * 0.02, -0.15 - i * 0.12]); // soul motes
+  const wings = [-1, 1].map((s) => {
+    const w = pivot(body, [s * 0.1, 0.72, 0.05], [0, 0, 0]);
+    put(w, G.shape([[0, 0], [0.55, 0.35], [0.7, 0.05], [0.5, -0.3], [0.2, -0.25]].map(([x, y]) => [x * s, y])), wingM, [0, 0, 0], [PI / 2 - 0.2, 0, 0]);
+    return w;
+  });
+  return { group, body, head: core, hand: null, wings, float: 0.3 };
+};
+
 export const MODEL_KEYS = Object.keys(BUILDERS);
 export const VISUAL_SCALE = 1.25;
 
@@ -493,19 +632,44 @@ export class Avatar {
 
   useGlb(gltf) {
     const model = SkeletonUtils.clone(gltf.scene);
-    const bb = new THREE.Box3().setFromObject(model);
-    const h = bb.max.y - bb.min.y || 1;
-    model.scale.setScalar(this.height / h);
-    model.position.y = -bb.min.y * (this.height / h);
+    // A skinned mesh's bounds come from its rest pose, which can be off; don't let culling hide it.
+    model.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
     this.body = model; this.root.add(model);
     this.mixer = new THREE.AnimationMixer(model);
     const find = (...names) => gltf.animations.find((c) => names.some((n) => c.name.toLowerCase().includes(n)));
-    this.clips = { idle: find("idle", "stand"), run: find("run", "walk"), attack: find("attack", "slash", "punch", "hit") };
+    this.clips = {
+      idle: find("idle", "stand", "breath"),
+      run: find("run", "walk"),
+      attack: find("attack", "slash", "punch", "hit", "cast", "spell", "swing", "strike", "shoot"),
+    };
     this.actions = {};
     for (const [k, c] of Object.entries(this.clips)) if (c) this.actions[k] = this.mixer.clipAction(c);
+    // No idle clip (Meshy rigs only come with Walking/Running): hold the first frame of the walk.
+    const walk = find("walk") || this.clips.run;
+    if (!this.actions.idle && walk) {
+      const hold = this.mixer.clipAction(walk.clone());
+      hold.timeScale = 0;
+      this.actions.idle = hold;
+    }
     if (this.actions.attack) { this.actions.attack.setLoop(THREE.LoopOnce); this.actions.attack.clampWhenFinished = false; }
+    // No clips at all (e.g. Meshy's Smart Rig for spiders and other creatures): sway the bones in code.
+    if (!gltf.animations.length) {
+      this.wiggle = [];
+      model.traverse((o) => { if (o.isBone && o.parent?.isBone) this.wiggle.push({ b: o, x: o.rotation.x, z: o.rotation.z, ph: this.wiggle.length * 0.9 }); });
+    }
     this.current = null;
     this.play("idle");
+    // Measure the posed, skinned model (not the raw mesh): Meshy rigs can sit under a 0.01-scaled
+    // armature, and the rest pose can differ from the idle pose. Measured once per model file.
+    if (!gltf.userData.fit) {
+      this.mixer.update(0);
+      model.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(model, true);
+      gltf.userData.fit = { h: bb.max.y - bb.min.y || 1, minY: bb.min.y };
+    }
+    const { h, minY } = gltf.userData.fit;
+    model.scale.setScalar(this.height / h);
+    model.position.y = -minY * (this.height / h);
   }
 
   play(name) {
@@ -529,6 +693,12 @@ export class Avatar {
     if (this.mixer) {
       this.mixer.update(dt);
       if (this.swingT <= 0) this.play(moving ? "run" : "idle");
+      if (this.wiggle) {
+        const amp = moving ? 0.22 : 0.05, sp = moving ? 13 : 2.5;
+        for (const w of this.wiggle) { w.b.rotation.x = w.x + Math.sin(t * sp + w.ph) * amp; w.b.rotation.z = w.z + Math.cos(t * sp + w.ph) * amp * 0.5; }
+      }
+      // No attack clip: a quick forward lunge so attacks still read on screen.
+      if (!this.actions.attack) this.body.rotation.x = this.swingT > 0 ? Math.sin((1 - this.swingT / 0.3) * Math.PI) * 0.35 : 0;
     } else if (this.parts) {
       const p = this.parts;
       this.walk += ((moving ? 1 : 0) - this.walk) * Math.min(1, dt * 10);

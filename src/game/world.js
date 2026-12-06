@@ -135,14 +135,20 @@ export class Level {
     const boss = m.bossRoom;
     const inBoss = (x, y) => boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
 
-    const floorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE - 0.08, 0.2, TILE - 0.08), new THREE.MeshStandardMaterial({ map: tex.floor, bumpMap: tex.floor, bumpScale: 1.2, roughness: 0.92 }), floors.length);
+    const isFloor = (x, y) => x >= 0 && y >= 0 && x < m.w && y < m.h && m.tiles[y * m.w + x] === FLOOR;
+    const floorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 0.2, TILE), new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.88 }), floors.length);
     floors.forEach(([x, y], k) => {
-      dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1); dummy.updateMatrix();
+      dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1);
+      dummy.rotation.y = Math.floor(rng() * 4) * (Math.PI / 2); // 4 orientations so the slabs don't visibly repeat
+      dummy.updateMatrix(); dummy.rotation.y = 0;
       floorMesh.setMatrixAt(k, dummy.matrix);
-      const v = 0.75 + rng() * 0.25;
-      if (inBoss(x, y)) col.setRGB(0.62 * v, 0.2 * v, 0.16 * v);
-      else if (m.rest) col.setRGB(0.56 * v, 0.46 * v, 0.36 * v);
-      else col.setRGB(0.42 * v, 0.39 * v, 0.36 * v);
+      // Darker next to walls (cheap ambient occlusion), lighter out in the open.
+      let walls = 0;
+      for (const [ox, oy] of DIRS8) if (!isFloor(x + ox, y + oy)) walls += ox && oy ? 0.5 : 1;
+      const v = (0.88 + rng() * 0.12) * (1 - Math.min(walls, 3) * 0.1);
+      if (inBoss(x, y)) col.setRGB(0.95 * v, 0.5 * v, 0.44 * v);
+      else if (m.rest) col.setRGB(1.0 * v, 0.88 * v, 0.72 * v);
+      else col.setRGB(0.82 * v, 0.8 * v, 0.78 * v);
       floorMesh.setColorAt(k, col);
     });
     this.group.add(floorMesh);
@@ -150,15 +156,46 @@ export class Level {
     grout.rotation.x = -Math.PI / 2; grout.position.set((m.w * TILE) / 2, -0.15, (m.h * TILE) / 2);
     this.group.add(grout);
 
-    const wallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), new THREE.MeshStandardMaterial({ map: tex.wall, bumpMap: tex.wall, bumpScale: 1.5, roughness: 0.95 }), walls.length);
+    // Walls: cut-stone faces, dark capstones on top (what the overhead camera mostly sees).
+    const faceMat = new THREE.MeshStandardMaterial({ map: tex.wall.map, normalMap: tex.wall.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.92 });
+    const capMat = new THREE.MeshStandardMaterial({ map: tex.cap.map, normalMap: tex.cap.normalMap, roughness: 0.95 });
+    const wallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), [faceMat, faceMat, capMat, capMat, faceMat, faceMat], walls.length);
     walls.forEach(([x, y], k) => {
       dummy.position.set(x * TILE + 1, 1.6, y * TILE + 1); dummy.updateMatrix();
       wallMesh.setMatrixAt(k, dummy.matrix);
-      const v = 0.7 + rng() * 0.3;
-      col.setRGB(0.62 * v, 0.62 * v, 0.68 * v);
+      const v = 0.82 + rng() * 0.18;
+      if (inBoss(x, y) || inBoss(x + 1, y) || inBoss(x - 1, y) || inBoss(x, y + 1) || inBoss(x, y - 1)) col.setRGB(0.95 * v, 0.72 * v, 0.68 * v);
+      else col.setRGB(1.0 * v, 0.97 * v, 0.95 * v);
       wallMesh.setColorAt(k, col);
     });
     this.group.add(wallMesh);
+
+    // Stone pillars every few tiles along straight wall runs, half set into the wall, for some architecture.
+    const pillarSpots = [];
+    for (const [x, y] of walls) {
+      for (const [ox, oy] of DIRS4) {
+        if (!isFloor(x + ox, y + oy)) continue;
+        // Only on straight runs (wall continues both ways along the face).
+        const ax = oy, ay = ox;
+        if (isFloor(x + ax, y + ay) || isFloor(x - ax, y - ay)) continue;
+        if (((x * 7 + y * 13) % 4) !== 0) continue;
+        // Keep clear of torch spots (the middle of each room wall).
+        if (m.rooms.some((r) => (x === r.cx && (y === r.y - 1 || y === r.y + r.h)) || (y === r.cy && (x === r.x - 1 || x === r.x + r.w)))) continue;
+        pillarSpots.push([x * TILE + 1 + ox * (TILE / 2), y * TILE + 1 + oy * (TILE / 2)]);
+      }
+    }
+    if (pillarSpots.length) {
+      const pillarGeo = new THREE.BoxGeometry(0.62, 3.25, 0.62);
+      const pillars = new THREE.InstancedMesh(pillarGeo, [faceMat, faceMat, capMat, capMat, faceMat, faceMat], pillarSpots.length);
+      const plinth = new THREE.InstancedMesh(new THREE.BoxGeometry(0.82, 0.35, 0.82), capMat, pillarSpots.length * 2);
+      pillarSpots.forEach(([px, pz], k) => {
+        dummy.position.set(px, 1.62, pz); dummy.updateMatrix(); pillars.setMatrixAt(k, dummy.matrix);
+        col.setRGB(0.85, 0.82, 0.8); pillars.setColorAt(k, col);
+        dummy.position.set(px, 0.17, pz); dummy.updateMatrix(); plinth.setMatrixAt(k * 2, dummy.matrix);
+        dummy.position.set(px, 3.1, pz); dummy.updateMatrix(); plinth.setMatrixAt(k * 2 + 1, dummy.matrix);
+      });
+      this.group.add(pillars, plinth);
+    }
 
     const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 1 });
     // Torches on room walls.

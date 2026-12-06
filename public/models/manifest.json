@@ -1,4 +1,13 @@
 {
-  "_readme": "Map a model key to a GLB file in this folder. Missing keys use the built-in stand-in shapes. Keys: player_samurai, player_mage, player_knight, player_archer, player_jester, player_ranger, player_deathknight, skeleton, goblin, imp, spider, lich, wolf, ghoul, trader, miniboss_brute, miniboss_warchief, miniboss_matriarch, boss_warden, boss_goblinking, boss_lichlord, boss_drake, boss_spiderqueen, boss_fallen, boss_colossus",
-  "models": {}
+  "_readme": "Map a model key to a GLB file in this folder. Missing keys use the built-in stand-in shapes. Keys: player_samurai, player_mage, player_knight, player_archer, player_jester, player_ranger, player_deathknight, skeleton, goblin, imp, spider, lich, wolf, ghoul, trader, miniboss_brute, miniboss_warchief, miniboss_matriarch, boss_warden, boss_goblinking, boss_lichlord, boss_drake, boss_spiderqueen, boss_fallen, boss_colossus, boss_gaoler, boss_plaguemother, boss_revenant, archer, ogre, stalker, bonehound, emberwisp, sentinel, gravemoth",
+  "models": {
+    "player_samurai": "player_samurai.glb",
+    "player_mage": "player_mage.glb",
+    "player_knight": "player_knight.glb",
+    "player_jester": "player_jester.glb",
+    "lich": "lich.glb",
+    "ghoul": "ghoul.glb",
+    "boss_warden": "boss_warden.glb",
+    "stalker": "stalker.glb"
+  }
 }

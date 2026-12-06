@@ -6,7 +6,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
-import { makeItem, randomSlot, traderStock, POTIONS } from "../data/items.js";
+import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER } from "../data/items.js";
 import { generateFloor, isRestFloor } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower } from "./progression.js";
 import { saveGame } from "./save.js";
@@ -21,10 +21,18 @@ const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const rand = (a, b) => a + Math.random() * (b - a);
 const BAG_SIZE = 30;
 // Summoned helpers: speed, damage (x player attack), look.
+// ranged: shoots from this distance. taunt: enemies this close attack it instead of you.
+// heal: heals you this share of max health every 3 seconds.
 const ALLIES = {
   wolf: { speed: 7.5, dmg: 0.32, height: 1.1, color: 0x9fd8ff, hpPct: 0.35 },
   ghoul: { speed: 6, dmg: 0.32, height: 1.6, color: 0x6ad8ff, hpPct: 0.25 },
+  // From the Summon item trait (armor and accessories).
+  bonehound: { speed: 7.5, dmg: 0.28, height: 1.1, color: 0xe8dcc0, hpPct: 0.4 },
+  emberwisp: { speed: 6.5, dmg: 0.22, height: 1.0, color: 0xff8a3a, hpPct: 0.25, ranged: 8, shootCd: 1.1 },
+  sentinel: { speed: 4.4, dmg: 0.16, height: 1.6, color: 0xb8aa98, hpPct: 0.9, taunt: 7 },
+  gravemoth: { speed: 6.5, dmg: 0.12, height: 0.9, color: 0xc8b8ff, hpPct: 0.3, heal: 0.015 },
 };
+const SUMMON_RESPAWN = 12; // seconds before a fallen item summon comes back
 
 export class Game {
   constructor(canvas, ui) {
@@ -102,7 +110,7 @@ export class Game {
     this.map = map;
     this.level = new Level(this.scene, map);
     this.rng = makeRng(this.runSeed + n * 7 + 3);
-    this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = [];
+    this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {};
     this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null;
     this.ui.setBoss(null);
 
@@ -195,6 +203,7 @@ export class Game {
     e.avatar.root.rotation.y = rand(0, Math.PI * 2);
     e.bar = this.makeBar(golden ? 1.4 : 1, d.height + 0.5);
     if (golden) { e.bar.userData.fg.material.color.set(0xffc83a); e.sparkleT = 0; }
+    if (d.ai === "stalker") this.fadeEnemy(e, 0.15, 1);
     this.scene.add(e.avatar.root);
     this.enemies.push(e);
     return e;
@@ -315,6 +324,7 @@ export class Game {
 
     this.updateEnemies(dt, st);
     this.updateAllies(dt, st);
+    this.syncSummons();
     this.updateProjectiles(dt, st);
     this.updateZones(dt);
     this.updateTraps(dt);
@@ -532,16 +542,35 @@ export class Game {
 
   later(t, fn) { if (t <= 0) fn(); else this.timers.push({ t, fn }); }
 
-  spawnAlly(kind, duration) {
+  spawnAlly(kind, duration, power = 1) {
     const p = this.player;
     const cfg = ALLIES[kind] || ALLIES.wolf;
     const av = new Avatar(kind, cfg.height);
     const pos = p.pos.clone().add(V(rand(-1.2, 1.2), rand(-1.2, 1.2)));
     if (this.level.isWall(pos.x, pos.z)) pos.copy(p.pos);
     av.root.position.copy(pos); this.scene.add(av.root);
-    const hp = this.stats.hp * cfg.hpPct;
-    this.allies.push({ pos, r: 0.45, avatar: av, life: duration, cd: 0, ...cfg, hp, maxHp: hp });
+    const hp = this.stats.hp * cfg.hpPct * power;
+    const ally = { pos, r: 0.45, avatar: av, life: duration, cd: 0, ...cfg, dmg: cfg.dmg * power, hp, maxHp: hp, kind };
+    this.allies.push(ally);
     this.fx.ring(pos, 1.5, cfg.color, 0.4);
+    return ally;
+  }
+
+  // Keeps one companion out for each equipped armor/accessory with the Summon trait.
+  // Unequipping sends it away; if it dies it comes back after SUMMON_RESPAWN seconds.
+  syncSummons() {
+    const p = this.player;
+    if (!p || p.dead) return;
+    for (const slot of ["armor", "accessory"]) {
+      const it = this.char.equipment[slot];
+      const mine = this.allies.filter((a) => a.slot === slot && a.life > 0);
+      for (const a of mine) if (!it || a.itemId !== it.id) { a.unbound = true; a.life = 0; }
+      if (!it?.summon || !ALLIES[it.summon]) continue;
+      if (mine.some((a) => a.itemId === it.id)) continue;
+      if ((this.summonCd[slot] || 0) > this.time) continue;
+      const a = this.spawnAlly(it.summon, Infinity, SUMMON_POWER[it.rarity] || 1);
+      a.slot = slot; a.itemId = it.id;
+    }
   }
 
   usePotion(kind) {
@@ -815,7 +844,87 @@ export class Game {
       }
       return d < def.keep - 1.5;
     }
+    if (def.ai === "archer") {
+      // Keeps its distance, then shows a red line and fires one fast arrow down it. Step aside.
+      if (e.state === "aim") {
+        e.t -= dt;
+        if (e.t <= 0) { e.state = "idle"; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: e.adir.x, dz: e.adir.z, speed: 17, range: 15, dmg: e.atk, size: 0.22, color: 0xf0d890 }); }
+        return false;
+      }
+      const los = this.level.lineOfSight(e.pos, p.pos);
+      if (d > def.range || !los) return this.chase(e, dt, speed, d);
+      let moved = false;
+      if (d < def.keep - 1.5) {
+        this.level.move(e.pos, ((e.pos.x - p.pos.x) / d) * speed * dt, ((e.pos.z - p.pos.z) / d) * speed * dt, e.r);
+        moved = true;
+      }
+      if (e.cd <= 0) {
+        e.cd = def.cd; e.state = "aim"; e.t = def.aim;
+        e.adir = { x: (p.pos.x - e.pos.x) / d, z: (p.pos.z - e.pos.z) / d };
+        this.fx.lineTelegraph(e.pos, e.adir.x, e.adir.z, 13, 0.45, def.aim, 0xffd070);
+        this.later(def.aim - 0.25, () => !e.dying && e.avatar.attack());
+      }
+      return moved;
+    }
+    if (def.ai === "heavy") {
+      // Slow, big wind-up ground slam that hits everything around it.
+      if (e.state === "windup") {
+        e.t -= dt;
+        if (e.t <= 0) {
+          e.state = "idle";
+          this.fx.ring(e.pos, def.range, 0xc8a070, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15);
+          if (dist2(e.pos, p.pos) < def.range + p.r) this.hurtPlayer(e.atk, e);
+          this.hurtAlliesNear(e.pos, def.range, e.atk);
+        }
+        return false;
+      }
+      const allyNear = this.allies.some((a) => dist2(a.pos, e.pos) < def.range - 0.3);
+      if (e.cd <= 0 && (d < def.range - 0.3 || allyNear)) {
+        e.state = "windup"; e.t = def.windup; e.cd = def.cd;
+        this.fx.telegraph(e.pos, def.range, def.windup);
+        this.later(def.windup - 0.3, () => !e.dying && e.avatar.attack());
+        return false;
+      }
+      if (d > def.range - 0.5) return this.chase(e, dt, speed, d);
+      return false;
+    }
+    if (def.ai === "stalker") {
+      // Nearly invisible until it's close or hurt, then lunges at you in a straight line.
+      const seen = d < 7 || e.hp < e.maxHp || e.state !== "idle";
+      this.fadeEnemy(e, seen ? 1 : 0.15, dt);
+      if (e.state === "lunge_wind") { e.t -= dt; if (e.t <= 0) { e.state = "lunging"; e.t = 0.32; e.hitPlayer = false; } return false; }
+      if (e.state === "lunging") {
+        e.t -= dt;
+        const bumped = this.level.move(e.pos, e.ldir.x * 20 * dt, e.ldir.z * 20 * dt, e.r);
+        if (!e.hitPlayer && dist2(e.pos, p.pos) < e.r + p.r + 0.4) { e.hitPlayer = true; this.hurtPlayer(e.atk * 1.4, e); }
+        if (e.t <= 0 || bumped) { e.state = "idle"; e.stun = 0.5; }
+        return true;
+      }
+      if (e.state === "windup") {
+        e.t -= dt;
+        if (e.t <= 0) { e.state = "idle"; if (d < def.range + e.r + 0.6) this.hurtPlayer(e.atk * 0.7, e); }
+        return false;
+      }
+      if (e.cd <= 0 && d > 2.2 && d < def.lunge && this.level.lineOfSight(e.pos, p.pos)) {
+        e.cd = def.cd; e.state = "lunge_wind"; e.t = 0.45;
+        e.ldir = { x: (p.pos.x - e.pos.x) / d, z: (p.pos.z - e.pos.z) / d };
+        this.fx.lineTelegraph(e.pos, e.ldir.x, e.ldir.z, 7, e.r * 2 + 0.4, 0.45, 0xb050ff);
+        e.avatar.flash(0xb050ff, 0.45);
+        return false;
+      }
+      if (d > def.range + e.r) return this.chase(e, dt, speed, d);
+      e.swing = (e.swing ?? 0) - dt;
+      if (e.swing <= 0) { e.state = "windup"; e.t = 0.3; e.swing = 1.1; e.avatar.attack(); }
+      return false;
+    }
     return false;
+  }
+
+  // Shadow Stalkers fade in and out.
+  fadeEnemy(e, target, dt) {
+    const f = e.fade ?? target;
+    e.fade = f + (target - f) * Math.min(1, dt * 5);
+    for (const s of e.avatar.materials) { s.m.transparent = e.fade < 0.99; s.m.opacity = e.fade; }
   }
 
   bossAI(e, dt, d, speed) {
@@ -899,15 +1008,62 @@ export class Game {
       case "nova_wind": {
         e.t -= dt;
         if (e.t <= 0) {
-          this.fx.ring(e.pos, 7.5, 0x8a5aff, 0.5);
-          if (dist2(e.pos, p.pos) < 7.5) this.hurtPlayer(e.atk * 1.4, e);
+          this.fx.ring(e.pos, 7.5, e.frost ? 0x9ae8ff : 0x8a5aff, 0.5);
+          if (dist2(e.pos, p.pos) < 7.5) {
+            this.hurtPlayer(e.atk * 1.4, e);
+            if (e.frost && !p.dead) { p.slowT = 2.5; this.ui.toast("Frozen! You're slowed."); }
+          }
           this.hurtAlliesNear(e.pos, 7.5, e.atk * 1.4);
+          e.state = "chase"; e.actionCd = pace;
+        }
+        return false;
+      }
+      case "hook_wind": {
+        // Chain hook: if it catches you, you're dragged in and slammed.
+        e.t -= dt;
+        if (e.t <= 0) {
+          const end = V(e.pos.x + e.cdir.x * 12, e.pos.z + e.cdir.z * 12);
+          this.fx.beam(e.pos, end, 0xb0a090);
+          if (this.onLine(p.pos, e.pos, e.cdir, 12, 0.7 + p.r)) {
+            this.hurtPlayer(e.atk * 0.8, e);
+            const tx = e.pos.x + e.cdir.x * (e.r + 1.4), tz = e.pos.z + e.cdir.z * (e.r + 1.4);
+            for (let i = 0; i < 12; i++) this.level.move(p.pos, (tx - p.pos.x) / (12 - i), (tz - p.pos.z) / (12 - i), p.r);
+            this.fx.beam(e.pos, p.pos, 0xd8c8b0);
+            this.ui.toast("Hooked!");
+            e.state = "slam_wind"; e.t = 0.85; this.later(0.55, () => !e.dying && e.avatar.attack()); this.fx.telegraph(e.pos, 5, 0.85);
+          } else { e.state = "chase"; e.actionCd = pace; }
+        }
+        return false;
+      }
+      case "lines_wind": {
+        // Frost lines shoot out from the boss; standing on one hurts and slows.
+        e.t -= dt;
+        if (e.t <= 0) {
+          let hit = false;
+          for (const a of e.lines) {
+            const dir = { x: Math.cos(a), z: Math.sin(a) };
+            const end = V(e.pos.x + dir.x * 13, e.pos.z + dir.z * 13);
+            this.fx.beam(e.pos, end, 0x9ae8ff);
+            this.fx.sparks(V((e.pos.x + end.x) / 2, (e.pos.z + end.z) / 2), 0xc8f4ff, 6, 5);
+            if (!hit && this.onLine(p.pos, e.pos, dir, 13, 0.8 + p.r)) hit = true;
+            for (const al of this.allies) if (this.onLine(al.pos, e.pos, dir, 13, 0.8 + al.r)) this.hurtAlly(al, e.atk * 1.3);
+          }
+          if (hit && !p.dead) { this.hurtPlayer(e.atk * 1.3, e); p.slowT = 1.5; }
+          this.shake = 0.2;
           e.state = "chase"; e.actionCd = pace;
         }
         return false;
       }
     }
     return false;
+  }
+
+  // Is point q within `width` of the line from `from` going `len` along dir?
+  onLine(q, from, dir, len, width) {
+    const dx = q.x - from.x, dz = q.z - from.z;
+    const along = dx * dir.x + dz * dir.z;
+    if (along < 0 || along > len) return false;
+    return Math.abs(dx * dir.z - dz * dir.x) < width;
   }
 
   startPattern(e, pat, d) {
@@ -939,7 +1095,46 @@ export class Game {
         e.state = "chase"; e.actionCd = pace + 0.4;
         break;
       }
-      case "nova": e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); break;
+      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); break;
+      case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); break;
+      case "hook": {
+        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
+        e.cdir = { x: dx / l, z: dz / l };
+        e.state = "hook_wind"; e.t = 0.8;
+        this.fx.lineTelegraph(e.pos, e.cdir.x, e.cdir.z, 12, 1.4, 0.8, 0xd8a060);
+        this.later(0.5, () => !e.dying && e.avatar.attack());
+        break;
+      }
+      case "frost_lines": {
+        const n = e.enraged ? 8 : 6, base = Math.atan2(p.pos.z - e.pos.z, p.pos.x - e.pos.x);
+        e.lines = [];
+        for (let i = 0; i < n; i++) {
+          const a = base + (i / n) * Math.PI * 2;
+          e.lines.push(a);
+          this.fx.lineTelegraph(e.pos, Math.cos(a), Math.sin(a), 13, 1.6, 1.0, 0x6ac8ff);
+        }
+        e.state = "lines_wind"; e.t = 1.0; e.avatar.attack();
+        break;
+      }
+      case "poison_pools": {
+        // Toxic puddles land on and around you and keep hurting for a few seconds.
+        const n = e.enraged ? 5 : 3;
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : rand(2, 5);
+          const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
+          this.later(i * 0.2, () => this.spawnZone({ owner: "enemy", pos, radius: 2.1, delay: 1.0, ticks: 7, interval: 0.5, dmg: e.atk * 0.3, status: {}, color: 0x8aff3a }));
+        }
+        e.avatar.attack();
+        e.state = "chase"; e.actionCd = pace + 0.6;
+        break;
+      }
+      case "spit": {
+        e.avatar.attack();
+        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx), k = e.enraged ? 4 : 3;
+        for (let i = -k; i <= k; i++) { const a = base + i * 0.16; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 9, range: 16, dmg: e.atk * 0.6, size: 0.4, color: 0x9aff4a }); }
+        e.state = "chase"; e.actionCd = pace;
+        break;
+      }
       case "breath": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
         e.cdir = { x: dx / l, z: dz / l };
@@ -977,10 +1172,11 @@ export class Game {
         break;
       }
       default: {
-        // summon_skeletons / summon_goblins / summon_imps
-        const type = { summon_skeletons: "skeleton", summon_goblins: "goblin", summon_imps: "imp", summon_spiders: "spider" }[pat];
+        // summon_skeletons / summon_goblins / summon_imps / summon_spiders / summon_ogres
+        const type = { summon_skeletons: "skeleton", summon_goblins: "goblin", summon_imps: "imp", summon_spiders: "spider", summon_ogres: "ogre" }[pat];
+        if (!type) { e.state = "chase"; e.actionCd = pace; break; }
         const alive = this.enemies.filter((x) => x.summoned).length;
-        const n = Math.min(boss ? 3 : 2, 6 - alive);
+        const n = Math.min(type === "ogre" ? 1 : boss ? 3 : 2, 6 - alive);
         for (let i = 0; i < n; i++) {
           const a = Math.random() * Math.PI * 2;
           const pos = e.pos.clone().add(V(Math.cos(a) * 2.5, Math.sin(a) * 2.5));
@@ -995,8 +1191,13 @@ export class Game {
 
   // ================= allies =================
   allyInTheWay(e, dPlayer) {
-    let best = null, bd = Math.min(dPlayer - 1.5, 8);
-    for (const a of this.allies) { const d = dist2(a.pos, e.pos); if (d < bd) { bd = d; best = a; } }
+    let best = null, bd = Infinity;
+    const near = Math.min(dPlayer - 1.5, 8);
+    for (const a of this.allies) {
+      if (a.life <= 0) continue;
+      const d = dist2(a.pos, e.pos);
+      if (d < (a.taunt || near) && d < bd) { bd = d; best = a; }
+    }
     return best;
   }
 
@@ -1015,17 +1216,40 @@ export class Game {
     for (let i = this.allies.length - 1; i >= 0; i--) {
       const w = this.allies[i];
       w.life -= dt; w.cd -= dt;
-      if (w.life <= 0 || p.dead) { this.fx.ring(w.pos, 1.2, w.color, 0.3); w.avatar.dispose(); this.allies.splice(i, 1); continue; }
+      if (w.life <= 0 || p.dead) {
+        if (w.slot && !w.unbound && !p.dead) {
+          this.summonCd[w.slot] = this.time + SUMMON_RESPAWN;
+          this.ui.toast(`${SUMMONS[w.kind].name} fell. It returns in ${SUMMON_RESPAWN}s.`);
+        }
+        this.fx.ring(w.pos, 1.2, w.color, 0.3); w.avatar.dispose(); this.allies.splice(i, 1); continue;
+      }
+      if (w.heal) {
+        w.healT = (w.healT ?? 3) - dt;
+        if (w.healT <= 0) {
+          w.healT = 3;
+          if (this.char.hp < st.hp) {
+            const amt = st.hp * w.heal;
+            this.char.hp = Math.min(st.hp, this.char.hp + amt);
+            this.ui.floater(p.pos, `+${Math.round(amt)}`, "heal");
+            this.fx.beam(w.pos, p.pos, w.color);
+          }
+        }
+      }
       let target = null, bd = 11;
       for (const e of this.enemies) { if (e.dying || e.asleep) continue; const d = dist2(e.pos, w.pos); if (d < bd) { bd = d; target = e; } }
       let moving = false;
       const goal = target ? target.pos : p.pos;
       const d = dist2(goal, w.pos);
-      const stop = target ? target.r + 0.9 : 2.2;
+      const shoot = target && w.ranged && this.level.lineOfSight(w.pos, target.pos);
+      const stop = target ? (shoot ? w.ranged : target.r + 0.9) : 2.2;
       if (d > stop) {
         const dx = (goal.x - w.pos.x) / d, dz = (goal.z - w.pos.z) / d;
         this.level.move(w.pos, dx * w.speed * dt, dz * w.speed * dt, w.r);
         w.avatar.root.rotation.y = Math.atan2(dx, dz); moving = true;
+      } else if (target && w.cd <= 0 && shoot) {
+        w.cd = w.shootCd; w.avatar.attack();
+        const dx = target.pos.x - w.pos.x, dz = target.pos.z - w.pos.z, l = Math.hypot(dx, dz) || 1;
+        this.spawnProjectile({ owner: "player", pos: w.pos, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: {} });
       } else if (target && w.cd <= 0) {
         w.cd = 0.7; w.avatar.attack();
         this.hitEnemy(target, st.atk * w.dmg, {});
@@ -1077,6 +1301,8 @@ export class Game {
 
   spawnZone(z) {
     if (z.delay > 0) this.fx.telegraph(z.pos, z.radius, z.delay, z.owner === "player" ? z.color : 0xff3020);
+    // Lingering enemy hazards (poison pools) stay visible on the ground while they hurt.
+    if (z.owner === "enemy" && (z.ticks || 1) > 1) this.later(z.delay || 0, () => this.fx.telegraph(z.pos, z.radius, z.ticks * (z.interval || 0.3), z.color));
     this.zones.push({ ...z, t: z.delay, left: z.ticks });
   }
 

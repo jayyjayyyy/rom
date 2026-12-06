@@ -28,16 +28,27 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 - **Classes:** Samurai, Mage, Heavy Knight, Death Knight, Archer, Jester, Ranger. Each has a basic attack plus 3 abilities.
 - **Leveling:** kill enemies for XP. Every level gives **1 skill point**.
 - **Skill trees:** each class has 3 branches with 5 skills each. Every skill raises one stat (health, MP, crit chance, defense or speed). Each branch also unlocks a **new attack** you can swap into any of your 3 ability slots, and can empower one of your starting abilities.
-- **Enemies:** skeletons, goblins, blast imps (they explode, so kill them before they reach you), cave spiders (floor 3+) and liches (ranged; they raise skeletons). Enemies get stronger every floor.
+- **Enemies:** skeletons, goblins, blast imps (they explode, so kill them before they reach you), cave spiders (floor 3+) and liches (ranged; they raise skeletons). Enemies get stronger every floor. From deeper floors:
+  - **Husk Archer** (floor 2+): keeps its distance and fires one fast arrow down a yellow aim line. Step out of the line.
+  - **Chained Ogre** (floor 3+): slow and tough, with a big wind-up ground slam.
+  - **Shadow Stalker** (floor 4+): nearly invisible until it's close or hurt, then lunges at you along a purple line.
 - **Every floor:** a mini-boss in a random room, plus a boss in a random dead-end room. Walk into the boss room and the doors **lock** until the boss dies. Then the **teleporter** in the boss room takes you to the next floor.
 - **Bosses** (in this order, then they loop, stronger each time). Red shapes on the ground are incoming attacks, so get out of them. Below half health, bosses enrage.
   - **The Iron Warden:** ground slams and charges
   - **Grukk the Goblin King:** charges and calls goblins
   - **Lich Lord Morvane:** rings of bolts, a magic nova, raises skeletons
+  - **Ugrath the Gaoler:** throws a chain hook; if it catches you, you're dragged in and slammed. Calls a Chained Ogre.
   - **Cindermaw the Ashen Drake:** fire breath cone and meteor showers
   - **Vexira, Queen of Webs:** webs that slow you, spiderlings
+  - **The Plague Mother:** poison pools that keep hurting while you stand in them, toxic spit, blast imps
   - **Sir Malgrave the Fallen:** teleports behind you, spinning blade storm
+  - **Kael the Frost Revenant:** frost lines shooting out in every direction, a freezing nova that slows you, teleports behind you
   - **The Hollow Colossus:** huge slams, falling rocks, shockwave
+- **Summon gear:** rare and better **armor and accessories** can roll a **Summons** trait (shown in teal on the item). While it's equipped, that companion fights beside you; if it dies it comes back after 12 seconds, and unequipping the item sends it away. Wear a summon armor and a summon accessory to have two. Epic and legendary items make stronger companions.
+  - **Bone Hound:** fast melee biter
+  - **Ember Wisp:** floats behind you and shoots fire
+  - **Stone Sentinel:** very tough; nearby enemies attack it instead of you
+  - **Grave Moth:** weak bites, but heals you a little every few seconds
 - **Golden enemies:** 35% chance per floor. Killing one gives either an **epic or legendary** item, or **1–2 skill points**.
 - **Every 5th floor:** a rest area with a **trader** (equipment, armor, accessories, health and MP potions; you can also sell gear) and a **bonfire**. Resting at the bonfire restores you and **saves**. If you quit or die, Continue brings you back to the last bonfire you rested at.
 

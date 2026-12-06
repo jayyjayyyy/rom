@@ -1,6 +1,6 @@
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL } from "../data/classes.js";
-import { RARITY, SLOTS, POTIONS, statText, sellPrice } from "../data/items.js";
+import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice } from "../data/items.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
 import { loadSave, clearSave } from "../game/save.js";
 import { HeroPreview } from "./preview.js";
@@ -163,7 +163,7 @@ export class Menus {
   // ---------------- gear ----------------
   itemHtml(it, extra = "", attrs = "") {
     const R = RARITY[it.rarity];
-    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(it.name)}</div><div class="s">${R.name} ${SLOTS[it.slot]} · ${statText(it.stats)}</div></div>${extra}</button>`;
+    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(it.name)}</div><div class="s">${R.name} ${SLOTS[it.slot]} · ${statText(it.stats)}</div>${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}</div>${extra}</button>`;
   }
 
   compareText(it) {
@@ -183,7 +183,7 @@ export class Menus {
       ? ch.inventory.map((it) => this.itemHtml(it, trading ? `<span class="price">${sellPrice(it)}g</span>` : "", `data-item="${it.id}"`)).join("")
       : `<div class="empty-note">Your bag is empty. Enemies, mini-bosses, bosses and golden enemies drop gear.</div>`;
     const sel = ch.inventory.find((i) => i.id === this.selItem);
-    const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(sel.name)}</b><br>${statText(sel.stats)}<br><small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
+    const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(sel.name)}</b><br>${statText(sel.stats)}<br>${sel.summon ? `<span class="trait">✦ ${esc(traitText(sel))}</span><br>` : ""}<small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
       ${trading ? `<button class="btn small" data-act="sell">Sell ${sellPrice(sel)}g</button>` : `<button class="btn small" data-act="drop">Drop</button>`}
       <button class="btn primary small" data-act="equip">Equip</button></div>` : "";
     const stats = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => `<span>${STAT_LABEL[k]}</span><span>${k === "crit" ? st[k].toFixed(1) + "%" : k === "speed" ? st[k].toFixed(2) : Math.round(st[k])}</span>`).join("");
@@ -209,7 +209,7 @@ export class Menus {
     const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < p.price ? "disabled" : ""}>${p.icon} ${p.name} · <span style="color:var(--gold)">${p.price}g</span> (have ${ch.potions[k]})</button>`).join("");
     const buy = `<div class="slot-label" style="margin-top:0">Potions</div><div class="potion-row">${potions}</div>
       <div class="slot-label">Equipment, armor & accessories</div><div class="items">${stock.length ? stock.map((it) => this.itemHtml(it, `<span class="price">${it.price}g</span>`, `data-buy="${it.id}"`)).join("") : `<div class="empty-note">Sold out.</div>`}</div>
-      ${(() => { const it = stock.find((i) => i.id === this.selBuy); return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br><small>vs equipped: ${this.compareText(it) || "same"}</small></div>
+      ${(() => { const it = stock.find((i) => i.id === this.selBuy); return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br>${it.summon ? `<span class="trait">✦ ${esc(traitText(it))}</span><br>` : ""}<small>vs equipped: ${this.compareText(it) || "same"}</small></div>
         <button class="btn primary small" data-act="buy" ${ch.gold < it.price || ch.inventory.length >= 30 ? "disabled" : ""}>${ch.inventory.length >= 30 ? "Bag full" : `Buy ${it.price}g`}</button></div>` : ""; })()}`;
     const body = tab === "buy" ? buy : this.gearHtml(true);
     this.render(`<div class="panel"><div class="panel-head"><h2>Trader</h2>
