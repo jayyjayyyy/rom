@@ -31,7 +31,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 /* ---------- HUD ---------- */
 #hud { position: fixed; inset: 0; pointer-events: none; }
-#hud button, #stick-zone, #minimap, #map-backdrop { pointer-events: auto; }
+#hud button, #stick-zone, #minimap, #map-backdrop, .stat-panel { pointer-events: auto; }
+.stat-panel { cursor: pointer; }
 .stat-panel { position: absolute; top: calc(10px + var(--safe-t)); left: calc(150px + var(--safe-l)); width: min(176px, 24vw); background: rgba(12, 9, 8, 0.55); border: 1px solid var(--line); border-radius: 8px; padding: 5px 7px; }
 .who { font-family: var(--serif); font-size: 11.5px; display: flex; align-items: center; gap: 6px; margin-bottom: 3px; white-space: nowrap; }
 .who .lv { color: var(--muted); font-size: 10px; }

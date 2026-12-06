@@ -74,7 +74,11 @@ export class Hud {
     $("#btn-interact").addEventListener("pointerdown", (e) => { e.preventDefault(); g().interact(); });
     const card = $("#btn-card");
     card.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!g().playCard()) { card.classList.remove("denied"); void card.offsetWidth; card.classList.add("denied"); } });
-    $("#btn-menu").addEventListener("pointerdown", (e) => { e.preventDefault(); this.menus.openPause(); });
+    // Open on release (click), not on touch-down: opening on touch-down put the menu's ✕ under your
+    // finger, so lifting it closed the menu again straight away.
+    $("#btn-menu").addEventListener("click", () => this.menus.openPause());
+    // Tapping your health/level panel goes straight to the skill tree (handy when you have points to spend).
+    $(".stat-panel").addEventListener("click", () => this.menus.openPause("skills"));
     $("#minimap").addEventListener("pointerdown", (e) => { e.preventDefault(); this.toggleBigMap(); });
     $("#map-backdrop").addEventListener("pointerdown", (e) => { e.preventDefault(); this.toggleBigMap(false); });
   }
