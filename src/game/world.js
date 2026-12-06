@@ -3,6 +3,7 @@ import { FLOOR } from "../world/dungeon.js";
 import { makeRng } from "./rng.js";
 import { disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
+import { buildWallDecor } from "./walldecor.js";
 
 export const TILE = 2; // world units per tile
 
@@ -228,6 +229,11 @@ export class Level {
       r.scale.setScalar(0.5 + rng()); r.rotation.set(rng() * 3, rng() * 3, 0);
       this.group.add(r);
     }
+
+    // Moss, ivy, hanging strands, damp streaks, mushrooms and cobwebs on the walls.
+    let density = 1;
+    try { if (localStorage.getItem("ashen-depths-gfx") === "low") density = 0.55; } catch { /* ignore */ }
+    this.decor = buildWallDecor(this.group, { walls, isFloor, rng: makeRng((m.seed || 7) * 7 + 3), torches: this.torches, floor: m.floor || 1, TILE, density });
 
     // Boss gates (raised once you enter the boss room).
     if (m.gates.length) {
