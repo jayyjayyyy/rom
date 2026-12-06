@@ -652,6 +652,11 @@ export class Avatar {
       this.actions.idle = hold;
     }
     if (this.actions.attack) { this.actions.attack.setLoop(THREE.LoopOnce); this.actions.attack.clampWhenFinished = false; }
+    // No clips at all (e.g. Meshy's Smart Rig for spiders and other creatures): sway the bones in code.
+    if (!gltf.animations.length) {
+      this.wiggle = [];
+      model.traverse((o) => { if (o.isBone && o.parent?.isBone) this.wiggle.push({ b: o, x: o.rotation.x, z: o.rotation.z, ph: this.wiggle.length * 0.9 }); });
+    }
     this.current = null;
     this.play("idle");
     // Measure the posed, skinned model (not the raw mesh): Meshy rigs can sit under a 0.01-scaled
@@ -688,6 +693,10 @@ export class Avatar {
     if (this.mixer) {
       this.mixer.update(dt);
       if (this.swingT <= 0) this.play(moving ? "run" : "idle");
+      if (this.wiggle) {
+        const amp = moving ? 0.22 : 0.05, sp = moving ? 13 : 2.5;
+        for (const w of this.wiggle) { w.b.rotation.x = w.x + Math.sin(t * sp + w.ph) * amp; w.b.rotation.z = w.z + Math.cos(t * sp + w.ph) * amp * 0.5; }
+      }
       // No attack clip: a quick forward lunge so attacks still read on screen.
       if (!this.actions.attack) this.body.rotation.x = this.swingT > 0 ? Math.sin((1 - this.swingT / 0.3) * Math.PI) * 0.35 : 0;
     } else if (this.parts) {

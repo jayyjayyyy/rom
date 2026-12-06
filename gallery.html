@@ -39,7 +39,7 @@ const cells = keys.map((key) => {
   scene.add(new THREE.HemisphereLight(0x9a8a7c, 0x140e0c, 0.9));
   const sun = new THREE.DirectionalLight(0xffd8b0, 0.8); sun.position.set(3, 6, 5); scene.add(sun);
   const pl = new THREE.PointLight(0xffb878, 25, 12, 1.4); pl.position.set(-2, 4, 3); scene.add(pl);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 32), new THREE.MeshStandardMaterial({ map: tex.floor, color: 0x6a625a }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 32), new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, color: 0x8a827a }));
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
   const h = H[key] || 1.85;
   const av = new Avatar(key, h); scene.add(av.root);
