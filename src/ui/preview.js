@@ -16,7 +16,7 @@ export class HeroPreview {
     this.scene.add(new THREE.HemisphereLight(0xd8c8b8, 0x2a1e18, 1.8));
     const key = new THREE.DirectionalLight(0xffe0c0, 2.4); key.position.set(2, 4, 4); this.scene.add(key);
     const rim = new THREE.PointLight(0xff7a2a, 30, 10, 1.4); rim.position.set(-2, 2.5, -2); this.scene.add(rim);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.4, 0.12, 40), new THREE.MeshStandardMaterial({ map: textures().floor, color: 0x6a625a, roughness: 0.9 }));
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.4, 0.12, 40), new THREE.MeshStandardMaterial({ map: textures().floor.map, normalMap: textures().floor.normalMap, color: 0x8a827a, roughness: 0.9 }));
     disc.position.y = -0.06; this.scene.add(disc);
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
     this.clock = new THREE.Clock();
