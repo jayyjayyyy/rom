@@ -311,6 +311,35 @@ BUILDERS.ghoul = () => {
   return b;
 };
 
+// ======================= chests =======================
+function chestModel(alive) {
+  const wood = mat(0x6a4426, { roughness: 0.8 }), band = metal(0x9a8a58, 0.45);
+  const group = pivot(null), body = pivot(group);
+  put(body, G.box(0.9, 0.42, 0.6), wood, [0, 0.33, 0]);
+  for (const x of [-0.32, 0.32]) put(body, G.box(0.08, 0.44, 0.64), band, [x, 0.33, 0]);
+  // The lid hinges at the back. The pivot is turned around so a positive tilt lifts the front.
+  const jaw = pivot(body, [0, 0.54, -0.3], [0, PI, 0]);
+  put(jaw, G.box(0.9, 0.2, 0.6), wood, [0, 0.1, -0.3]);
+  for (const x of [-0.32, 0.32]) put(jaw, G.box(0.08, 0.22, 0.64), band, [x, 0.1, -0.3]);
+  put(jaw, G.box(0.12, 0.12, 0.04), band, [0, 0.02, -0.62]); // lock
+  if (alive) {
+    const tooth = mat(0xf0e8d0);
+    for (let i = 0; i < 8; i++) { put(body, G.cone(0.035, 0.12, 4), tooth, [-0.38 + i * 0.11, 0.6, 0.26], [PI, 0, 0]); put(jaw, G.cone(0.035, 0.12, 4), tooth, [-0.38 + i * 0.11, -0.04, -0.56]); }
+    put(body, G.box(0.3, 0.04, 0.42), mat(0xb0303a, { roughness: 0.5 }), [0, 0.56, 0.08]); // tongue
+    for (const s of [-1, 1]) put(jaw, G.sph(0.05, 8, 6), glow(0xffd23a, 3), [s * 0.2, 0.14, -0.6]);
+    const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sz], i) => {
+      const l = pivot(body, [sx * 0.34, 0.14, sz * 0.2]);
+      l.userData.phase = i % 2 ? PI : 0;
+      put(l, G.cone(0.05, 0.22, 5), wood, [0, -0.08, 0], [PI, 0, 0]);
+      return l;
+    });
+    return { group, body, jaw, legs, head: body, hand: null, stride: 16 };
+  }
+  return { group, body, jaw, head: body, hand: null };
+}
+BUILDERS.chest = () => chestModel(false);
+BUILDERS.mimic = () => chestModel(true);
+
 // ======================= mini-bosses =======================
 BUILDERS.miniboss_brute = () => {
   const b = BUILDERS.skeleton(0xcfc5ae, 0xff5a1a, 1.35);

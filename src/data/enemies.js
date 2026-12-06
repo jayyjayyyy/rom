@@ -8,6 +8,8 @@ export const MOBS = {
   archer: { name: "Husk Archer", hp: 26, atk: 8, def: 1, speed: 3.6, radius: 0.5, ai: "archer", range: 11, keep: 7, cd: 2.0, aim: 0.55, xp: 11, gold: [4, 8], color: 0x8a7a5a, height: 1.75, minFloor: 2, weight: 2 },
   ogre: { name: "Chained Ogre", hp: 95, atk: 15, def: 4, speed: 2.4, radius: 0.85, ai: "heavy", range: 2.6, cd: 2.6, windup: 0.85, xp: 22, gold: [8, 14], color: 0x7a7468, height: 2.4, minFloor: 3, weight: 1.5 },
   stalker: { name: "Shadow Stalker", hp: 30, atk: 11, def: 1, speed: 4.2, radius: 0.5, ai: "stalker", range: 1.5, lunge: 6.5, cd: 3.2, xp: 14, gold: [5, 10], color: 0x1a1424, height: 1.8, minFloor: 4, weight: 1.5 },
+  // Never spawns on its own: hides in chests.
+  mimic: { name: "Mimic", hp: 80, atk: 13, def: 3, speed: 5.2, radius: 0.6, ai: "melee", range: 1.8, cd: 1.0, xp: 30, gold: [20, 30], color: 0x6a4426, height: 1.1, minFloor: 999, weight: 0 },
   lich: { name: "Lich", hp: 42, atk: 9, def: 2, speed: 2.6, radius: 0.55, ai: "caster", range: 9, keep: 6.5, cd: 2.2, summonEvery: 9, xp: 15, gold: [6, 12], color: 0x5b3d8a, height: 2.0, minFloor: 2, weight: 2 },
 };
 

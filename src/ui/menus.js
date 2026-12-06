@@ -4,6 +4,7 @@ import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, itemName, upgra
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
+import { ASH_MODS } from "../data/floor.js";
 import { HeroPreview } from "./preview.js";
 
 const $ = (s) => document.querySelector(s);
@@ -130,7 +131,7 @@ export class Menus {
     const ch = this.game.char, st = computeStats(ch, this.game.player.buffs);
     const rows = [["Class", CLASSES[ch.classId].name], ["Level", `${ch.level} (${ch.xp} / ${xpToNext(ch.level)} XP)`], ["Health", `${Math.ceil(ch.hp)} / ${st.hp}`], ["MP", `${Math.floor(ch.mp)} / ${st.mp}`],
       ["Attack", st.atk.toFixed(1)], ["Defense", st.def.toFixed(1)], ["Crit chance", `${st.crit.toFixed(1)}%`], ["Speed", st.speed.toFixed(2)],
-      ["Gold", ch.gold], ["Embers", ch.embers || 0], ["Floor", this.game.floor], ["Enemies defeated", ch.kills]];
+      ["Gold", ch.gold], ["Embers", ch.embers || 0], ["Floor", this.game.floor], ["Ash level", `${ch.ash || 0}${this.game.ashMods?.length ? ` (${this.game.ashMods.map((m) => `${ASH_MODS[m].name}: ${ASH_MODS[m].desc}`).join("; ")})` : ""}`], ["Enemies defeated", ch.kills]];
     const q = this.game.quality;
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       <div class="slot-label">Graphics</div>

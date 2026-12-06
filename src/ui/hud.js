@@ -143,6 +143,8 @@ export class Hud {
     this.text("#hud-floor", game.floor);
     this.text("#hud-gold", ch.gold);
     this.text("#hud-embers", ch.embers || 0);
+    const ash = this.el$("#hud-ash"), mods = game.ashMods?.length || 0;
+    this.put(ash, "ash", mods, (n) => { ash.classList.toggle("hidden", !n); ash.textContent = `☁ Ash ${n}`; });
     this.drawCard(game);
     const vig = this.el$("#vignette");
     this.put(vig, "low", ch.hp / st.hp < 0.3 && !game.player.dead, (on) => vig.classList.toggle("low", on));
