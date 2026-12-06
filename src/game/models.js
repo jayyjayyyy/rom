@@ -589,6 +589,16 @@ export const VISUAL_SCALE = 1.25;
 
 // ======================= animation =======================
 // One character in the world.
+// Ultra graphics: metal parts reflect a soft studio light. null turns it off.
+let metalEnv = null;
+export function setMetalEnv(tex) { metalEnv = tex; }
+export function applyMetalEnv(m) {
+  if (!m.isMeshStandardMaterial || (m.metalness ?? 0) < 0.35) return;
+  const want = metalEnv;
+  if (m.envMap === want) return;
+  m.envMap = want; m.envMapIntensity = 0.9; m.needsUpdate = true;
+}
+
 export class Avatar {
   constructor(key, height, { golden = false } = {}) {
     this.root = new THREE.Group();
@@ -613,7 +623,9 @@ export class Avatar {
     // Give every avatar its own materials so hit flashes and gold paint don't leak to others.
     this.root.traverse((o) => {
       if (!o.isMesh) return;
+      o.castShadow = true; // only used on Ultra graphics
       o.material = o.material.clone();
+      applyMetalEnv(o.material);
       if (golden) {
         const glowy = o.material.emissiveIntensity > 1;
         o.material.color.set(glowy ? 0xffffff : 0xffc83a);

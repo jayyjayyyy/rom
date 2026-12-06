@@ -141,7 +141,7 @@ export class Menus {
     const q = this.game.quality;
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       <div class="slot-label">Graphics</div>
-      <div class="potion-row"><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
+      <div class="potion-row"><button class="btn small ${q === "ultra" ? "primary" : ""}" data-gfx="ultra">Ultra (real shadows, sharpest)</button><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
       <div class="slot-label">Sound effects</div>
       <div class="potion-row">${VOLUME_LEVELS.map(([n, v]) => `<button class="btn small ${Math.abs(sfx.vol - v) < 0.01 ? "primary" : ""}" data-vol="${v}">${n}</button>`).join("")}</div>
       <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities. Keyboard: WASD, Space, 1-3, Q/E potions, F interact, Tab menu${ch.classId === "jester" ? ", R play card" : ""}.</p>

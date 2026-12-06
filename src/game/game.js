@@ -3,6 +3,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
@@ -13,9 +14,10 @@ import { computeStats, gainXp, abilityPower } from "./progression.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
 import { recordFeat } from "./feats.js";
 import { Level, TILE } from "./world.js";
-import { Avatar } from "./models.js";
+import { Avatar, setMetalEnv, applyMetalEnv } from "./models.js";
 import { Fx } from "./fx.js";
 import { disposeObject } from "./dispose.js";
+import { setTextureSharpness } from "./textures.js";
 import { makeRng, randInt, pick } from "./rng.js";
 import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX } from "./sfx.js";
 
@@ -67,8 +69,14 @@ export class Game {
     this.scene.add(new THREE.HemisphereLight(0x9a8a7c, 0x140e0c, 0.7));
     const sun = new THREE.DirectionalLight(0xffd8b0, 0.5); sun.position.set(6, 20, 8); this.scene.add(sun);
     this.playerLight = new THREE.PointLight(0xffb878, 30, 20, 1.4); this.scene.add(this.playerLight);
+    // Ultra: the light you carry casts real shadows from you, enemies, walls and pillars.
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.playerLight.shadow.mapSize.set(1024, 1024);
+    this.playerLight.shadow.camera.near = 0.3; this.playerLight.shadow.camera.far = 20;
+    this.playerLight.shadow.bias = -0.004; this.playerLight.shadow.normalBias = 0.03;
+    // The 4 nearest torches light the room (8 on Ultra; the extra 4 are only in the scene on Ultra).
     this.torchLights = [];
-    for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xff8a3a, 0, 14, 1.6); this.scene.add(l); this.torchLights.push(l); }
+    for (let i = 0; i < 8; i++) { const l = new THREE.PointLight(0xff8a3a, 0, 14, 1.6); if (i < 4) this.scene.add(l); this.torchLights.push(l); }
 
     // Glow (bloom) on fire, magic, eyes and projectiles. Turned off on the Low graphics setting.
     this.composer = new EffectComposer(this.renderer);
@@ -77,6 +85,7 @@ export class Game {
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.quality = loadQuality();
+    this.applyQuality();
 
     this.fx = new Fx(this.scene);
     this.input = { x: 0, z: 0, attack: false };
@@ -91,19 +100,48 @@ export class Game {
   setQuality(q) {
     this.quality = q;
     try { localStorage.setItem("ashen-depths-gfx", q); } catch { /* ignore */ }
+    this.applyQuality();
     this.resize();
+  }
+
+  // Ultra on top of High: real shadows, smoothed edges, metal reflections, 8 torch lights, sharper textures.
+  applyQuality() {
+    const ultra = this.quality === "ultra";
+    if (this.renderer.shadowMap.enabled !== ultra) {
+      this.renderer.shadowMap.enabled = ultra;
+      // Materials compiled without shadows need rebuilding to pick them up (and the other way round).
+      this.scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+    }
+    this.playerLight.castShadow = ultra;
+    this.torchLights.forEach((l, i) => { if (i >= 4) { if (ultra) this.scene.add(l); else this.scene.remove(l); } });
+    if (ultra && !this.envMap) {
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      this.envMap = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      pm.dispose();
+    }
+    // Reflections only on metal (armor, blades, gates), so the stone keeps its dark dungeon look.
+    setMetalEnv(ultra ? this.envMap : null);
+    this.scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) applyMetalEnv(m); });
+    // Anti-aliasing: the glow pass draws off-screen, so smooth edges have to be turned on there.
+    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      const n = ultra ? 4 : 0;
+      if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
+    }
+    setTextureSharpness(ultra ? this.renderer.capabilities.getMaxAnisotropy() : 4);
   }
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    const high = this.quality === "high";
-    const pr = Math.min(window.devicePixelRatio || 1, high ? 1.75 : 1);
+    const high = this.quality !== "low", ultra = this.quality === "ultra";
+    const pr = Math.min(window.devicePixelRatio || 1, ultra ? 2.5 : high ? 1.75 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
     // Bloom works at half resolution; it's a soft glow, so that's plenty and much cheaper on phones.
-    this.bloom.resolution.set(Math.round((w * pr) / 2), Math.round((h * pr) / 2));
+    // (Ultra runs it at full resolution.)
+    const bk = ultra ? 1 : 2;
+    this.bloom.resolution.set(Math.round((w * pr) / bk), Math.round((h * pr) / bk));
     this.camera.aspect = w / h;
     // Portrait screens see less sideways, so pull the camera back a bit.
     const k = w < h ? 1.5 : 1;
@@ -264,7 +302,7 @@ export class Game {
     if (!this.paused && this.level) this.update(dt);
     this.watchFrameRate(dt);
     if (this.level) this.updateCamera(dt);
-    if (this.quality === "high") this.composer.render(dt);
+    if (this.quality !== "low") this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     if (this.level) this.ui.frame(this, dt);
   }
@@ -280,16 +318,17 @@ export class Game {
   queueBasic() { this.basicBuffer = 0.25; }
   queueAbility(id) { if (!this.useAbility(id)) { const left = this.player?.cds[id] || 0; if (left > 0 && left < 0.35) { this.abilityBuffer = { id, t: 0.35 }; return true; } return false; } return true; }
 
-  // If High graphics can't keep up on this phone, drop to Low once (and say so).
+  // If Ultra or High graphics can't keep up on this phone, step down once (and say so).
   watchFrameRate(dt) {
-    if (this.quality !== "high" || this.paused || !this.level || this.autoLowered) { this.slowFrames = 0; this.frameSamples = 0; return; }
+    if (this.quality === "low" || this.paused || !this.level || this.autoLowered) { this.slowFrames = 0; this.frameSamples = 0; return; }
     this.frameSamples = (this.frameSamples || 0) + 1;
     this.slowFrames = (this.slowFrames || 0) + (dt > 1 / 40 ? 1 : 0);
     if (this.frameSamples >= 240) {
       if (this.slowFrames > 150 && this.time > 6) {
         this.autoLowered = true;
-        this.setQuality("low");
-        this.ui.toast("Switched to Low graphics for smoother play (Menu → Character)");
+        const down = this.quality === "ultra" ? "high" : "low";
+        this.setQuality(down);
+        this.ui.toast(`Switched to ${down === "high" ? "High" : "Low"} graphics for smoother play (Menu → Character)`);
       }
       this.frameSamples = 0; this.slowFrames = 0;
     }

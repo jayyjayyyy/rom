@@ -173,6 +173,12 @@ function makeCap(size, seed) {
 }
 
 let cache;
+// Texture filtering: higher keeps the floor and walls sharp when seen at an angle.
+export function setTextureSharpness(n) {
+  const t = textures();
+  for (const k of ["floor", "wall", "cap"]) for (const tx of [t[k].map, t[k].normalMap]) if (tx && tx.anisotropy !== n) { tx.anisotropy = n; tx.needsUpdate = true; }
+}
+
 export function textures() {
   if (cache) return cache;
   const floor = makeFloor(512, 1337);

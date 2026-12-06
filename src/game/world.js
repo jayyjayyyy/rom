@@ -151,6 +151,7 @@ export class Level {
       else col.setRGB(0.82 * v, 0.8 * v, 0.78 * v);
       floorMesh.setColorAt(k, col);
     });
+    floorMesh.receiveShadow = true;
     this.group.add(floorMesh);
     const grout = new THREE.Mesh(new THREE.PlaneGeometry(m.w * TILE, m.h * TILE), new THREE.MeshBasicMaterial({ color: 0x050403 }));
     grout.rotation.x = -Math.PI / 2; grout.position.set((m.w * TILE) / 2, -0.15, (m.h * TILE) / 2);
@@ -168,6 +169,7 @@ export class Level {
       else col.setRGB(1.0 * v, 0.97 * v, 0.95 * v);
       wallMesh.setColorAt(k, col);
     });
+    wallMesh.castShadow = wallMesh.receiveShadow = true;
     this.group.add(wallMesh);
 
     // Stone pillars every few tiles along straight wall runs, half set into the wall, for some architecture.
@@ -194,6 +196,7 @@ export class Level {
         dummy.position.set(px, 0.17, pz); dummy.updateMatrix(); plinth.setMatrixAt(k * 2, dummy.matrix);
         dummy.position.set(px, 3.1, pz); dummy.updateMatrix(); plinth.setMatrixAt(k * 2 + 1, dummy.matrix);
       });
+      pillars.castShadow = plinth.castShadow = true;
       this.group.add(pillars, plinth);
     }
 
