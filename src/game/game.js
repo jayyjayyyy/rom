@@ -15,6 +15,7 @@ import { recordFeat } from "./feats.js";
 import { Level, TILE } from "./world.js";
 import { Avatar } from "./models.js";
 import { Fx } from "./fx.js";
+import { SoundSystem } from "./audio.js";
 import { disposeObject } from "./dispose.js";
 import { makeRng, randInt, pick } from "./rng.js";
 
@@ -78,6 +79,7 @@ export class Game {
     this.quality = loadQuality();
 
     this.fx = new Fx(this.scene);
+    this.sfx = new SoundSystem();
     this.input = { x: 0, z: 0, attack: false };
     this.paused = true;
     this.time = 0;
@@ -118,6 +120,7 @@ export class Game {
     this.runSeed = (Math.random() * 1e9) | 0;
     this.enterFloor(char.floor);
     this.paused = false;
+    this.sfx.start();
   }
 
   enterFloor(n) {
@@ -130,6 +133,7 @@ export class Game {
     this.rng = makeRng(this.runSeed + n * 7 + 3);
     this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {}; this.souls = []; this.emberPile = null;
     this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.bossHitTaken = false;
+    this.sfx?.setMood("calm");
     this.ui.setBoss(null);
 
     const p = this.player = {
@@ -412,6 +416,7 @@ export class Game {
       this.boss.asleep = false; this.boss.aggro = true; this.boss.actionCd = 1.8;
       this.ui.setBoss(this.boss);
       this.ui.banner(this.boss.name, "The doors slam shut behind you!");
+      this.sfx.play("door"); this.sfx.play("roar"); this.sfx.setMood("boss"); this.sfx.vibrate(150);
       this.shake = 0.4;
     }
   }
@@ -437,6 +442,7 @@ export class Game {
     this.char.floor = this.floor;
     const ok = saveGame(this.char);
     this.fx.ring(this.level.bonfire.pos, 4, 0xffa040, 0.8);
+    this.sfx.play("fire");
     this.ui.toast(ok ? "Rested. Health and MP restored. Progress saved." : "Rested, but saving failed on this device.");
   }
 
@@ -500,6 +506,7 @@ export class Game {
       switch (e.type) {
         case "melee": {
           const hits = e.hits || 1;
+          this.sfx.play("swing");
           for (let h = 0; h < hits; h++) {
             this.later(h * (e.interval || 0.1), () => {
               if (p.dead) return;
@@ -520,6 +527,7 @@ export class Game {
         }
         case "proj": {
           const n = e.count || 1;
+          this.sfx.play(e.radius ? "magic" : "shoot");
           for (let i = 0; i < n; i++) {
             const off = n > 1 ? THREE.MathUtils.degToRad(-e.spread / 2 + (e.spread * i) / (n - 1)) : 0;
             const c = Math.cos(off), s = Math.sin(off);
@@ -529,6 +537,7 @@ export class Game {
           break;
         }
         case "aoe": {
+          this.sfx.play("magic");
           let pos = p.pos.clone();
           if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
           this.spawnZone({ owner: "player", pos, radius: e.radius, delay: e.delay || 0, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: e, color: e.color || 0xffffff });
@@ -557,9 +566,11 @@ export class Game {
           this.char.hp = Math.min(st.hp, this.char.hp + amt);
           this.ui.floater(p.pos, `+${Math.round(amt)}`, "heal");
           this.fx.ring(p.pos, 2, 0x6aff8a, 0.5);
+          this.sfx.play("heal");
           break;
         }
         case "summon":
+          this.sfx.play("magic");
           for (let i = 0; i < e.count; i++) this.spawnAlly(e.kind, e.duration);
           break;
         case "trap": {
@@ -620,6 +631,7 @@ export class Game {
     if (kind === "mp" && ch.mp >= st.mp) return this.ui.toast("MP is already full");
     ch.potions[kind]--;
     p.potionCd = 1;
+    this.sfx.play("heal");
     if (kind === "hp") { const a = st.hp * POTIONS.hp.restore; ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
     else { const a = st.mp * POTIONS.mp.restore; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
   }
@@ -683,6 +695,7 @@ export class Game {
       this.fx.ring(p.pos, 2, 0xffe14a, 0.5);
     }
     p.hand.shift();
+    this.sfx.play("card");
     if (C) this.ui.cardPlayed?.(card);
     return true;
   }
@@ -805,6 +818,7 @@ export class Game {
     const marked = e.mark > 0 ? MARK_BONUS : 1;
     const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 : crit ? 1.75 : 1) * marked * (50 / (50 + e.defn)));
     if (weak) this.fx.sparks(V(e.pos.x, e.pos.z), 0xffe060, 8, 6);
+    this.sfx.play(crit ? "crit" : "hit");
     e.hp -= dmg;
     e.aggro = true; e.asleep = false;
     e.avatar.flash(crit ? 0xffe060 : 0xffffff);
@@ -852,6 +866,7 @@ export class Game {
     p.avatar.flash(0xff2020, 0.15);
     this.ui.floater(p.pos, Math.round(dmg), "hurt");
     this.ui.hurt();
+    this.sfx.play("hurt", 0.1); this.sfx.vibrate(dmg > this.stats.hp * 0.15 ? 90 : 35);
     if (p.invisible > 0) p.invisible = 0;
     if (this.char.hp <= 0) this.die();
   }
@@ -859,6 +874,7 @@ export class Game {
   die() {
     const p = this.player;
     this.char.hp = 0; p.dead = true;
+    this.sfx.play("death"); this.sfx.vibrate([80, 60, 220]); this.sfx.setMood("calm");
     if (this.bossLocked && !this.bossDead) this.announceUnlocks(recordFeat("bossDeaths"));
     // Embers you were carrying since your last rest stay on this floor. Reach it again to get them back.
     // Die again first and they're gone for good.
@@ -870,6 +886,7 @@ export class Game {
 
   killEnemy(e) {
     e.dying = true;
+    this.sfx.play(e.kind === "mob" ? "kill" : "boom");
     this.fx.sparks(V(e.pos.x, e.pos.z), e.golden ? 0xffd040 : 0xbfb6a8, e.kind === "mob" ? 10 : 30, e.kind === "mob" ? 6 : 10);
     e.avatar.dispose(); disposeObject(e.bar);
     if (e.weakMesh) disposeObject(e.weakMesh);
@@ -881,11 +898,12 @@ export class Game {
     ch.gold += gold;
     this.ui.floater(e.pos, `+${gold}g`, "gold", 0.6);
     const embers = this.emberDrop(e);
-    if (embers) { ch.embers = (ch.embers || 0) + embers; this.ui.floater(e.pos, `+${embers} ✹`, "ember", 1.2); }
+    if (embers) { ch.embers = (ch.embers || 0) + embers; this.ui.floater(e.pos, `+${embers} ✹`, "ember", 1.2); this.sfx.play("ember", 0.08); }
     if (e.golden) this.announceUnlocks(recordFeat("goldenKills"));
     if (ch.classId === "deathknight" && e.kind !== "boss") this.dropSoul(e.pos);
     const lv = gainXp(ch, e.xp);
     if (lv) {
+      this.sfx.play("level");
       this.ui.banner(`Level ${ch.level}!`, `+${lv} skill point${lv > 1 ? "s" : ""} · open the menu to spend`);
       this.fx.ring(this.player.pos, 3, 0xffd040, 0.8);
     }
@@ -921,6 +939,7 @@ export class Game {
     this.dropItem(spot, Math.random() < 0.12 ? "legendary" : Math.random() < 0.5 ? "epic" : "rare");
     this.char.potions.hp++;
     this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
+    this.sfx.play("victory"); this.sfx.setMood("calm");
     // Clear out leftover summons.
     for (const x of [...this.enemies]) if (x.summoned) { x.exploded = true; this.killEnemy(x); }
   }
@@ -953,6 +972,7 @@ export class Game {
       disposeObject(pk.mesh);
       this.pickups.splice(i, 1);
       this.ui.itemToast(pk.item);
+      this.sfx.play(pk.item.rarity === "epic" || pk.item.rarity === "legendary" ? "rare" : "item");
     }
   }
 
@@ -1050,7 +1070,7 @@ export class Game {
         e.t -= dt;
         e.avatar.flash(0xffaa00, 0.05);
         if (e.t <= 0) {
-          this.fx.ring(e.pos, def.blast, 0xff6a1a, 0.4); this.fx.sparks(V(e.pos.x, e.pos.z), 0xff8a2a, 16, 9); this.shake = 0.2;
+          this.fx.ring(e.pos, def.blast, 0xff6a1a, 0.4); this.fx.sparks(V(e.pos.x, e.pos.z), 0xff8a2a, 16, 9); this.shake = 0.2; this.sfx.play("boom");
           if (dist2(e.pos, p.pos) < def.blast + p.r) this.hurtPlayer(e.atk, e);
           this.hurtAlliesNear(e.pos, def.blast, e.atk);
           e.exploded = true; this.killEnemy(e);
@@ -1109,7 +1129,7 @@ export class Game {
         e.t -= dt;
         if (e.t <= 0) {
           e.state = "idle";
-          this.fx.ring(e.pos, def.range, 0xc8a070, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15);
+          this.fx.ring(e.pos, def.range, 0xc8a070, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0xa08060, 12, 7); this.shake = Math.max(this.shake || 0, 0.15); this.sfx.play("slam");
           if (dist2(e.pos, p.pos) < def.range + p.r) this.hurtPlayer(e.atk, e);
           this.hurtAlliesNear(e.pos, def.range, e.atk);
         }
@@ -1169,6 +1189,7 @@ export class Game {
     if (!e.aggro) return false;
     if (boss && !e.enraged && e.hp < e.maxHp * 0.5) {
       e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
+      if (boss) { this.sfx.play("roar"); this.sfx.setMood("enraged"); }
       e.speed *= 1.2;
     }
     const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
@@ -1201,7 +1222,7 @@ export class Game {
         e.t -= dt;
         if (e.t <= 0) {
           const R = boss ? 5 : 4;
-          this.fx.ring(e.pos, R, 0xffa060, 0.45); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35;
+          this.fx.ring(e.pos, R, 0xffa060, 0.45); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 20, 9); this.shake = 0.35; this.sfx.play("slam");
           if (dist2(e.pos, p.pos) < R + p.r) this.hurtPlayer(e.atk * 1.7, e);
           this.hurtAlliesNear(e.pos, R, e.atk * 1.7);
           e.state = "chase"; e.actionCd = pace;
@@ -1291,6 +1312,7 @@ export class Game {
           this.fx.beam(e.pos, p.pos, 0xd8e0f0); this.fx.sparks(V(p.pos.x, p.pos.z), 0xc0c8d8, 12, 6); this.shake = 0.3;
           this.hurtPlayer(e.atk * 0.5, e);
           this.ui.toast("Chained! The Warden drags you in.");
+          this.sfx.play("chain"); this.sfx.vibrate(120);
           e.state = "slam_wind"; e.t = 0.9; this.later(0.6, () => !e.dying && e.avatar.attack()); this.fx.telegraph(e.pos, 5, 0.9);
         }
         return false;
@@ -1428,6 +1450,7 @@ export class Game {
         e.state = "pull_wind"; e.t = 0.9; e.beamT = 0;
         e.avatar.flash(0x9aa4b8, 0.9);
         this.ui.toast("The Warden readies its chain. Dodge!");
+        this.sfx.play("chain");
         this.later(0.55, () => !e.dying && e.avatar.attack());
         break;
       }

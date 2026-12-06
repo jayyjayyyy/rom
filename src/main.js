@@ -18,6 +18,7 @@ hud.bind(game, menus);
 // Pause when the app goes to the background.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && game.char && !menus.open && !game.player?.dead) menus.openPause();
+  game.sfx.suspend(document.hidden);
 });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
