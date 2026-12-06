@@ -31,6 +31,7 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
   - **Jester, Chaos Deck:** draws a card every 6 seconds (up to 3). Tap the card button (or R) to play the oldest one: **Swap** (trade places with an enemy and stun it), **Wild Card** (usually a 6-second buff, sometimes a curse), **Joker** (nearby enemies fight each other) or **Fool's Luck** (for 20 seconds a killing blow leaves you at 25% health).
   - **Ranger, Hunter's Mark:** wolf bites and trap hits mark enemies; marked enemies take 20% more damage for 4 seconds.
   - **Archer, Steady Aim & Weak Points:** stand still for a moment and the next arrow is a heavy piercing shot. Bosses and mini-bosses show a glowing weak point for 3 seconds every 9; arrows that land then always crit for extra damage.
+- **Mastery extras:** the Ranger's Trapper and Wayfinder masteries also unlock **Spike Trap** and **Smoke Bomb**. Each Jester mastery adds a card to the deck: **Ace of Blades**, **Mirror Image** (a decoy) and **Encore** (draw 2).
 - **Unlockable heroes:** Death Knight, Jester and Ranger start locked and open up through feats, kept even if you start a new game. Death Knight: die in a boss fight 10 times. Jester: defeat a golden enemy. Ranger: beat a floor boss without taking a hit in the fight.
 - **Leveling:** kill enemies for XP. Every level gives **1 skill point**.
 - **Skill trees:** each class has 3 branches with 5 skills each. Every skill raises one stat (health, MP, crit chance, defense or speed). Each branch also unlocks a **new attack** you can swap into any of your 3 ability slots, and can empower one of your starting abilities.
@@ -40,7 +41,7 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
   - **Shadow Stalker** (floor 4+): nearly invisible until it's close or hurt, then lunges at you along a purple line.
 - **Every floor:** a mini-boss in a random room, plus a boss in a random dead-end room. Walk into the boss room and the doors **lock** until the boss dies. Then the **teleporter** in the boss room takes you to the next floor.
 - **Bosses** (in this order, then they loop, stronger each time). Red shapes on the ground are incoming attacks, so get out of them. Below half health, bosses enrage.
-  - **The Iron Warden:** ground slams and charges. If you keep your distance, every 30 seconds it throws a chain and drags you in for a slam. Dodge (roll, blink or dash) as the chain fires to slip it.
+  - **The Iron Warden:** ground slams and charges; the ceiling drops rubble during the fight, and below half health its armor shatters. If you keep your distance, every 30 seconds it throws a chain and drags you in for a slam. Dodge (roll, blink or dash) as the chain fires to slip it.
   - **Grukk the Goblin King:** charges and calls goblins
   - **Lich Lord Morvane:** rings of bolts, a magic nova, raises skeletons
   - **Ugrath the Gaoler:** throws a chain hook; if it catches you, you're dragged in and slammed. Calls a Chained Ogre.
@@ -57,6 +58,19 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
   - **Grave Moth:** weak bites, but heals you a little every few seconds
 - **Golden enemies:** 35% chance per floor. Killing one gives either an **epic or legendary** item, or **1–2 skill points**.
 - **Every 5th floor:** a rest area with a **trader** (equipment, armor, accessories, health and MP potions; you can also sell gear) and a **bonfire**. Resting at the bonfire restores you and **saves**. If you quit or die, Continue brings you back to the last bonfire you rested at.
+- **Elite enemies:** some regular enemies spawn glowing with a trait: **Vampiric** (heals when it hits you), **Shielded** (a shield soaks damage until it breaks), **Explosive** (blows up when it dies) or **Swift**. More health, more loot, 3x embers.
+- **Ash Corruption ☁:** every floor you go down without resting raises your ash level. Every 2 levels adds a floor modifier (Thick Ash, Ember Rot, Restless Dead, Hardened, Volatile), each worth +25% embers. Resting at a bonfire clears it.
+- **Shrines:** one-time deals in some rooms. Blood (health for a skill point), Greed (half your gold for a rare+ item), Ember (a potion for embers) and Wrath (fight 2 elites for epic items).
+- **Chests:** 1-2 per floor with gold, embers and sometimes gear or a potion. Some are **Mimics**.
+- **Relics:** after every floor boss, choose 1 of 3 relics (11 in all), like Glass Crown, Phoenix Ash or Storm Sigil. See yours in the Character tab.
+- **Gear sets:** epic and legendary gear can belong to a set (Warden's Iron, Ashen Pyre, Gravebound, Windwalker). Wear 2 or 3 pieces for bonuses.
+- **Boss arenas:** most boss rooms have a hazard: falling rubble, spike rows across the room, or burning ash that closes in from the walls. The Warden, Colossus, Brood Tyrant and Ember King shatter their armor at half health.
+- **The trader** talks, and remembers. Hit him three times and find out what he really is.
+- **Lore notes:** scrolls on some floors tell what happened to the kingdom. Read them again in the Journal (Character tab).
+- **The end, and New Game+:** the Ember King guards floor 16. Beat him to start New Game+ with your level, gear, skills and relics against much stronger enemies, or keep descending.
+- **Daily Dungeon:** one map and one hero for everyone each day, with a score and your best for the day. It never touches your saved run.
+- **Achievements:** 18 to earn, listed on the title screen.
+- **Sound:** sound effects and music are made in code (no files), with vibration on Android. Toggle each in the Character tab.
 - **Embers ✹:** dropped by enemies (a few from regular enemies, more from mini-bosses, bosses and golden enemies). Spend them at the trader's **Reforge** tab: each reforge adds 8% to a weapon, armor or accessory's stats, up to +10, and costs more each level (rarer and deeper gear costs more too). If you die, the embers you picked up since your last rest stay near the start of the floor you died on. Get back there to collect them; die again first and they're gone.
 
 ### Controls
