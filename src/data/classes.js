@@ -59,9 +59,9 @@ export const CLASSES = {
     base: { hp: 100, mp: 80, atk: 12, def: 3, crit: 20, speed: 6.4 },
     basic: "juggled_dagger", abilities: ["knife_fan", "smoke_and_mirrors", "jack_in_the_box"],
     branches: [
-      { name: "Sleight of Hand", stat: "crit", upgrade: "knife_fan", unlock: "wild_card" },
-      { name: "Acrobatics", stat: "speed", upgrade: "smoke_and_mirrors", unlock: "confetti_cannon" },
-      { name: "Showstopper", stat: "hp", upgrade: "jack_in_the_box", unlock: "grand_finale" },
+      { name: "Sleight of Hand", stat: "crit", upgrade: "knife_fan", unlock: "wild_card", card: "ace" },
+      { name: "Acrobatics", stat: "speed", upgrade: "smoke_and_mirrors", unlock: "confetti_cannon", card: "mirror" },
+      { name: "Showstopper", stat: "hp", upgrade: "jack_in_the_box", unlock: "grand_finale", card: "encore" },
     ],
   },
   deathknight: {
@@ -82,8 +82,8 @@ export const CLASSES = {
     basic: "twin_blades", abilities: ["snare_trap", "call_wolf", "healing_herbs"],
     branches: [
       { name: "Beastmaster", stat: "hp", upgrade: "call_wolf", unlock: "alpha_pack" },
-      { name: "Trapper", stat: "def", upgrade: "snare_trap", unlock: "venom_blades" },
-      { name: "Wayfinder", stat: "speed", upgrade: "healing_herbs", unlock: "hunters_volley" },
+      { name: "Trapper", stat: "def", upgrade: "snare_trap", unlock: "venom_blades", mastery: "spike_trap" },
+      { name: "Wayfinder", stat: "speed", upgrade: "healing_herbs", unlock: "hunters_volley", mastery: "smoke_bomb" },
     ],
   },
 };
@@ -104,8 +104,12 @@ export const JESTER_CARDS = {
   wild: { name: "Wild Card", icon: "🃏", desc: "Usually a strong buff for 6s. Sometimes a curse." },
   joker: { name: "Joker", icon: "🤡", desc: "Nearby enemies attack each other for a few seconds." },
   luck: { name: "Fool's Luck", icon: "🍀", desc: "For 20s, a killing blow leaves you at 25% health instead." },
+  // Added to the deck by Jester skill-tree masteries.
+  ace: { name: "Ace of Blades", icon: "♠", desc: "Throw 12 piercing knives in every direction." },
+  mirror: { name: "Mirror Image", icon: "🪞", desc: "A decoy of you draws enemies for 6s." },
+  encore: { name: "Encore", icon: "🎭", desc: "Draw 2 more cards right away." },
 };
-export const CARD_ORDER = Object.keys(JESTER_CARDS);
+export const CARD_ORDER = ["swap", "wild", "joker", "luck"];
 
 // Builds the 15-node tree (3 branches x 5 tiers) for a class.
 // Tier 1: stat (3 ranks) · Tier 2: empower a starting ability (2 ranks)
@@ -128,8 +132,9 @@ function buildTree(classId) {
     add(3, { name: `${label} II`, maxRank: 3, stats: { [b.stat]: step * 1.5 }, desc: `+${fmt(b.stat, step * 1.5)} ${label} per rank` });
     add(4, { name: ABILITIES[b.unlock].name, maxRank: 1, stats: { [b.stat]: step }, unlock: b.unlock,
       desc: `New attack: ${ABILITIES[b.unlock].desc} Equip it in an ability slot. +${fmt(b.stat, step)} ${label}` });
-    add(5, { name: `${b.name} Mastery`, maxRank: 1, stats: { [b.stat]: step * 3 }, atkPct: 10,
-      desc: `+${fmt(b.stat, step * 3)} ${label} and +10% attack` });
+    const extra = b.mastery ? ` Also unlocks ${ABILITIES[b.mastery].name}: ${ABILITIES[b.mastery].desc}` : b.card ? ` Also adds the ${JESTER_CARDS[b.card].name} card to your deck: ${JESTER_CARDS[b.card].desc}` : "";
+    add(5, { name: `${b.name} Mastery`, maxRank: 1, stats: { [b.stat]: step * 3 }, atkPct: 10, unlock2: b.mastery, card: b.card,
+      desc: `+${fmt(b.stat, step * 3)} ${label} and +10% attack.${extra}` });
   });
   return nodes;
 }

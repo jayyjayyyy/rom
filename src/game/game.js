@@ -41,6 +41,8 @@ const ALLIES = {
   emberwisp: { speed: 6.5, dmg: 0.22, height: 1.0, color: 0xff8a3a, hpPct: 0.25, ranged: 8, shootCd: 1.1 },
   sentinel: { speed: 4.4, dmg: 0.16, height: 1.6, color: 0xb8aa98, hpPct: 0.9, taunt: 7 },
   gravemoth: { speed: 6.5, dmg: 0.12, height: 0.9, color: 0xc8b8ff, hpPct: 0.3, heal: 0.015 },
+  // Jester's Mirror Image card: stands still and pulls enemies onto itself.
+  decoy: { speed: 0, dmg: 0, height: 1.85, color: 0xff6ad5, hpPct: 0.6, taunt: 9, model: "player_jester" },
 };
 const SUMMON_RESPAWN = 12; // seconds before a fallen item summon comes back
 
@@ -687,7 +689,7 @@ export class Game {
   spawnAlly(kind, duration, power = 1) {
     const p = this.player;
     const cfg = ALLIES[kind] || ALLIES.wolf;
-    const av = new Avatar(kind, cfg.height);
+    const av = new Avatar(cfg.model || kind, cfg.height);
     const pos = p.pos.clone().add(V(rand(-1.2, 1.2), rand(-1.2, 1.2)));
     if (this.level.isWall(pos.x, pos.z)) pos.copy(p.pos);
     av.root.position.copy(pos); this.scene.add(av.root);
@@ -938,10 +940,12 @@ export class Game {
       // Chaos Deck: draw a card every few seconds, up to a full hand.
       if (p.hand.length < HAND_SIZE) {
         p.drawT -= dt;
-        if (p.drawT <= 0) { p.drawT = CARD_DRAW; p.hand.push(CARD_ORDER[Math.floor(Math.random() * CARD_ORDER.length)]); }
+        if (p.drawT <= 0) { p.drawT = CARD_DRAW; p.hand.push(this.drawCard()); }
       } else p.drawT = CARD_DRAW;
     }
   }
+
+  drawCard() { const deck = [...CARD_ORDER, ...(this.char.cards || [])]; return deck[Math.floor(Math.random() * deck.length)]; }
 
   // Jester: play the oldest card in hand.
   playCard() {
@@ -984,6 +988,19 @@ export class Game {
       }
       this.fx.ring(p.pos, 9, 0xff6ad5, 0.6);
       this.ui.floater(p.pos, n ? "Joker! They fight each other" : "Joker! (no one nearby)", "info");
+    } else if (card === "ace") {
+      this.runEffects([{ type: "proj", speed: 19, mult: 1.2, count: 12, spread: 330, range: 11, size: 0.3, pierce: true, color: 0xffe14a }], { x: p.face.x, z: p.face.z }, null, 1);
+      this.ui.floater(p.pos, "Ace of Blades!", "info");
+    } else if (card === "mirror") {
+      const d = this.spawnAlly("decoy", 6, 1);
+      d.pos.copy(p.pos); d.avatar.root.position.copy(p.pos);
+      for (const s2 of d.avatar.materials) { s2.m.transparent = true; s2.m.opacity = 0.6; }
+      p.invisible = 1; for (const en of this.enemies) if (en.kind === "mob") en.aggro = false;
+      this.ui.floater(p.pos, "Mirror Image!", "info");
+    } else if (card === "encore") {
+      for (let i = 0; i < 2; i++) p.hand.push(this.drawCard());
+      if (p.hand.length > HAND_SIZE + 1) p.hand.length = HAND_SIZE + 1;
+      this.ui.floater(p.pos, "Encore!", "info");
     } else if (card === "luck") {
       p.foolsLuck = 20;
       this.ui.floater(p.pos, "Fool's Luck: cheat death for 20s", "info");
@@ -1876,7 +1893,7 @@ export class Game {
         w.cd = w.shootCd; w.avatar.attack();
         const dx = target.pos.x - w.pos.x, dz = target.pos.z - w.pos.z, l = Math.hypot(dx, dz) || 1;
         this.spawnProjectile({ owner: "player", ally: true, pos: w.pos, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: {} });
-      } else if (target && w.cd <= 0) {
+      } else if (target && w.cd <= 0 && w.dmg > 0) {
         w.cd = 0.7; w.avatar.attack();
         this.hitEnemy(target, st.atk * w.dmg, {});
         if (w.kind === "wolf") this.markEnemy(target);

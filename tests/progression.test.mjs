@@ -2,7 +2,10 @@ import { newCharacter, gainXp, computeStats, learn, xpToNext, equipAbility, avai
 import { CLASS_ORDER, skillTree } from "../src/data/classes.js";
 import { ABILITIES } from "../src/data/abilities.js";
 import { makeItem, SUMMONS, traitText, upgradeCost, upgradeItem, MAX_UPGRADE, itemName } from "../src/data/items.js";
-import { LOCKED, recordFeat, isUnlocked, featProgress, loadFeats } from "../src/game/feats.js";
+import { LOCKED, recordFeat, isUnlocked, featProgress, loadFeats, trackStat, achievementList, dailySeed } from "../src/game/feats.js";
+import { RELIC_IDS, relicChoices } from "../src/data/relics.js";
+import { SETS, setCounts } from "../src/data/items.js";
+import { BOSSES, bossForFloor, FINAL_FLOOR } from "../src/data/enemies.js";
 import { JESTER_CARDS, CARD_ORDER, PASSIVES } from "../src/data/classes.js";
 import { makeRng } from "../src/game/rng.js";
 
@@ -82,6 +85,43 @@ for (const id of CLASS_ORDER) {
   check(recordFeat("flawlessBoss", mem)[0] === "ranger", "flawless boss unlocks Ranger");
   check(!recordFeat("flawlessBoss", mem).length, "unlocks only announce once");
   for (const id of Object.keys(LOCKED)) check(CLASS_ORDER.includes(id), `${id} is a real class`);
+}
+// Mastery nodes add extra abilities (Ranger) and cards (Jester).
+{
+  const r = newCharacter("ranger"); r.skillPoints = 40;
+  for (const id of ["1-1", "1-2", "1-3", "1-4", "1-5", "2-1", "2-2", "2-3", "2-4", "2-5"]) learn(r, id);
+  check(availableAbilities(r).includes("spike_trap") && availableAbilities(r).includes("smoke_bomb"), "Ranger masteries unlock Spike Trap and Smoke Bomb");
+  const j = newCharacter("jester"); j.skillPoints = 40;
+  for (const b of [0, 1, 2]) for (const t of [1, 2, 3, 4, 5]) learn(j, `${b}-${t}`);
+  check(["ace", "mirror", "encore"].every((c) => j.cards?.includes(c) && JESTER_CARDS[c]), `Jester masteries add 3 cards (${j.cards})`);
+}
+// Relics: 3 distinct choices you don't own; none left when all are owned.
+{
+  const c = relicChoices(["glass_crown"], makeRng(4));
+  check(c.length === 3 && new Set(c).size === 3 && !c.includes("glass_crown"), "3 new relic choices");
+  check(relicChoices(RELIC_IDS).length === 0, "no relic choices when all owned");
+}
+// Sets: only epic+ roll them; 3 pieces count; set bonuses raise stats.
+{
+  const rng = makeRng(8); let rareSets = 0, epicSets = 0;
+  for (let i = 0; i < 1000; i++) { if (makeItem(rng, "armor", "rare", 3).set) rareSets++; if (makeItem(rng, "armor", "epic", 3).set) epicSets++; }
+  check(rareSets === 0 && epicSets > 200 && epicSets < 400, `set odds (${rareSets} rare, ${epicSets} epic)`);
+  const st = newCharacter("knight");
+  const base = computeStats(st);
+  for (const slot of ["weapon", "armor", "accessory"]) { const it = makeItem(makeRng(slot.length), slot, "epic", 1); it.set = "warden"; it.stats = { [slot === "weapon" ? "atk" : "mp"]: 1 }; st.equipment[slot] = it; }
+  check(setCounts(st.equipment).warden === 3, "3 warden pieces counted");
+  const withSet = computeStats(st);
+  check(withSet.def > base.def * 1.1 && withSet.hp > base.hp * 1.15, "warden set bonuses apply");
+}
+// Achievements, bosses and the daily seed.
+{
+  let data = {};
+  const mem = { get: () => JSON.parse(JSON.stringify(data)), set: (v) => { data = v; } };
+  check(trackStat("mimics", 1, mem).achievements.includes("mimic1"), "first mimic unlocks an achievement");
+  check(trackStat("deepest", 10, mem, { max: true }).achievements.includes("deep10") && !trackStat("deepest", 4, mem, { max: true }).achievements.length, "deepest floor uses the max");
+  check(achievementList(mem).filter((a) => a.done).length === 2, "2 achievements done");
+  check(dailySeed("2026-12-06") === dailySeed("2026-12-06") && dailySeed("2026-12-06") !== dailySeed("2026-12-07"), "daily seed is stable per day");
+  check(bossForFloor(1) === "warden" && bossForFloor(FINAL_FLOOR) === "emberking" && BOSSES.emberking.final, `Ember King guards floor ${FINAL_FLOOR}`);
 }
 check(CARD_ORDER.length === 4 && CARD_ORDER.every((c) => JESTER_CARDS[c].icon), "4 Jester cards");
 for (const id of ["deathknight", "jester", "ranger", "archer"]) check(!!PASSIVES[id], `${id} has a passive`);
