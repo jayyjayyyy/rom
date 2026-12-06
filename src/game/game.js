@@ -7,7 +7,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
-import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER } from "../data/items.js";
+import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower } from "./progression.js";
@@ -18,6 +18,7 @@ import { Avatar, setMetalEnv, applyMetalEnv } from "./models.js";
 import { Fx } from "./fx.js";
 import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
+import { Hazards } from "./hazards.js";
 import { makeRng, randInt, pick } from "./rng.js";
 import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX } from "./sfx.js";
 
@@ -192,7 +193,11 @@ export class Game {
       this.level.addTeleporter(this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy), false);
       this.spawnFloorEnemies();
       this.placeLostEmbers();
-      this.ui.banner(`Floor ${n}`, "Find the boss. Its room seals behind you.");
+      // Traps, hazards and a puzzle room or two (more, and nastier, the deeper you go).
+      this.hazards = new Hazards(this);
+      this.hazards.build(map, n, this.runSeed + n * 389 + 11);
+      const deeper = n > 1 && (n - 1) % 5 === 0;
+      this.ui.banner(`Floor ${n}`, n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
     }
     this.level.reveal(p.pos);
     this.cam = null;
@@ -209,6 +214,7 @@ export class Game {
     for (const so of this.souls || []) disposeObject(so.mesh);
     for (const e of this.enemies) if (e.weakMesh) disposeObject(e.weakMesh);
     if (this.emberPile) disposeObject(this.emberPile.mesh);
+    this.hazards?.dispose(); this.hazards = null;
     this.trader?.avatar.dispose();
     this.player?.avatar.dispose();
     this.fx.clear();
@@ -401,6 +407,7 @@ export class Game {
     this.updateProjectiles(dt, st);
     this.updateZones(dt);
     this.updateTraps(dt);
+    this.hazards?.update(dt);
     this.updatePickups(dt);
     this.updateSouls(dt);
     this.level.update(dt, this.time);
@@ -464,7 +471,7 @@ export class Game {
     if (tp?.active && dist2(tp.pos, p.pos) < 2.2) return { label: isRestFloor(this.floor + 1) ? `To rest area (floor ${this.floor + 1})` : `Descend to floor ${this.floor + 1}`, act: () => this.descend() };
     if (this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Rest & save", act: () => this.rest() };
     if (this.trader && dist2(this.trader.pos, p.pos) < 3.2) return { label: "Trade", act: () => this.ui.openTrader(this) };
-    return null;
+    return this.hazards?.interactable(p) || null;
   }
   interact() { this.interactable()?.act(); }
 
@@ -884,6 +891,15 @@ export class Game {
     if (e.hp <= 0) this.killEnemy(e);
   }
 
+  // Traps hurt monsters too (no crits, no XP bonus, but a kill still counts).
+  trapHurtEnemy(e, dmg) {
+    if (e.dying || e.asleep) return;
+    e.hp -= dmg; e.aggro = true;
+    e.avatar.flash(0xff7040);
+    this.ui.floater(e.pos, Math.round(dmg), "dmg", e.def.height);
+    if (e.hp <= 0) this.killEnemy(e);
+  }
+
   hurtPlayer(raw, src) {
     const p = this.player;
     if (p.dead || p.invuln > 0) return;
@@ -943,9 +959,9 @@ export class Game {
       this.fx.ring(this.player.pos, 3, 0xffd040, 0.8);
     }
     if (e.golden) this.goldenReward(e);
-    else if (e.kind === "mini") this.dropItem(e.pos, Math.random() < 0.25 ? "epic" : "rare");
+    else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini"));
     else if (e.kind === "boss") this.bossDefeated(e);
-    else if (Math.random() < 0.05 + this.floor * 0.004) this.dropItem(e.pos, Math.random() < 0.3 ? "rare" : "common");
+    else if (Math.random() < mobDropChance(this.floor)) this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mob"));
   }
 
   goldenReward(e) {
@@ -971,15 +987,16 @@ export class Game {
     const tp = this.level.teleporter.pos;
     let spot = e.pos.clone();
     for (const [ox, oz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) { const c = V(tp.x + ox, tp.z + oz); if (this.level.fits(c.x, c.z, 0.5)) { spot = c; break; } }
-    this.dropItem(spot, Math.random() < 0.12 ? "legendary" : Math.random() < 0.5 ? "epic" : "rare");
+    this.dropItem(spot, null, makeLoot(Math.random, this.floor, "boss"));
     this.char.potions.hp++;
     this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
     // Clear out leftover summons.
     for (const x of [...this.enemies]) if (x.summoned) { x.exploded = true; this.killEnemy(x); }
   }
 
-  dropItem(pos, rarity) {
-    const item = makeItem(Math.random, randomSlot(Math.random), rarity, this.floor);
+  // Drops gear on the floor: a given item, or a fresh one of the given rarity.
+  dropItem(pos, rarity, item = makeItem(Math.random, randomSlot(Math.random), rarity, this.floor)) {
+    rarity = item.rarity;
     const color = { common: 0xc9c2b6, rare: 0x4fa3ff, epic: 0xb35cff, legendary: 0xffae2b }[rarity];
     const g = new THREE.Group();
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.35), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 }));

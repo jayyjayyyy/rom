@@ -7,7 +7,7 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
-    "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs",
+    "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs && node tests/hazards.test.mjs",
     "android": "vite build && npx cap sync android && npx cap open android"
   },
   "dependencies": {

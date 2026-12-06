@@ -66,6 +66,47 @@ export function makeItem(rng, slot, rarity, floor) {
   return item;
 }
 
+// ---------------- Loot by depth ----------------
+// Rarity odds for each kind of drop, shallow (floor 1) and deep (floor 25 and below).
+// Floors in between blend the two, so every floor down is a little richer than the last.
+const LOOT_TABLES = {
+  mob:   { shallow: { common: 70, rare: 26, epic: 3.5, legendary: 0.5 }, deep: { common: 22, rare: 44, epic: 26, legendary: 8 } },
+  chest: { shallow: { common: 15, rare: 60, epic: 21, legendary: 4 },    deep: { common: 0, rare: 22, epic: 50, legendary: 28 } },
+  mini:  { shallow: { common: 0, rare: 75, epic: 22, legendary: 3 },     deep: { common: 0, rare: 25, epic: 52, legendary: 23 } },
+  boss:  { shallow: { common: 0, rare: 50, epic: 40, legendary: 10 },    deep: { common: 0, rare: 8, epic: 52, legendary: 40 } },
+};
+export const DEEPEST_LOOT_FLOOR = 25;
+
+// How far along the shallow → deep blend a floor is (0 to 1).
+export function lootDepth(floor) { return Math.max(0, Math.min(1, (floor - 1) / (DEEPEST_LOOT_FLOOR - 1))); }
+
+export function rarityOdds(floor, source = "mob") {
+  const t = LOOT_TABLES[source] || LOOT_TABLES.mob, k = lootDepth(floor), out = {};
+  for (const r of Object.keys(RARITY)) out[r] = t.shallow[r] + (t.deep[r] - t.shallow[r]) * k;
+  return out;
+}
+
+export function rollRarity(rng, floor, source = "mob") {
+  const odds = rarityOdds(floor, source);
+  let roll = rng() * Object.values(odds).reduce((a, b) => a + b, 0);
+  for (const [r, w] of Object.entries(odds)) { roll -= w; if (roll <= 0) return r; }
+  return "rare";
+}
+
+// A random item for this depth. Deeper down, gear sometimes comes already reforged (+1 to +5).
+export function makeLoot(rng, floor, source = "mob", rarity = rollRarity(rng, floor, source)) {
+  const item = makeItem(rng, randomSlot(rng), rarity, floor);
+  const forgedChance = rarity === "common" ? 0 : Math.min(0.45, (floor - 3) * 0.03 + (source === "mob" ? 0 : 0.1));
+  if (floor >= 4 && rng() < forgedChance) {
+    const plus = 1 + Math.floor(rng() * Math.min(5, 1 + Math.floor(floor / 6)));
+    for (let i = 0; i < plus; i++) upgradeItem(item);
+  }
+  return item;
+}
+
+// Chance a regular enemy drops gear at all.
+export function mobDropChance(floor) { return Math.min(0.16, 0.05 + floor * 0.004); }
+
 export function randomSlot(rng) {
   return pick(rng, ["weapon", "armor", "accessory"]);
 }

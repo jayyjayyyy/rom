@@ -258,6 +258,11 @@ export class Hud {
       else if (e.aggro) dot(e.pos.x, e.pos.z, "#d8504a", 0.55);
     }
     for (const p of game.pickups) dot(p.pos.x, p.pos.z, "#b35cff", 0.8);
+    // Treasure chests (puzzle rooms) once you've seen them: red while locked, gold when ready.
+    for (const c of game.hazards?.chests || []) if (!c.opened && seenAt(c.pos)) {
+      const x = (c.pos.x / 2) * s, z = (c.pos.z / 2) * s, w = r * 1.7;
+      cx.fillStyle = c.locked ? "#c8502a" : "#ffd04a"; cx.fillRect(x - w / 2, z - w / 2, w, w * 0.75);
+    }
     // player: white dot with a facing tick
     const px = (game.player.pos.x / 2) * s, pz = (game.player.pos.z / 2) * s, f = game.player.face;
     cx.strokeStyle = "#ffffff"; cx.lineWidth = Math.max(1.5, s * 0.5);

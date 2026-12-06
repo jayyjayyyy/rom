@@ -17,7 +17,7 @@ const VOICE_GAP = { aggro: 0.5, attack: 0.09, die: 0.06, cast: 0.15, fuse: 0.15,
 
 // Loudness trim per sound, so a whispering stalker and a goblin squeal sit at roughly the
 // same level as a sword swing, and the arrows you fire constantly don't drown everything out.
-const LEVEL = { arcane: 1.7, archer_aggro: 2.6, archer_attack: 4, archer_die: 3.0, archer_shoot: 0.73, blink: 1.7, blood_boil: 1.7, bone_armor: 2.8, boss_swing: 1.8, bow: 0.71, bow_heavy: 0.7, bow_multi: 0.66, bow_volley: 0.76, buff: 1.8, card_flip: 0.72, cast: 1.7, chain: 2.4, charge_rush: 1.3, charge_wind: 1.2, confetti: 0.93, crit: 0.87, dash: 2.5, dash_slash: 2.3, death_coil: 1.9, fire_cast: 3.0, focus: 2.9, goblin_aggro: 4, goblin_attack: 2.4, goblin_die: 3.9, heal: 1.7, hit: 0.92, howl: 2.6, hurt: 0.8, imp_aggro: 2.4, inhale: 3.2, lich_aggro: 3.0, lich_cast: 2.9, lich_die: 4, lich_summon: 1.9, meteor_call: 2.4, nova_wind: 2.1, raise_dead: 1.9, reaper: 1.8, roll: 1.7, rune_slash: 1.9, shield: 1.7, shield_bash: 1.4, shot: 1.7, skeleton_aggro: 4, skeleton_attack: 2.8, skeleton_die: 1.3, slam_wind: 1.6, slash: 2.5, slash_quick: 2.7, smoke: 2.0, spider_aggro: 4, spit: 1.4, stalker_aggro: 4, stalker_attack: 2.7, stalker_die: 2.5, stalker_lunge: 3.3, summon: 1.6, swing: 2.6, throw: 2.4, throw_fan: 2.9, trap_set: 1.4, venom: 2.1, volley: 2.3, war_cry: 1.3, warp: 2.1, web: 1.6, wind_blade: 2.0 };
+const LEVEL = { saw: 2, rune: 1.4, plate: 1.6, arcane: 1.7, archer_aggro: 2.6, archer_attack: 4, archer_die: 3.0, archer_shoot: 0.73, blink: 1.7, blood_boil: 1.7, bone_armor: 2.8, boss_swing: 1.8, bow: 0.71, bow_heavy: 0.7, bow_multi: 0.66, bow_volley: 0.76, buff: 1.8, card_flip: 0.72, cast: 1.7, chain: 2.4, charge_rush: 1.3, charge_wind: 1.2, confetti: 0.93, crit: 0.87, dash: 2.5, dash_slash: 2.3, death_coil: 1.9, fire_cast: 3.0, focus: 2.9, goblin_aggro: 4, goblin_attack: 2.4, goblin_die: 3.9, heal: 1.7, hit: 0.92, howl: 2.6, hurt: 0.8, imp_aggro: 2.4, inhale: 3.2, lich_aggro: 3.0, lich_cast: 2.9, lich_die: 4, lich_summon: 1.9, meteor_call: 2.4, nova_wind: 2.1, raise_dead: 1.9, reaper: 1.8, roll: 1.7, rune_slash: 1.9, shield: 1.7, shield_bash: 1.4, shot: 1.7, skeleton_aggro: 4, skeleton_attack: 2.8, skeleton_die: 1.3, slam_wind: 1.6, slash: 2.5, slash_quick: 2.7, smoke: 2.0, spider_aggro: 4, spit: 1.4, stalker_aggro: 4, stalker_attack: 2.7, stalker_die: 2.5, stalker_lunge: 3.3, summon: 1.6, swing: 2.6, throw: 2.4, throw_fan: 2.9, trap_set: 1.4, venom: 2.1, volley: 2.3, war_cry: 1.3, warp: 2.1, web: 1.6, wind_blade: 2.0 };
 
 export const VOLUME_LEVELS = [["Off", 0], ["Low", 0.35], ["Medium", 0.7], ["High", 1]];
 
@@ -169,6 +169,17 @@ const R = {
   spit: (s) => { s.noise(0.2, 0.45, { type: "bandpass", f0: 1200, f1: 400, q: 1.5 }); R.bubble(s); },
   web: (s) => { s.noise(0.25, 0.4, { type: "bandpass", f0: 2000, f1: 800, q: 3 }); s.osc("sine", 300, 180, 0.2, 0.15); },
   boss_die: (s) => { R.growl(s, 55, 2.0, 0.35); s.noise(2.2, 0.5, { type: "lowpass", f0: 600, f1: 40, at: 0.3 }); s.osc("sine", 70, 25, 1.6, 0.6, { at: 0.4 }); },
+
+  // ---------- traps, puzzles, chests ----------
+  spikes: (s) => { s.noise(0.12, 0.5, { type: "highpass", f0: 3000, f1: 5000 }); s.osc("triangle", 1700, 1500, 0.22, 0.08); s.osc("sine", 160, 90, 0.08, 0.3); },
+  plate: (s) => { s.osc("square", 220, 120, 0.06, 0.12, { lp: 1200 }); s.noise(0.05, 0.4, { type: "lowpass", f0: 1500 }); },
+  vent: (s) => { s.noise(1.1, 0.6, { type: "lowpass", f0: 2500, f1: 700, atk: 0.04 }); s.osc("sawtooth", 70, 55, 1.0, 0.12, { lp: 400 }); },
+  saw: (s) => { s.osc("sawtooth", 420, 440, 0.5, 0.05, { lp: 2500, vib: [40, 30], atk: 0.05 }); s.noise(0.5, 0.15, { type: "bandpass", f0: 3500, q: 3, atk: 0.05 }); },
+  rune: (s) => { s.osc("sine", 523, 523, 0.7, 0.2); s.osc("triangle", 1046, 1046, 0.4, 0.05); s.osc("sine", 784, 784, 0.6, 0.06, { at: 0.02 }); },
+  fail: (s) => { s.osc("square", 220, 110, 0.4, 0.08, { lp: 1200 }); s.osc("square", 233, 116, 0.4, 0.08, { lp: 1200 }); s.noise(0.15, 0.4, { type: "highpass", f0: 2000 }); },
+  solved: (s) => { R.chime(s, [523, 659, 784, 1047, 1319], 0.09); s.osc("sine", 131, 131, 0.9, 0.15, { atk: 0.05 }); },
+  chest_open: (s) => { s.osc("sawtooth", 110, 170, 0.45, 0.08, { lp: 700, vib: [16, 12] }); for (let i = 0; i < 10; i++) s.osc("sine", rand(1800, 3200), rand(1800, 3200), 0.08, 0.07, { at: 0.35 + i * 0.05 }); R.chime(s, [784, 988, 1175], 0.06); },
+  ambush: (s) => { for (let i = 0; i < 3; i++) s.osc("sine", 90, 45, 0.25, 0.6, { at: i * 0.22 }); R.growl(s, 80, 0.8, 0.2); },
 };
 
 // ------------------------------------------------------------------ engine
