@@ -1,6 +1,6 @@
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL, PASSIVES } from "../data/classes.js";
-import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, nextUpgradeStats, upgradeLevel, MAX_UPGRADE } from "../data/items.js";
+import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE } from "../data/items.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
@@ -359,8 +359,17 @@ export class Menus {
       detail = `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(itemName(sel))}</b> <span style="color:var(--muted)">(level ${lv}/${MAX_UPGRADE})</span><br>
         Now: ${statText(sel.stats)}${next ? `<br>Next: <span class="better">${statText(next)}</span><br><small class="worse">${Math.round(reforgeFailChance(sel) * 100)}% chance to fail (you get ${Math.round(cost * REFORGE_REFUND)} ✹ back)</small>` : ""}</div>
         ${cost === null ? `<button class="btn small" disabled>Fully reforged</button>` : `<button class="btn primary small" data-act="reforge" ${ch.embers >= cost ? "" : "disabled"}>${ch.embers >= cost ? `Reforge ${cost} ✹` : `Need ${cost} ✹`}</button>`}</div>`;
+      // +5 or higher: can be reforged up to the next rarity tier.
+      const nr = nextRarity(sel);
+      if (canAscend(sel)) {
+        const ac = ascendCost(sel), R2 = RARITY[nr];
+        detail += `<div class="detail ascend" style="--c:${R2.color}"><div class="grow"><b style="color:${R2.color}">Ascend to ${R2.name}</b><br>
+          Becomes: <span class="better">${statText(ascendStats(sel))}</span><br><small style="color:var(--muted)">Reforge level goes back to +0 so it can climb again.</small><br>
+          <small class="worse">${Math.round(reforgeFailChance(sel) * 100)}% chance to fail (you get ${Math.round(ac * REFORGE_REFUND)} ✹ back)</small></div>
+          <button class="btn primary small" data-act="ascend" ${ch.embers >= ac ? "" : "disabled"}>${ch.embers >= ac ? `Ascend ${ac} ✹` : `Need ${ac} ✹`}</button></div>`;
+      } else if (nr && !sel.sig) detail += `<div class="empty-note">At +${ASCEND_AT} this can be reforged up to <b style="color:${RARITY[nr].color}">${RARITY[nr].name}</b>.</div>`;
     }
-    return `<div class="empty-note" style="margin-top:0">Each reforge adds 8% to an item's stats, up to +${MAX_UPGRADE}. The price grows with every level, and rarer or deeper gear costs more. Reforging can fail (more often at higher levels); a failed try keeps the item as it was and gives back ${Math.round(REFORGE_REFUND * 100)}% of the embers.</div>
+    return `<div class="empty-note" style="margin-top:0">Each reforge adds 8% to an item's stats, up to +${MAX_UPGRADE}. The price grows with every level, and rarer or deeper gear costs more. Reforging can fail (more often at higher levels); a failed try keeps the item as it was and gives back ${Math.round(REFORGE_REFUND * 100)}% of the embers. At +${ASCEND_AT} or higher, gear can be reforged up to the next rarity (up to Legendary).</div>
       <div class="items">${list}</div>${detail}`;
   }
 
@@ -378,6 +387,19 @@ export class Menus {
       else {
         if (before) { const after = computeStats(ch); ch.hp += Math.max(0, after.hp - before.hp); ch.mp += Math.max(0, after.mp - before.mp); }
         this.hud.toast(`${itemName(it)} reforged!`, "#ff8a3a");
+      }
+      this.openTrader(game, "forge");
+    });
+    this.on("[data-act=ascend]", () => {
+      const it = [...Object.values(ch.equipment).filter(Boolean), ...ch.inventory].find((i) => i.id === this.selForge);
+      if (!it) return;
+      const before = Object.values(ch.equipment).includes(it) ? computeStats(ch) : null;
+      const r = tryAscend(ch, it);
+      if (!r) return;
+      if (!r.ok) this.hud.toast(`The ascension failed! ${itemName(it)} is unchanged. ${r.refund} ✹ returned.`, "#ff5a4a");
+      else {
+        if (before) { const after = computeStats(ch); ch.hp += Math.max(0, after.hp - before.hp); ch.mp += Math.max(0, after.mp - before.mp); }
+        this.hud.banner(`${it.name} ascended!`, `Now ${RARITY[it.rarity].name}`);
       }
       this.openTrader(game, "forge");
     });

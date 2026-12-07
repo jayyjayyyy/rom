@@ -3,7 +3,7 @@ import { newCharacter, computeStats } from "../src/game/progression.js";
 import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
 import { CLASS_ORDER } from "../src/data/classes.js";
-import { tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, upgradeCost, statText, rarityOdds } from "../src/data/items.js";
+import { canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, upgradeCost, statText, rarityOdds } from "../src/data/items.js";
 import { bossDepth } from "../src/data/enemies.js";
 import { equipItem } from "../src/game/progression.js";
 import { makeRng } from "../src/game/rng.js";
@@ -130,6 +130,26 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   let ok = 0; const r = makeRng(8);
   for (let i = 0; i < 4000; i++) { const t = mk(makeRng(4), "weapon", "rare", 5); if (tryReforge({ embers: 1e9 }, t, r).ok) ok++; }
   check(Math.abs(ok / 4000 - 0.95) < 0.02, `+1 reforge succeeds ~95% (${ok / 40}%)`);
+}
+
+// Ascending: +5 gear can move up a rarity tier, keeps its gains, gains a stat, restarts at +0.
+{
+  const it = mk(makeRng(12), "armor", "epic", 6);
+  check(!canAscend(it), "+0 can't ascend");
+  for (let i = 0; i < 5; i++) upgradeItem(it);
+  check(canAscend(it), "+5 can ascend");
+  const pre = { ...it.stats }, n0 = Object.keys(pre).length, preview = ascendStats(it), ch = { embers: 1e6 };
+  const fail = tryAscend(ch, it, () => 0);
+  check(!fail.ok && it.rarity === "epic" && fail.refund === Math.round(ascendCost(it) * 0.3), "failed ascension refunds 30%, item unchanged");
+  const win = tryAscend(ch, it, () => 0.99);
+  check(win.ok && it.rarity === "legendary" && it.plus === 0 && Object.keys(it.stats).length === n0 + 1 && JSON.stringify(it.stats) === JSON.stringify(preview), "epic +5 → legendary +0 with an extra stat");
+  for (const k of Object.keys(pre)) check(it.stats[k] > pre[k], `${k} went up on ascension`);
+  check(upgradeCost(it) !== null && !canAscend(it), "legendary can still reforge but not ascend further");
+  for (let i = 0; i < 5; i++) upgradeItem(it);
+  check(!canAscend(it), "legendary +5 can't ascend");
+  const c = mk(makeRng(1), "weapon", "common", 3); for (let i = 0; i < 5; i++) upgradeItem(c);
+  check(tryAscend({ embers: 1e6 }, c, () => 0.99).ok && c.rarity === "rare", "common → rare");
+  check(!canAscend(makeMythic(makeRng(1), 3)), "mythic can't ascend");
 }
 
 console.log(fails ? `runmods: ${fails} failures` : "runmods: all checks passed");

@@ -287,6 +287,65 @@ export function tryReforge(char, item, rng = Math.random) {
   return { ok: true, cost, refund: 0 };
 }
 
+// ---------------- Ascending to the next tier ----------------
+// Gear at +5 or higher can be reforged up a rarity tier: common → rare → epic → legendary.
+// It keeps everything it gained (its current stats become the new base, scaled up to the new
+// rarity), gains one extra stat, and its reforge level starts again at +0 so it can climb again.
+// Like a reforge it can fail (same odds as its next reforge) and refunds 30% when it does.
+export const ASCEND_AT = 5;
+const TIER_ORDER = ["common", "rare", "epic", "legendary"];
+
+export function nextRarity(item) {
+  const i = TIER_ORDER.indexOf(item?.rarity);
+  return i >= 0 && i < TIER_ORDER.length - 1 ? TIER_ORDER[i + 1] : null;
+}
+
+export function canAscend(item) { return !!item && !item.mythic && !item.sig && !!nextRarity(item) && upgradeLevel(item) >= ASCEND_AT; }
+
+export function ascendCost(item) {
+  const next = nextRarity(item);
+  if (!next) return null;
+  return Math.round((25 + (item.floor || 1) * 4) * UPGRADE_RARITY[next] * 14);
+}
+
+// The stats the item would have after ascending (the extra stat is the first missing one its slot favours).
+export function ascendStats(item) {
+  const next = nextRarity(item);
+  if (!next) return null;
+  const k = RARITY[next].power / RARITY[item.rarity].power, out = {};
+  for (const [s, v] of Object.entries(item.stats)) out[s] = round(s, v * k);
+  const extra = [...SLOT_STATS[item.slot], "hp", "def", "crit", "mp", "atk", "speed"].find((s) => !(s in out));
+  if (extra) out[extra] = round(extra, (STAT_BASE[extra] + STAT_GROWTH[extra] * (item.floor || 1)) * RARITY[next].power);
+  return out;
+}
+
+export function ascendItem(item) {
+  if (!canAscend(item)) return false;
+  const next = nextRarity(item);
+  item.stats = ascendStats(item);
+  item.value = Math.round(item.value * RARITY[next].price / RARITY[item.rarity].price);
+  item.rarity = next;
+  item.base = { ...item.stats };
+  item.plus = 0;
+  item.ascended = (item.ascended || 0) + 1;
+  return true;
+}
+
+// Pays for one ascension attempt from char.embers. Returns { ok, cost, refund } or null if it can't be tried.
+export function tryAscend(char, item, rng = Math.random) {
+  if (!canAscend(item)) return null;
+  const cost = ascendCost(item);
+  if ((char.embers || 0) < cost) return null;
+  char.embers -= cost;
+  if (rng() < reforgeFailChance(item)) {
+    const refund = Math.round(cost * REFORGE_REFUND);
+    char.embers += refund;
+    return { ok: false, cost, refund };
+  }
+  ascendItem(item);
+  return { ok: true, cost, refund: 0 };
+}
+
 // The stats the item will have after one more upgrade (for the preview).
 export function nextUpgradeStats(item) {
   return scaledStats(item.base || item.stats, upgradeLevel(item) + 1);
