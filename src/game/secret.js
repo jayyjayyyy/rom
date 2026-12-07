@@ -224,7 +224,7 @@ export class SecretVault {
   reward(e) {
     const g = this.game, ch = g.char;
     ch.skillPoints += 3;
-    g.dropItem(e.pos, null, makeLoot(Math.random, g.floor, "boss", "legendary"));
+    g.dropItem(e.pos, null, makeLoot(Math.random, g.floor, "boss", "legendary", g.char.classId));
     g.ui.banner("Vault Guardian defeated!", "+3 skill points and a legendary item");
     g.fx.ring(e.pos, 5, 0xb070ff, 1);
     sfx.play("solved");

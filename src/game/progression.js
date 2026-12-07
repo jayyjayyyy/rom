@@ -1,4 +1,5 @@
 import { CLASSES, skillTree } from "../data/classes.js";
+import { canEquip } from "../data/items.js";
 
 // All character progression rules, kept free of 3D code so they can be tested.
 
@@ -108,6 +109,7 @@ export function equipItem(st, itemId) {
   const idx = st.inventory.findIndex((i) => i.id === itemId);
   if (idx < 0) return false;
   const before = computeStats(st);
+  if (!canEquip(st.classId, st.inventory[idx])) return false;
   const item = st.inventory.splice(idx, 1)[0];
   const old = st.equipment[item.slot];
   if (old) st.inventory.push(old);

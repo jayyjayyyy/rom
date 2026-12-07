@@ -9,10 +9,53 @@ export const RARITY = {
 export const SLOTS = { weapon: "Weapon", armor: "Armor", accessory: "Accessory" };
 
 const NAMES = {
-  weapon: { prefix: ["Rusted", "Tempered", "Ashen", "Runed", "Gravebound", "Ember", "Moonlit", "Vengeful"], base: ["Edge", "Blade", "Staff", "Bow", "Cleaver", "Daggers", "Fang"] },
-  armor: { prefix: ["Patched", "Riveted", "Ashen", "Warded", "Bonecarved", "Cinder", "Hallowed", "Obsidian"], base: ["Mail", "Plate", "Robes", "Leathers", "Coat", "Cuirass"] },
+  weapon: { prefix: ["Rusted", "Tempered", "Ashen", "Runed", "Gravebound", "Ember", "Moonlit", "Vengeful"] },
+  armor: { prefix: ["Patched", "Riveted", "Ashen", "Warded", "Bonecarved", "Cinder", "Hallowed", "Obsidian"] },
   accessory: { prefix: ["Cracked", "Polished", "Ashen", "Whispering", "Blood", "Starlit", "Kingslayer's", "Ember"], base: ["Ring", "Amulet", "Charm", "Talisman", "Band", "Sigil"] },
 };
+
+// Weapon and armor types. Each class can only equip its own (accessories fit everyone).
+export const GEAR_TYPES = {
+  katana: "Katana", odachi: "Odachi", naginata: "Naginata",
+  staff: "Staff", wand: "Wand", orb: "Orb", tome: "Tome",
+  greatsword: "Greatsword", longsword: "Longsword", warhammer: "Warhammer", mace: "Mace",
+  bow: "Bow", longbow: "Longbow", crossbow: "Crossbow",
+  daggers: "Daggers", knives: "Throwing Knives", scepter: "Jester's Scepter",
+  runeblade: "Runeblade", scythe: "Scythe", cleaver: "Cleaver",
+  twinblades: "Twin Blades", hatchets: "Hatchets", huntingknife: "Hunting Knife",
+  lamellar: "Lamellar", mail: "Mail", plate: "Plate", cuirass: "Cuirass",
+  robes: "Robes", vestments: "Vestments", cloak: "Cloak",
+  leathers: "Leathers", coat: "Coat", jerkin: "Jerkin", hide: "Hide Armor", motley: "Motley",
+};
+export const CLASS_GEAR = {
+  samurai: { weapon: ["katana", "odachi", "naginata"], armor: ["lamellar", "mail", "leathers"] },
+  mage: { weapon: ["staff", "wand", "orb", "tome"], armor: ["robes", "vestments", "cloak"] },
+  knight: { weapon: ["greatsword", "longsword", "warhammer", "mace"], armor: ["plate", "mail", "cuirass"] },
+  archer: { weapon: ["bow", "longbow", "crossbow"], armor: ["leathers", "coat", "jerkin"] },
+  jester: { weapon: ["daggers", "knives", "scepter"], armor: ["motley", "leathers", "coat"] },
+  deathknight: { weapon: ["runeblade", "greatsword", "scythe", "cleaver"], armor: ["plate", "mail", "cuirass"] },
+  ranger: { weapon: ["twinblades", "hatchets", "huntingknife"], armor: ["leathers", "hide", "jerkin"] },
+};
+const ALL_TYPES = { weapon: [...new Set(Object.values(CLASS_GEAR).flatMap((c) => c.weapon))], armor: [...new Set(Object.values(CLASS_GEAR).flatMap((c) => c.armor))] };
+// Items from before types existed: work the type out from the name.
+const OLD_NAMES = { Edge: "longsword", Blade: "longsword", Staff: "staff", Bow: "bow", Cleaver: "cleaver", Daggers: "daggers", Fang: "daggers", Mail: "mail", Plate: "plate", Robes: "robes", Leathers: "leathers", Coat: "coat", Cuirass: "cuirass" };
+
+export function itemType(item) {
+  if (!item || item.slot === "accessory") return null;
+  if (item.type) return item.type;
+  const last = (item.name || "").split(" ").pop();
+  return OLD_NAMES[last] || null;
+}
+// Can this class equip the item? Accessories, and old legendaries with no known type, fit anyone.
+export function canEquip(classId, item) {
+  const t = itemType(item), allowed = CLASS_GEAR[classId]?.[item?.slot];
+  return !t || !allowed || allowed.includes(t);
+}
+// What kind of item it is, e.g. "Staff", "Plate", "Accessory".
+export function gearLabel(item) {
+  const t = itemType(item);
+  return t ? GEAR_TYPES[t] : item.slot === "accessory" ? "Accessory" : item.slot === "weapon" ? "Weapon" : "Armor";
+}
 const LEGENDARY_NAMES = {
   weapon: ["Dawnbreaker", "Oathkeeper", "The Last Ember", "Widowmaker", "Soulreaver"],
   armor: ["Aegis of the Fallen King", "Dragonhide of Vael", "Ironheart Bulwark", "Shroud of Ash"],
@@ -53,7 +96,8 @@ export const SUMMON_POWER = { common: 1, rare: 1, epic: 1.3, legendary: 1.7 };
 
 let nextId = 1;
 
-export function makeItem(rng, slot, rarity, floor) {
+// classId: make a weapon/armor type that class can use (any class if left out).
+export function makeItem(rng, slot, rarity, floor, classId = null) {
   const R = RARITY[rarity];
   const stats = {};
   const pool = [...SLOT_STATS[slot]];
@@ -66,11 +110,13 @@ export function makeItem(rng, slot, rarity, floor) {
     const v = (STAT_BASE[s] + STAT_GROWTH[s] * floor) * R.power * (0.85 + rng() * 0.3);
     stats[s] = round(s, (stats[s] || 0) + v);
   }
+  const type = slot === "accessory" ? null : pick(rng, CLASS_GEAR[classId]?.[slot] || ALL_TYPES[slot]);
   const name = rarity === "legendary"
     ? pick(rng, LEGENDARY_NAMES[slot])
-    : `${pick(rng, NAMES[slot].prefix)} ${pick(rng, NAMES[slot].base)}`;
+    : `${pick(rng, NAMES[slot].prefix)} ${type ? GEAR_TYPES[type] : pick(rng, NAMES[slot].base)}`;
   let value = Math.round((18 + floor * 7) * R.price);
   const item = { id: `i${Date.now().toString(36)}${nextId++}`, slot, rarity, name, stats, value, floor };
+  if (type) item.type = type;
   if (rarity === "epic" && rng() < LEGENDARY_SUMMON_CHANCE) {
     item.summon = pick(rng, LEGENDARY_SUMMONS);
     item.value = Math.round(value * 2);
@@ -109,8 +155,8 @@ export function rollRarity(rng, floor, source = "mob") {
 }
 
 // A random item for this depth. Deeper down, gear sometimes comes already reforged (+1 to +5).
-export function makeLoot(rng, floor, source = "mob", rarity = rollRarity(rng, floor, source)) {
-  const item = makeItem(rng, randomSlot(rng), rarity, floor);
+export function makeLoot(rng, floor, source = "mob", rarity = rollRarity(rng, floor, source), classId = null) {
+  const item = makeItem(rng, randomSlot(rng), rarity, floor, classId);
   const forgedChance = rarity === "common" ? 0 : Math.min(0.45, (floor - 3) * 0.03 + (source === "mob" ? 0 : 0.1));
   if (floor >= 4 && rng() < forgedChance) {
     const plus = 1 + Math.floor(rng() * Math.min(5, 1 + Math.floor(floor / 6)));
@@ -127,12 +173,12 @@ export function randomSlot(rng) {
 }
 
 // Trader stock: mostly common/rare gear for the current depth, sometimes an epic.
-export function traderStock(rng, floor) {
+export function traderStock(rng, floor, classId = null) {
   const items = [];
   for (let i = 0; i < 6; i++) {
     const r = rng();
     const rarity = r < 0.08 ? "epic" : r < 0.45 ? "rare" : "common";
-    const it = makeItem(rng, i < 2 ? ["weapon", "armor", "accessory"][i % 3] : randomSlot(rng), rarity, floor);
+    const it = makeItem(rng, i < 2 ? ["weapon", "armor", "accessory"][i % 3] : randomSlot(rng), rarity, floor, classId);
     it.price = Math.round(it.value * 1.6);
     items.push(it);
   }

@@ -36,7 +36,7 @@ for (const id of CLASS_ORDER) {
   check(availableAbilities(st).includes(unlocked), `${id}: ${unlocked} unlocked`);
   check(equipAbility(st, 1, unlocked) && st.slots[1] === unlocked, `${id}: equip ${unlocked}`);
   // Gear raises stats.
-  const item = makeItem(makeRng(5), "weapon", "legendary", 3);
+  const item = makeItem(makeRng(5), "weapon", "legendary", 3, id);
   st.inventory.push(item);
   const pre = computeStats(st).atk;
   equipItem(st, item.id);
@@ -120,5 +120,25 @@ for (const id of CLASS_ORDER) {
 check(CARD_ORDER.length === 4 && CARD_ORDER.every((c) => JESTER_CARDS[c].icon), "4 Jester cards");
 for (const id of ["deathknight", "jester", "ranger", "archer"]) check(!!PASSIVES[id], `${id} has a passive`);
 
+// Class gear: drops only come in types the class can use; wrong types can't be equipped.
+{
+  const { CLASS_GEAR, canEquip, itemType } = await import("../src/data/items.js");
+  const { newCharacter, equipItem } = await import("../src/game/progression.js");
+  const rng = makeRng(5);
+  for (const cls of Object.keys(CLASS_GEAR)) for (const slot of ["weapon", "armor"]) for (let i = 0; i < 200; i++) {
+    const it = makeItem(rng, slot, "rare", 5, cls);
+    if (!CLASS_GEAR[cls][slot].includes(it.type)) check(false, `${cls} got a ${it.type} ${slot}`);
+  }
+  check(!CLASS_GEAR.mage.weapon.some((t) => ["longsword", "greatsword", "katana", "daggers", "runeblade", "twinblades"].includes(t)), "no blades for the mage");
+  const mage = newCharacter("mage");
+  const sword = { id: "x1", slot: "weapon", rarity: "rare", name: "Ashen Blade", stats: { atk: 5 }, value: 1, floor: 1 };
+  const staff = { ...makeItem(rng, "weapon", "rare", 3, "mage"), id: "x2" };
+  mage.inventory.push(sword, staff);
+  check(itemType(sword) === "longsword" && !canEquip("mage", sword), "old blades are recognised and blocked for the mage");
+  check(!equipItem(mage, "x1") && equipItem(mage, "x2"), "mage can't equip a blade but can equip a staff");
+  check(canEquip("mage", { slot: "accessory", name: "Ember Ring" }), "accessories fit every class");
+}
+
 console.log(fails ? `progression: ${fails} failures` : `progression: all checks passed (${CLASS_ORDER.length} classes)`);
 process.exit(fails ? 1 : 0);
+

@@ -199,7 +199,7 @@ export class Game {
       this.level.addTeleporter(this.level.tileCenter(s.teleporter.x, s.teleporter.y), true);
       const tpos = this.level.tileCenter(s.trader.x, s.trader.y);
       const av = new Avatar("trader", 1.9); av.root.position.copy(tpos); av.root.rotation.y = 0; this.scene.add(av.root);
-      this.trader = { pos: tpos, avatar: av, stock: traderStock(this.rng, n) };
+      this.trader = { pos: tpos, avatar: av, stock: traderStock(this.rng, n, this.char.classId) };
       this.ui.banner(`Floor ${n} · Rest Area`, "Rest at the bonfire to save. The trader buys and sells.");
     } else {
       p.pos.copy(this.level.tileCenter(map.start.cx, map.start.cy));
@@ -1089,9 +1089,9 @@ export class Game {
     }
     if (e.golden) this.goldenReward(e);
     else if (e.secret) this.secret?.reward(e);
-    else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini"));
+    else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini", undefined, this.char.classId));
     else if (e.kind === "boss") this.bossDefeated(e);
-    else if (Math.random() < mobDropChance(this.floor)) this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mob"));
+    else if (Math.random() < mobDropChance(this.floor)) this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mob", undefined, this.char.classId));
   }
 
   // A zombie lying on the floor: falls, twitches, then hauls itself back up.
@@ -1136,7 +1136,7 @@ export class Game {
     const tp = this.level.teleporter.pos;
     let spot = e.pos.clone();
     for (const [ox, oz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) { const c = V(tp.x + ox, tp.z + oz); if (this.level.fits(c.x, c.z, 0.5)) { spot = c; break; } }
-    this.dropItem(spot, null, makeLoot(Math.random, this.floor, "boss"));
+    this.dropItem(spot, null, makeLoot(Math.random, this.floor, "boss", undefined, this.char.classId));
     this.char.potions.hp++;
     this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
     // Clear out leftover summons.
@@ -1144,7 +1144,7 @@ export class Game {
   }
 
   // Drops gear on the floor: a given item, or a fresh one of the given rarity.
-  dropItem(pos, rarity, item = makeItem(Math.random, randomSlot(Math.random), rarity, this.floor)) {
+  dropItem(pos, rarity, item = makeItem(Math.random, randomSlot(Math.random), rarity, this.floor, this.char.classId)) {
     rarity = item.rarity;
     const color = { common: 0xc9c2b6, rare: 0x4fa3ff, epic: 0xb35cff, legendary: 0xffae2b }[rarity];
     const g = new THREE.Group();

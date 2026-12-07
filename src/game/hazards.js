@@ -395,7 +395,7 @@ export class Hazards {
       const a = (i / n) * Math.PI * 2 + 0.6;
       let spot = V(c.pos.x + Math.cos(a) * 1.4, c.pos.z + 1.2 + Math.sin(a) * 0.6);
       if (!g.level.fits(spot.x, spot.z, 0.4)) spot = V(c.pos.x, c.pos.z + 1.2);
-      g.dropItem(spot, null, makeLoot(Math.random, f, "chest"));
+      g.dropItem(spot, null, makeLoot(Math.random, f, "chest", undefined, g.char.classId));
     }
     const gold = Math.round((40 + Math.random() * 40) * s.gold * (c.cursed ? 1.5 : 1));
     const embers = Math.round((6 + Math.random() * 6) * (1 + f * 0.12) * (c.cursed ? 1.5 : 1));
