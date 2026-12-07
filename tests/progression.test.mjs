@@ -61,7 +61,7 @@ for (const id of CLASS_ORDER) {
   check(gainXp(st, 0, 3) === 1 && st.level === 3, "banked XP levels you up on the next floor");
   check(xpToNext(10) > 2000, `levels take more XP now (${xpToNext(10)} at level 10)`);
 }
-// Summon trait: ~20% of any item carries a regular summon, ~4% a legendary one (dragon, Cerberus, king cobra).
+// Summon trait: ~20% of any item carries a regular summon, ~4% of epic items a legendary one (dragon, Cerberus, king cobra).
 {
   const rng = makeRng(42), count = {}, legend = {};
   for (const slot of ["weapon", "armor", "accessory"]) for (const r of ["common", "rare", "epic", "legendary"]) {
@@ -74,11 +74,15 @@ for (const id of CLASS_ORDER) {
       else count[slot + r]++;
     }
   }
-  // Regular: 0.96 × 20% ≈ 19.2% (768 of 4000). Legendary: 4% (160 of 4000).
-  for (const [k, n] of Object.entries(count)) check(n > 650 && n < 890, `summon chance ~20% for ${k} (${n}/4000)`);
-  for (const [k, n] of Object.entries(legend)) check(n > 110 && n < 215, `legendary summon chance ~4% for ${k} (${n}/4000)`);
+  // Regular: ~20% (800 of 4000; 768 on epic, where 4% are legendary). Legendary: 4% of epic (160 of 4000).
+  for (const [k, n] of Object.entries(count)) check(n > 650 && n < 940, `summon chance ~20% for ${k} (${n}/4000)`);
+  // Legendary summons only on epic items.
+  for (const [k, n] of Object.entries(legend)) {
+    if (k.endsWith("epic")) check(n > 110 && n < 215, `legendary summon chance ~4% for ${k} (${n}/4000)`);
+    else check(n === 0, `no legendary summons on ${k} (${n})`);
+  }
   const kinds = new Set();
-  for (let i = 0; i < 6000; i++) { const it = makeItem(rng, "weapon", "rare", 4); if (it.summon) kinds.add(it.summon); }
+  for (let i = 0; i < 6000; i++) { const it = makeItem(rng, "weapon", "epic", 4); if (it.summon) kinds.add(it.summon); }
   check(kinds.size === Object.keys(SUMMONS).length && Object.keys(SUMMONS).length === 10, `all 10 summons can drop (${[...kinds]})`);
   check(["dragon", "cerberus", "kingcobra"].every((k) => SUMMONS[k]?.legendary), "dragon, Cerberus and king cobra are legendary");
 }

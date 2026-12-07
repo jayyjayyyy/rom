@@ -47,7 +47,7 @@ const COMMON_SUMMONS = Object.keys(SUMMONS).filter((k) => !SUMMONS[k].legendary)
 const LEGENDARY_SUMMONS = Object.keys(SUMMONS).filter((k) => SUMMONS[k].legendary);
 // Any item, weapons included, has this chance to carry a summon.
 const SUMMON_CHANCE = { common: 0.2, rare: 0.2, epic: 0.2, legendary: 0.2 };
-// Any weapon, armor or accessory: 4% chance of a legendary summon (dragon, Cerberus, king cobra).
+// Epic weapons, armor and accessories only: 4% chance of a legendary summon (dragon, Cerberus, king cobra).
 export const LEGENDARY_SUMMON_CHANCE = 0.04;
 export const SUMMON_POWER = { common: 1, rare: 1, epic: 1.3, legendary: 1.7 };
 
@@ -71,7 +71,7 @@ export function makeItem(rng, slot, rarity, floor) {
     : `${pick(rng, NAMES[slot].prefix)} ${pick(rng, NAMES[slot].base)}`;
   let value = Math.round((18 + floor * 7) * R.price);
   const item = { id: `i${Date.now().toString(36)}${nextId++}`, slot, rarity, name, stats, value, floor };
-  if (rng() < LEGENDARY_SUMMON_CHANCE) {
+  if (rarity === "epic" && rng() < LEGENDARY_SUMMON_CHANCE) {
     item.summon = pick(rng, LEGENDARY_SUMMONS);
     item.value = Math.round(value * 2);
   } else if (rng() < SUMMON_CHANCE[rarity]) {

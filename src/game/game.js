@@ -43,11 +43,12 @@ const ALLIES = {
   spectralblade: { speed: 8, dmg: 0.17, height: 1.3, color: 0xc8b8ff, hpPct: 0.3, atkCd: 0.4 },
   miretoad: { speed: 5, dmg: 0.13, height: 0.6, color: 0x8aff5a, hpPct: 0.45, ranged: 6, shootCd: 1.5, shot: { poison: 3 } },
   // Legendary summons (4% of items). Medium-sized and much stronger.
+  // dmgTaken: multiplier on damage it takes (above 1 = lower defense).
   // breath: fire cone that hits everything in front and sets it burning. cleave: extra enemies hit
   // next to the target. bite: a close-range strike that stuns, on its own cooldown.
-  dragon: { speed: 7, dmg: 0.5, height: 1.8, r: 0.6, color: 0xff6a2a, hpPct: 0.7, breath: { range: 5.5, arc: 75, cd: 2.0, burn: 3 } },
-  cerberus: { speed: 8, dmg: 0.34, height: 1.5, r: 0.6, color: 0xff4a2a, hpPct: 0.8, atkCd: 0.6, cleave: { n: 2, radius: 2.6 } },
-  kingcobra: { speed: 6, dmg: 0.3, height: 1.6, r: 0.55, color: 0xb8ff3a, hpPct: 0.65, ranged: 7, shootCd: 1.3, shot: { poison: 4, slow: 1.5 }, bite: { stun: 0.9, cd: 3.5, mult: 1.6 } },
+  dragon: { speed: 7, dmg: 0.5, height: 1.8, r: 0.6, color: 0xff6a2a, hpPct: 0.95, breath: { range: 5.5, arc: 75, cd: 2.0, burn: 3 } },
+  cerberus: { speed: 8, dmg: 0.34, height: 1.5, r: 0.6, color: 0xff4a2a, hpPct: 1.05, atkCd: 0.6, cleave: { n: 2, radius: 2.6 } },
+  kingcobra: { speed: 6, dmg: 0.38, height: 1.6, r: 0.55, color: 0xb8ff3a, hpPct: 0.65, dmgTaken: 1.15, ranged: 7, shootCd: 1.3, shot: { poison: 4, slow: 1.5 }, bite: { stun: 0.9, cd: 3.5, mult: 1.6 } },
 };
 const SUMMON_RESPAWN = 12; // seconds before a fallen item summon comes back
 
@@ -1709,7 +1710,7 @@ export class Game {
   }
 
   hurtAlly(a, raw) {
-    a.hp -= raw * rand(0.9, 1.1);
+    a.hp -= raw * (a.dmgTaken || 1) * rand(0.9, 1.1);
     a.avatar.flash(0xff4040, 0.12);
     if (a.hp <= 0) a.life = 0; // removed (with a puff) on the next update
   }
