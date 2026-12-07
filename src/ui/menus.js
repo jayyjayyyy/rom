@@ -1,6 +1,6 @@
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL, PASSIVES } from "../data/classes.js";
-import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, nextUpgradeStats, upgradeLevel, MAX_UPGRADE } from "../data/items.js";
+import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, nextUpgradeStats, upgradeLevel, MAX_UPGRADE } from "../data/items.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
@@ -210,7 +210,7 @@ export class Menus {
   // ---------------- gear ----------------
   itemHtml(it, extra = "", attrs = "") {
     const R = RARITY[it.rarity];
-    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.sig ? `<div class="s sig">⚔ ${esc(sigText(it))}</div>` : ""}</div>${extra}</button>`;
+    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.sig ? `<div class="s sig">⚔ ${esc(sigText(it))}</div>` : ""}${it.mythic ? `<div class="s mythic">✶ Surges to new stats every floor down · any class · sells for ${mythicEmbers(it)} ✹</div>` : ""}</div>${extra}</button>`;
   }
 
   compareText(it) {
@@ -227,11 +227,11 @@ export class Menus {
     const ch = this.game.char, st = computeStats(ch, this.game.player.buffs);
     const eq = Object.keys(SLOTS).map((s) => `<div class="slot-label">${SLOTS[s]}</div>${ch.equipment[s] ? this.itemHtml(ch.equipment[s]) : `<div class="empty-note">Nothing equipped</div>`}`).join("");
     const bag = ch.inventory.length
-      ? ch.inventory.map((it) => this.itemHtml(it, trading ? `<span class="price">${sellPrice(it)}g</span>` : "", `data-item="${it.id}"`)).join("")
+      ? ch.inventory.map((it) => this.itemHtml(it, trading ? (it.mythic ? `<span class="price ember">${mythicEmbers(it)} ✹</span>` : `<span class="price">${sellPrice(it)}g</span>`) : "", `data-item="${it.id}"`)).join("")
       : `<div class="empty-note">Your bag is empty. Enemies, mini-bosses, bosses and golden enemies drop gear.</div>`;
     const sel = ch.inventory.find((i) => i.id === this.selItem);
     const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(itemName(sel))}</b><br>${statText(sel.stats)}<br>${sel.summon ? `<span class="trait">✦ ${esc(traitText(sel))}</span><br>` : ""}<small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
-      ${trading ? `<button class="btn small" data-act="sell">Sell ${sellPrice(sel)}g</button>` : `<button class="btn small" data-act="drop">Drop</button>`}
+      ${trading ? `<button class="btn small" data-act="sell">Sell ${sel.mythic ? `${mythicEmbers(sel)} ✹` : `${sellPrice(sel)}g`}</button>` : `<button class="btn small" data-act="drop">Drop</button>`}
       <button class="btn primary small" data-act="equip" ${canEquip(ch.classId, sel) ? "" : "disabled"}>${canEquip(ch.classId, sel) ? "Equip" : "Can’t use"}</button></div>` : "";
     const stats = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => `<span>${STAT_LABEL[k]}</span><span>${k === "crit" ? st[k].toFixed(1) + "%" : k === "speed" ? st[k].toFixed(2) : Math.round(st[k])}</span>`).join("");
     return `<div class="gear-grid"><div><div class="slot-label" style="margin-top:0">Equipped</div>${eq}<div class="slot-label">Stats</div><div class="stats-list">${stats}</div></div>
@@ -245,7 +245,8 @@ export class Menus {
     this.on("[data-act=drop]", () => { ch.inventory = ch.inventory.filter((i) => i.id !== this.selItem); this.selItem = null; reopen(); });
     this.on("[data-act=sell]", () => {
       const it = ch.inventory.find((i) => i.id === this.selItem);
-      if (it) { ch.gold += sellPrice(it); ch.inventory = ch.inventory.filter((i) => i !== it); }
+      // Mythics sell for embers, everything else for gold.
+      if (it) { if (it.mythic) ch.embers = (ch.embers || 0) + mythicEmbers(it); else ch.gold += sellPrice(it); ch.inventory = ch.inventory.filter((i) => i !== it); }
       this.selItem = null; reopen();
     });
   }
@@ -342,7 +343,7 @@ export class Menus {
   // ---------------- reforge (ember upgrades) ----------------
   forgeHtml() {
     const ch = this.game.char;
-    const gear = [...Object.values(ch.equipment).filter(Boolean), ...ch.inventory];
+    const gear = [...Object.values(ch.equipment).filter(Boolean), ...ch.inventory].filter((i) => !i.mythic); // mythics can't be reforged
     if (!gear.length) return `<div class="empty-note">You have no gear to reforge yet.</div>`;
     const tag = (it) => {
       const c = upgradeCost(it);

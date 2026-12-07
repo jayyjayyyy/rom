@@ -65,8 +65,10 @@ export function computeStats(st, buffs = []) {
     if (m.defMul) defMul *= m.defMul;
   }
   s.atk *= atkMul; s.hp *= hpMul; s.def *= defMul;
-  s.crit = Math.min(s.crit, 80);
-  s.speed = Math.min(s.speed, c.base.speed + 4.5);
+  s.crit = Math.max(0, Math.min(s.crit, 80));
+  s.speed = Math.max(c.base.speed * 0.6, Math.min(s.speed, c.base.speed + 4.5));
+  // Mythic drawbacks can push stats down, but never to nothing.
+  s.hp = Math.max(30, s.hp); s.mp = Math.max(10, s.mp); s.def = Math.max(-15, s.def); s.atk = Math.max(3, s.atk);
   s.hp = Math.round(s.hp); s.mp = Math.round(s.mp);
   return s;
 }

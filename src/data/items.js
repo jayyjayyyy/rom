@@ -4,6 +4,8 @@ export const RARITY = {
   rare: { name: "Rare", color: "#4fa3ff", stats: 2, power: 1.2, price: 2.2 },
   epic: { name: "Epic", color: "#b35cff", stats: 3, power: 1.5, price: 4.5 },
   legendary: { name: "Legendary", color: "#ffae2b", stats: 4, power: 2.5, price: 9 },
+  // Only the Mythic weapon (see makeMythic). Never rolled from loot tables.
+  mythic: { name: "Mythic", color: "#ff3d6e", stats: 5, power: 4, price: 14 },
 };
 
 export const SLOTS = { weapon: "Weapon", armor: "Armor", accessory: "Accessory" };
@@ -150,7 +152,7 @@ export function lootDepth(floor) { return Math.max(0, Math.min(1, (floor - 1) / 
 
 export function rarityOdds(floor, source = "mob") {
   const t = LOOT_TABLES[source] || LOOT_TABLES.mob, k = lootDepth(floor), out = {};
-  for (const r of Object.keys(RARITY)) out[r] = t.shallow[r] + (t.deep[r] - t.shallow[r]) * k;
+  for (const r of Object.keys(RARITY)) out[r] = (t.shallow[r] || 0) + ((t.deep[r] || 0) - (t.shallow[r] || 0)) * k;
   return out;
 }
 
@@ -199,6 +201,44 @@ export const POTIONS = {
 
 export function sellPrice(item) { return Math.max(1, Math.round(item.value * 0.4)); }
 
+// ---------------- Mythic weapon ----------------
+// One weapon any class can use. Its stats swing wildly: three huge boosts and two
+// painful drawbacks, and they reroll every time you go down a floor ("surge").
+// It can't be reforged, but the trader buys it for embers instead of gold.
+const MYTHIC_NAMES = ["Chaosbringer", "Fate's Coinflip", "The Madcap Relic", "Worldsplitter", "Gambler's Ruin"];
+const NEG_BASE = { atk: [2, 0.4], def: [3, 0.3], hp: [18, 4], mp: [15, 2], crit: [4, 0.2], speed: [0.35, 0.02] };
+
+export function makeMythic(rng, floor) {
+  const item = { id: `i${Date.now().toString(36)}${nextId++}`, slot: "weapon", rarity: "mythic", mythic: true, name: pick(rng, MYTHIC_NAMES), stats: {}, value: 0, floor };
+  rollMythic(item, rng, floor);
+  return item;
+}
+
+// New wild stats for a mythic at this depth.
+export function rollMythic(item, rng, floor = item.floor || 1) {
+  const keys = ["atk", "def", "hp", "mp", "crit", "speed"];
+  for (let i = keys.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [keys[i], keys[j]] = [keys[j], keys[i]]; }
+  // Attack is always one of the ups: it's a weapon.
+  keys.splice(keys.indexOf("atk"), 1); keys.unshift("atk");
+  const stats = {};
+  for (const k of keys.slice(0, 3)) stats[k] = round(k, (STAT_BASE[k] + STAT_GROWTH[k] * floor) * RARITY.mythic.power * (0.7 + rng() * 1.5));
+  for (const k of keys.slice(3, 5)) { const [b, g] = NEG_BASE[k]; stats[k] = -round(k, (b + g * floor) * (0.7 + rng() * 0.8)); }
+  item.stats = stats;
+  item.floor = Math.max(item.floor || 1, floor);
+  return item;
+}
+
+// What the trader pays (in embers) for a mythic.
+export function mythicEmbers(item) { return Math.round(300 + (item.floor || 1) * 40); }
+
+// Chance a mythic drops: floor bosses, golden enemies and Ash Hunters.
+export function mythicChance(source, floor) {
+  if (source === "boss") return Math.min(0.12, 0.03 + floor * 0.003);
+  if (source === "golden") return 0.05;
+  if (source === "hunter") return 0.08;
+  return 0;
+}
+
 // ---------------- Ember upgrades ----------------
 // Embers drop from enemies and are spent at the trader to reforge gear, one level at a time.
 // Each level adds 8% to the item's original stats. The price climbs steeply with the item's
@@ -210,6 +250,7 @@ const UPGRADE_RARITY = { common: 1, rare: 1.4, epic: 2, legendary: 3 };
 export function upgradeLevel(item) { return item?.plus || 0; }
 
 export function upgradeCost(item) {
+  if (item?.mythic) return null; // mythics can't be reforged
   const lv = upgradeLevel(item);
   if (lv >= MAX_UPGRADE) return null;
   const base = 25 + (item.floor || 1) * 4;
@@ -246,7 +287,7 @@ export function traitText(item) {
 }
 
 export function statText(stats) {
-  return Object.entries(stats).map(([k, v]) => `+${k === "crit" ? v + "%" : v} ${LABEL[k]}`).join("  ");
+  return Object.entries(stats).map(([k, v]) => `${v < 0 ? "−" : "+"}${k === "crit" ? Math.abs(v) + "%" : Math.abs(v)} ${LABEL[k]}`).join("  ");
 }
 const LABEL = { atk: "ATK", def: "DEF", hp: "HP", mp: "MP", crit: "CRIT", speed: "SPD" };
 

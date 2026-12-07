@@ -6,8 +6,8 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
-import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
-import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance } from "../data/items.js";
+import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob, bossDepth } from "../data/enemies.js";
+import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, mythicChance } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor, vaultFloors } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower, xpToNext } from "./progression.js";
@@ -175,6 +175,7 @@ export class Game {
     this.daily = char.daily || null;
     this.runSeed = this.daily ? dailySeed(this.daily) : (Math.random() * 1e9) | 0;
     this.shadyNext = false;
+    this.lastFloor = undefined;
     this.enterFloor(char.floor);
     this.paused = false;
   }
@@ -198,6 +199,9 @@ export class Game {
     this.restedHere = false;
     this.applyDark(!!this.curseDef.dark);
     // A kindling burns out when you reach the next bonfire.
+    // Mythic weapons surge to new stats every floor you go down.
+    if (this.lastFloor !== undefined && n > this.lastFloor) this.surgeMythics(n);
+    this.lastFloor = n;
     if (this.char.kindle && !activeKindle(this.char)) { const name = KINDLINGS[this.char.kindle.id]?.name; delete this.char.kindle; if (name) this.later(3, () => this.ui.toast(`Your ${name} has burned out. Kindle the bonfire again.`, "#ff8a3a")); }
 
     const p = this.player = {
@@ -338,6 +342,11 @@ export class Game {
       avatar: new Avatar(d.model, d.height), patternIdx: 0, actionCd: 2, enraged: false, asleep: kind === "boss",
     };
     this.applyCurseTo(e);
+    // Floor bosses: a bit harder every floor down.
+    if (kind === "boss" && !opts.secret) {
+      const D = bossDepth(this.floor);
+      e.hp *= D.hp; e.atk *= D.atk; e.paceMul = D.pace; e.enrageAt = D.enrageAt;
+    }
     e.maxHp = e.hp;
     e.avatar.root.position.copy(e.pos);
     e.avatar.root.rotation.y = 0;
@@ -567,6 +576,24 @@ export class Game {
     const C = this.curseDef || {};
     if (C.enemyHp) e.hp *= C.enemyHp;
     if (C.enemySpeed) e.speed *= C.enemySpeed;
+  }
+
+  surgeMythics(n) {
+    const ch = this.char;
+    for (const it of [...Object.values(ch.equipment), ...ch.inventory]) {
+      if (!it?.mythic) continue;
+      rollMythic(it, Math.random, n);
+      if (ch.equipment.weapon === it) this.later(1.6, () => this.ui.toast(`${it.name} surges: ${statText(it.stats)}`, "#ff3d6e"));
+    }
+  }
+
+  // A mythic weapon drops (rarely) from bosses, golden enemies and Ash Hunters.
+  tryMythic(source, pos) {
+    if (Math.random() >= mythicChance(source, this.floor)) return false;
+    this.dropItem(pos, null, makeMythic(Math.random, this.floor));
+    this.ui.banner("A MYTHIC weapon!", "Wild stats that surge every floor. Any class can use it.");
+    this.fx.ring(pos, 4, 0xff3d6e, 1);
+    return true;
   }
 
   // Pitch Dark curse: fog closes in and your light shrinks.
@@ -1209,7 +1236,8 @@ export class Game {
     }
     // Volatile Dead curse: the body bursts a moment later.
     if (this.curseDef.volatile && e.kind === "mob") this.volatileBurst(e);
-    if (e.def?.relentless) this.ui.toast("The Ash Hunter falls. The ash settles... for now.", "#ff8a3a");
+    if (e.def?.relentless) { this.ui.toast("The Ash Hunter falls. The ash settles... for now.", "#ff8a3a"); this.tryMythic("hunter", e.pos); }
+    if (e.golden) this.tryMythic("golden", e.pos);
     const lv = gainXp(ch, e.xp, this.floor);
     // Your level can't pass the floor you're on; tell the player once per floor.
     if (!lv && ch.level >= this.floor && ch.xp >= xpToNext(ch.level) && this.capNoticeFloor !== this.floor) {
@@ -1281,6 +1309,8 @@ export class Game {
     let spot = e.pos.clone();
     for (const [ox, oz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) { const c = V(tp.x + ox, tp.z + oz); if (this.level.fits(c.x, c.z, 0.5)) { spot = c; break; } }
     this.dropItem(spot, null, makeLoot(Math.random, this.floor, "boss", undefined, this.char.classId));
+    const spot2 = V(spot.x, spot.z); spot2.x += this.level.fits(spot.x + 1.5, spot.z, 0.5) ? 1.5 : 0;
+    this.tryMythic("boss", spot2);
     this.char.potions.hp++;
     this.char.bossKills = (this.char.bossKills || 0) + 1;
     // Its soul: trade it (plus embers) at the trader for the boss's own weapon.
@@ -1296,11 +1326,11 @@ export class Game {
   // Drops gear on the floor: a given item, or a fresh one of the given rarity.
   dropItem(pos, rarity, item = makeItem(Math.random, randomSlot(Math.random), rarity, this.floor, this.char.classId)) {
     rarity = item.rarity;
-    const color = { common: 0xc9c2b6, rare: 0x4fa3ff, epic: 0xb35cff, legendary: 0xffae2b }[rarity];
+    const color = { common: 0xc9c2b6, rare: 0x4fa3ff, epic: 0xb35cff, legendary: 0xffae2b, mythic: 0xff3d6e }[rarity];
     const g = new THREE.Group();
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.35), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 }));
     gem.position.y = 0.8; g.add(gem);
-    if (rarity === "epic" || rarity === "legendary") {
+    if (rarity === "epic" || rarity === "legendary" || rarity === "mythic") {
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 6, 10, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
       beam.position.y = 3; g.add(beam);
     }
@@ -1547,13 +1577,13 @@ export class Game {
   bossAI(e, dt, d, speed) {
     const p = this.player, def = e.def, boss = e.kind === "boss" || e.secret;
     if (!e.aggro) return false;
-    if (boss && !e.enraged && e.hp < e.maxHp * 0.5) {
+    if (boss && !e.enraged && e.hp < e.maxHp * (e.enrageAt || 0.5)) {
       e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
       bossSound("boss_roar", e, { vol: 1.2 });
       e.speed *= 1.2;
       if (e.type === "warden") this.breakWardenChains(e);
     }
-    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
+    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1) * (e.paceMul || 1);
     switch (e.state) {
       case "chase": {
         e.actionCd -= dt;
@@ -1749,7 +1779,7 @@ export class Game {
 
   startPattern(e, pat, d) {
     const p = this.player, boss = e.kind === "boss" || e.secret;
-    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
+    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1) * (e.paceMul || 1);
     switch (pat) {
       case "melee": e.state = "melee_chase"; e.t = 2; break;
       case "slam": e.state = "slam_wind"; e.t = 1.05; e.avatar.attack(); this.fx.telegraph(e.pos, boss ? 5 : 4, 1.05); bossSound("slam_wind", e); break;

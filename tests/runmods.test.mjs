@@ -3,6 +3,9 @@ import { newCharacter, computeStats } from "../src/game/progression.js";
 import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
 import { CLASS_ORDER } from "../src/data/classes.js";
+import { makeMythic, rollMythic, mythicEmbers, mythicChance, upgradeCost, statText, rarityOdds } from "../src/data/items.js";
+import { bossDepth } from "../src/data/enemies.js";
+import { equipItem } from "../src/game/progression.js";
 import { makeRng } from "../src/game/rng.js";
 
 let fails = 0;
@@ -76,6 +79,41 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   check(a.isBest && !b.isBest && dailyBest(k1, mem).score === a.score && dailyBest(k1, mem).classId === "samurai", "keeps the best daily score");
   for (let d = 1; d <= 20; d++) recordDaily(`2026-11-${String(d).padStart(2, "0")}`, { floor: 2 }, "mage", mem);
   check(Object.keys(data).length <= 14, "only the last 14 days are kept");
+}
+
+// Boss floors get harder with depth.
+{
+  const a = bossDepth(1), b = bossDepth(10), c = bossDepth(40);
+  check(a.hp === 1 && a.atk === 1 && a.pace === 1 && a.enrageAt === 0.5, "floor 1 bosses unchanged");
+  check(b.hp > a.hp && b.atk > a.atk && b.pace < a.pace && b.enrageAt > a.enrageAt, "floor 10 boss is harder");
+  check(c.pace >= 0.7 && c.enrageAt <= 0.65 && c.hp > b.hp, "deep bosses capped sensibly");
+}
+
+// Mythic weapon: any class, 3 big ups + 2 downs, surges, sells for embers, no reforging.
+{
+  const rng = makeRng(99);
+  for (let i = 0; i < 300; i++) {
+    const it = makeMythic(rng, 1 + (i % 30));
+    const v = Object.values(it.stats);
+    check(it.slot === "weapon" && it.mythic && v.filter((x) => x > 0).length === 3 && v.filter((x) => x < 0).length === 2 && it.stats.atk > 0, `mythic shape ${JSON.stringify(it.stats)}`);
+    for (const cls of CLASS_ORDER) check(canEquip(cls, it), `${cls} can use ${it.name}`);
+  }
+  const it = makeMythic(makeRng(5), 8), before = JSON.stringify(it.stats);
+  rollMythic(it, makeRng(6), 9);
+  check(JSON.stringify(it.stats) !== before && it.floor === 9, "mythic surges to new stats");
+  check(upgradeCost(it) === null, "mythic can't be reforged");
+  check(mythicEmbers(it) > 300, "mythic sells for embers");
+  check(statText({ atk: 5, def: -3 }).includes("−3 DEF"), "negative stats shown with a minus");
+  check(mythicChance("boss", 30) <= 0.12 && mythicChance("boss", 30) > mythicChance("boss", 1) && mythicChance("mob", 5) === 0, "mythic drop odds");
+  check(!(rarityOdds(10, "boss").mythic > 0), "mythic never rolls from normal loot");
+  // Huge drawbacks never break a character.
+  for (const cls of CLASS_ORDER) {
+    const ch = newCharacter(cls), m = makeMythic(makeRng(1), 1);
+    m.stats = { atk: 50, hp: -999, def: -999, speed: -99, crit: -99 };
+    ch.inventory.push(m); equipItem(ch, m.id);
+    const st = computeStats(ch);
+    check(st.hp >= 30 && st.def >= -15 && st.speed > 2 && st.crit >= 0, `${cls}: stats stay sane with a mythic`);
+  }
 }
 
 console.log(fails ? `runmods: ${fails} failures` : "runmods: all checks passed");

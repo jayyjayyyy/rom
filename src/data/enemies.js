@@ -60,6 +60,13 @@ export function scaleFor(floor) {
   return { hp: 1 + 0.28 * f + 0.016 * f * f, atk: 1 + 0.17 * f + 0.008 * f * f, xp: 1 + 0.15 * f, gold: 1 + 0.2 * f };
 }
 
+// Floor bosses get a little tougher every floor on top of normal scaling: more health and
+// damage, faster attack patterns, and they get enraged sooner.
+export function bossDepth(floor) {
+  const f = Math.max(0, floor - 1);
+  return { hp: 1 + 0.03 * f, atk: 1 + 0.015 * f, pace: Math.max(0.7, 1 - 0.012 * f), enrageAt: Math.min(0.65, 0.5 + 0.006 * f) };
+}
+
 export function pickMob(rng, floor) {
   const pool = Object.entries(MOBS).filter(([, m]) => m.minFloor <= floor);
   const total = pool.reduce((s, [, m]) => s + m.weight, 0);
