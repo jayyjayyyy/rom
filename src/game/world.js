@@ -105,14 +105,17 @@ export class Level {
 
   reveal(pos, radius = 6) {
     const { tx, ty } = this.tileAt(pos.x, pos.z), m = this.map;
+    // The secret vault stays off the minimap until its seal opens.
+    if (m.secret && !this.secretMask) this.secretMask = new Set(m.secret.tiles);
+    const hidden = (i) => this.secretMask && !m.secret.open && this.secretMask.has(i);
     for (let y = ty - radius; y <= ty + radius; y++) for (let x = tx - radius; x <= tx + radius; x++) {
       if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
-      if ((x - tx) ** 2 + (y - ty) ** 2 <= radius * radius && !this.seen[y * m.w + x]) { this.seen[y * m.w + x] = 1; this.seenCount = (this.seenCount || 0) + 1; }
+      if ((x - tx) ** 2 + (y - ty) ** 2 <= radius * radius && !this.seen[y * m.w + x] && !hidden(y * m.w + x)) { this.seen[y * m.w + x] = 1; this.seenCount = (this.seenCount || 0) + 1; }
     }
     const room = m.roomOf[ty * m.w + tx];
     if (room >= 0 && !m.rooms[room].seen) {
       const r = m.rooms[room]; r.seen = true;
-      for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) this.seen[y * m.w + x] = 1;
+      for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) if (!hidden(y * m.w + x)) this.seen[y * m.w + x] = 1;
       this.seenCount = (this.seenCount || 0) + 1000;
     }
   }
@@ -258,7 +261,8 @@ export class Level {
     if (this.gateMesh) { this.gateMesh.visible = true; this.gateTarget = 0; }
   }
   openGates() {
-    this.blocked.clear(); this.flowFrom = -1;
+    for (const g of this.map.gates) this.blocked.delete(g.y * this.map.w + g.x); // (the secret seal stays shut)
+    this.flowFrom = -1;
     if (this.gateMesh) this.gateTarget = -3.4;
   }
 

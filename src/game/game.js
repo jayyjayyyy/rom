@@ -19,6 +19,7 @@ import { Fx } from "./fx.js";
 import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
 import { Hazards } from "./hazards.js";
+import { SecretVault } from "./secret.js";
 import { makeRng, randInt, pick } from "./rng.js";
 import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX } from "./sfx.js";
 
@@ -196,6 +197,11 @@ export class Game {
       // Traps, hazards and a puzzle room or two (more, and nastier, the deeper you go).
       this.hazards = new Hazards(this);
       this.hazards.build(map, n, this.runSeed + n * 389 + 11);
+      // Secret vault (some floors): a sealed wall, three dials and three clue tablets.
+      if (map.secret) {
+        this.secret = new SecretVault(this, map);
+        this.later(4.5, () => this.ui.toast("You feel a faint draft... something on this floor is hidden behind a wall."));
+      }
       const deeper = n > 1 && (n - 1) % 5 === 0;
       this.ui.banner(`Floor ${n}`, n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
     }
@@ -215,6 +221,7 @@ export class Game {
     for (const e of this.enemies) if (e.weakMesh) disposeObject(e.weakMesh);
     if (this.emberPile) disposeObject(this.emberPile.mesh);
     this.hazards?.dispose(); this.hazards = null;
+    this.secret?.dispose(); this.secret = null;
     this.trader?.avatar.dispose();
     this.player?.avatar.dispose();
     this.fx.clear();
@@ -286,10 +293,11 @@ export class Game {
     return e;
   }
 
-  spawnBossLike(kind, id, pos) {
-    const d = kind === "boss" ? BOSSES[id] : MINIBOSSES[id], s = scaleFor(this.floor);
+  // opts (secret vault guardian): def (stats to use instead), hpMul, secret, name.
+  spawnBossLike(kind, id, pos, opts = {}) {
+    const d = opts.def || (kind === "boss" ? BOSSES[id] : MINIBOSSES[id]), s = scaleFor(this.floor);
     const e = {
-      kind, type: id, def: d, name: d.name, hp: d.hp * s.hp, atk: d.atk * s.atk, defn: d.def, speed: d.speed, r: d.radius,
+      kind, type: id, def: d, name: opts.name || d.name, secret: !!opts.secret, hp: d.hp * s.hp * (opts.hpMul || 1), atk: d.atk * s.atk, defn: d.def, speed: d.speed, r: d.radius,
       xp: Math.round(d.xp * s.xp), gold: d.gold.map((g) => Math.round(g * s.gold)),
       pos: pos.clone(), aggro: false, cd: 1.5, state: "chase", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
       avatar: new Avatar(d.model, d.height), patternIdx: 0, actionCd: 2, enraged: false, asleep: kind === "boss",
@@ -297,7 +305,11 @@ export class Game {
     e.maxHp = e.hp;
     e.avatar.root.position.copy(e.pos);
     e.avatar.root.rotation.y = 0;
-    if (kind === "mini") { e.bar = this.makeBar(2.2, d.height + 0.6); e.bar.userData.fg.material.color.set(0xff8a2a); }
+    if (kind === "mini") { e.bar = this.makeBar(2.2, d.height + 0.6); e.bar.userData.fg.material.color.set(opts.secret ? 0xb070ff : 0xff8a2a); }
+    if (opts.secret) {
+      // Spectral purple sheen so the guardian reads as an echo, not the real boss.
+      for (const m of e.avatar.materials) if (m.ei <= 1) { m.m.emissive.set(0x4a1a7a); m.m.emissiveIntensity = 0.55; m.e = m.m.emissive.clone(); m.ei = 0.55; }
+    }
     if (id === "warden") e.pullCd = 8; // first chain pull can come 8s into the fight, then every 30s
     if (this.char.classId === "archer") {
       // Archer only: a glowing weak point opens on big enemies now and then. Shots that land then always crit hard.
@@ -423,6 +435,7 @@ export class Game {
     this.updateZones(dt);
     this.updateTraps(dt);
     this.hazards?.update(dt);
+    this.secret?.update(dt);
     this.updatePickups(dt);
     this.updateSouls(dt);
     this.level.update(dt, this.time);
@@ -486,7 +499,7 @@ export class Game {
     if (tp?.active && dist2(tp.pos, p.pos) < 2.2) return { label: isRestFloor(this.floor + 1) ? `To rest area (floor ${this.floor + 1})` : `Descend to floor ${this.floor + 1}`, act: () => this.descend() };
     if (this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Rest & save", act: () => this.rest() };
     if (this.trader && dist2(this.trader.pos, p.pos) < 3.2) return { label: "Trade", act: () => this.ui.openTrader(this) };
-    return this.hazards?.interactable(p) || null;
+    return this.hazards?.interactable(p) || this.secret?.interactable(p) || null;
   }
   interact() { this.interactable()?.act(); }
 
@@ -1055,6 +1068,7 @@ export class Game {
       this.fx.ring(this.player.pos, 3, 0xffd040, 0.8);
     }
     if (e.golden) this.goldenReward(e);
+    else if (e.secret) this.secret?.reward(e);
     else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini"));
     else if (e.kind === "boss") this.bossDefeated(e);
     else if (Math.random() < mobDropChance(this.floor)) this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mob"));
@@ -1361,7 +1375,7 @@ export class Game {
   }
 
   bossAI(e, dt, d, speed) {
-    const p = this.player, def = e.def, boss = e.kind === "boss";
+    const p = this.player, def = e.def, boss = e.kind === "boss" || e.secret;
     if (!e.aggro) return false;
     if (boss && !e.enraged && e.hp < e.maxHp * 0.5) {
       e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
@@ -1531,7 +1545,7 @@ export class Game {
   }
 
   startPattern(e, pat, d) {
-    const p = this.player, boss = e.kind === "boss";
+    const p = this.player, boss = e.kind === "boss" || e.secret;
     const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
     switch (pat) {
       case "melee": e.state = "melee_chase"; e.t = 2; break;

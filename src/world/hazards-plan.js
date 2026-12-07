@@ -25,20 +25,26 @@ export function planHazards(map, floor, seed) {
   const keepClear = (x, y) =>
     Math.abs(x - start.cx) + Math.abs(y - start.cy) < 6 ||
     (x >= boss.x - 2 && x < boss.x + boss.w + 2 && y >= boss.y - 2 && y < boss.y + boss.h + 2);
-  const free = (x, y) => isFloor(x, y) && !used.has(idx(x, y)) && !keepClear(x, y);
+  // Secret vault: its dials and clue tablets are taken, and nothing goes in its host room or inside it.
+  const sec = map.secret;
+  if (sec) for (const t of [...sec.dials, ...sec.clues, ...sec.seal]) used.add(idx(t.x, t.y));
+  const secretTiles = new Set(sec ? sec.tiles : []);
+  const free = (x, y) => isFloor(x, y) && !used.has(idx(x, y)) && !keepClear(x, y) && !secretTiles.has(idx(x, y)) && !(sec && map.roomOf[idx(x, y)] === sec.host);
   const take = (x, y) => used.add(idx(x, y));
 
-  const normal = shuffle(rng, map.rooms.filter((r) => r.kind === "normal"));
+  const normal = shuffle(rng, map.rooms.filter((r) => r.kind === "normal" && !r.secretHost));
 
   // ---------- puzzles ----------
   let puzzleCount = 1;
   if (floor >= 12) puzzleCount = 2;
   else if (floor >= 6 && rng() < 0.5) puzzleCount = 2;
   const kinds = Object.keys(PUZZLE_FROM).filter((k) => floor >= PUZZLE_FROM[k]);
-  for (const room of normal.slice(0, Math.min(puzzleCount, normal.length))) {
+  // Try rooms in turn until enough puzzles fit (a room can be too cramped for one).
+  for (const room of normal) {
+    if (plan.puzzles.length >= puzzleCount) break;
     const type = pick(rng, kinds);
-    const p = placePuzzle(type, room, floor, free, take);
-    if (p) { room.puzzle = type; plan.puzzles.push(p); }
+    const p = placePuzzle(type, room, floor, free, take) || (floor >= PUZZLE_FROM.cursed ? placePuzzle("cursed", room, floor, free, take) : null);
+    if (p) { room.puzzle = p.type; plan.puzzles.push(p); }
   }
 
   // ---------- room hazards ----------
