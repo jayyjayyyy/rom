@@ -643,11 +643,11 @@ BUILDERS.dragon = () => {
   const scale = mat(0x8a2a14, { roughness: 0.5, metalness: 0.15 }), belly = mat(0xe0a050, { roughness: 0.7 }), horn = mat(0x2a1a10, { roughness: 0.45 });
   const wingM = twoSided(0x3a120c, { roughness: 0.85, emissive: 0x5a1406, emissiveIntensity: 0.35 });
   const group = pivot(null), body = pivot(group);
-  put(body, G.sph(0.42, 18, 14), scale, [0, 0.9, 0], [0, 0, 0], [0.55, 0.55, 1.55]); // lean, serpentine torso
-  put(body, G.sph(0.33, 16, 12), belly, [0, 0.84, 0.1], [0, 0, 0], [0.6, 0.5, 1.5]);
-  for (let i = 0; i < 6; i++) put(body, G.cone(0.05, 0.18 - i * 0.015, 5), horn, [0, 1.12 - i * 0.012, 0.45 - i * 0.17], [-0.4, 0, 0]); // back spikes
+  put(body, G.sph(0.42, 18, 14), scale, [0, 0.9, 0], [0, 0, 0], [0.45, 0.47, 1.6]); // lean, serpentine torso
+  put(body, G.sph(0.33, 16, 12), belly, [0, 0.85, 0.1], [0, 0, 0], [0.48, 0.42, 1.55]);
+  for (let i = 0; i < 6; i++) put(body, G.cone(0.05, 0.18 - i * 0.015, 5), horn, [0, 1.09 - i * 0.012, 0.45 - i * 0.17], [-0.4, 0, 0]); // back spikes
   const neck = pivot(body, [0, 0.98, 0.58], [-0.7, 0, 0]);
-  for (let i = 0; i < 5; i++) put(neck, G.sph(0.12 - i * 0.01, 12, 10), scale, [0, i * 0.11, 0]);
+  for (let i = 0; i < 5; i++) put(neck, G.sph(0.1 - i * 0.008, 12, 10), scale, [0, i * 0.11, 0]);
   const head = pivot(neck, [0, 0.58, 0.04], [1.0, 0, 0]);
   put(head, G.sph(0.17, 14, 10), scale, [0, 0, 0.06], [0, 0, 0], [0.85, 0.75, 1.1]);
   put(head, G.cyl(0.08, 0.12, 0.32, 10), scale, [0, -0.02, 0.32], [PI / 2, 0, 0], [1.1, 1, 0.7]); // snout
@@ -660,18 +660,18 @@ BUILDERS.dragon = () => {
   put(jaw, G.box(0.19, 0.06, 0.38), belly, [0, -0.02, 0.25]);
   put(jaw, G.sph(0.05, 8, 6), glow(0xff7a1a, 2.2), [0, 0.02, 0.2]); // fire in the throat
   const wings = [-1, 1].map((s) => {
-    const w = pivot(body, [s * 0.18, 1.08, 0.1]);
+    const w = pivot(body, [s * 0.15, 1.06, 0.1]);
     put(w, G.cyl(0.03, 0.022, 0.95, 6), scale, [s * 0.42, 0.2, 0], [0, 0, -s * 1.15]);
     const pts = [[0, 0], [0.85, 0.4], [1.5, 0.2], [1.25, -0.15], [0.95, -0.05], [0.72, -0.32], [0.45, -0.12], [0.22, -0.35]];
     put(w, G.shape(pts.map(([x, y]) => [x * s, y])), wingM, [0, 0.12, 0], [PI / 2 - 0.25, 0, 0]);
     return w;
   });
   for (const [sx, z] of [[-1, 0.3], [1, 0.3], [-1, -0.3], [1, -0.3]]) { // legs tucked up in flight
-    put(body, G.cap(0.05, 0.18, 6), scale, [sx * 0.17, 0.7, z], [0.9, 0, 0]);
-    for (let k = -1; k <= 1; k++) put(body, G.cone(0.02, 0.07, 4), horn, [sx * 0.17 + k * 0.03, 0.63, z + 0.13], [PI / 2 + 0.6, 0, 0]);
+    put(body, G.cap(0.042, 0.17, 6), scale, [sx * 0.14, 0.72, z], [0.9, 0, 0]);
+    for (let k = -1; k <= 1; k++) put(body, G.cone(0.02, 0.07, 4), horn, [sx * 0.14 + k * 0.025, 0.65, z + 0.13], [PI / 2 + 0.6, 0, 0]);
   }
   const tail = pivot(body, [0, 0.88, -0.6]);
-  for (let i = 0; i < 8; i++) put(tail, G.sph(0.11 - i * 0.012, 10, 8), scale, [0, -i * 0.03, -i * 0.17]);
+  for (let i = 0; i < 8; i++) put(tail, G.sph(0.095 - i * 0.01, 10, 8), scale, [0, -i * 0.03, -i * 0.17]);
   put(tail, G.cone(0.08, 0.22, 4), horn, [0, -0.25, -1.45], [-PI / 2, 0, 0], [1, 1, 0.3]);
   return { group, body, head, jaw, hand: head, wings, tail, wingFlap: 0.45, float: 0.45 };
 };
