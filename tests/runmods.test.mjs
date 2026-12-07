@@ -1,0 +1,82 @@
+import { CURSES, rollCurse, KINDLINGS, kindle, kindleCost, activeKindle, ashLimit, SOUL_WEAPONS, addSoul, forgeSoulWeapon, makeSoulWeapon, sigText, shadyStock, dailyKey, dailySeed, dailyScore, recordDaily, dailyBest } from "../src/game/runmods.js";
+import { newCharacter, computeStats } from "../src/game/progression.js";
+import { BOSSES } from "../src/data/enemies.js";
+import { canEquip } from "../src/data/items.js";
+import { CLASS_ORDER } from "../src/data/classes.js";
+import { makeRng } from "../src/game/rng.js";
+
+let fails = 0;
+const check = (ok, msg) => { if (!ok) { fails++; console.error("FAIL", msg); } };
+
+// Curses: none on floor 1 or rest floors, always one otherwise, same seed → same curse.
+{
+  check(rollCurse(123, 1) === null && rollCurse(123, 5, true) === null, "no curse on floor 1 or rest floors");
+  const seen = new Set();
+  for (let f = 2; f < 60; f++) { const c = rollCurse(777, f); check(!!CURSES[c], `floor ${f} has a curse`); seen.add(c); check(rollCurse(777, f) === c, "curse is deterministic"); }
+  check(seen.size === Object.keys(CURSES).length, `every curse shows up (${seen.size})`);
+  for (const [id, c] of Object.entries(CURSES)) check(c.embers > 1, `${id} pays extra embers`);
+}
+
+// Kindling: costs embers, buffs stats, burns out at the next bonfire.
+{
+  const ch = newCharacter("knight");
+  ch.floor = 5; ch.embers = kindleCost(5) - 1;
+  check(!kindle(ch, "blaze", 5), "can't kindle without enough embers");
+  ch.embers = 1000;
+  const base = computeStats(ch);
+  check(kindle(ch, "blaze", 5) && ch.embers === 1000 - kindleCost(5), "kindling spends embers");
+  check(Math.abs(computeStats(ch).atk / base.atk - 1.2) < 0.01, "Blaze: +20% attack");
+  kindle(ch, "hearth", 5);
+  check(computeStats(ch).hp > base.hp * 1.2 && Math.abs(computeStats(ch).atk - base.atk) < 0.01, "Hearthfire replaces Blaze and raises health");
+  kindle(ch, "ward", 5);
+  check(computeStats(ch).def > base.def * 1.25, "Warding Fire raises defense");
+  ch.floor = 9; check(!!activeKindle(ch), "still burning on floor 9");
+  ch.floor = 10; check(!activeKindle(ch) && Math.abs(computeStats(ch).def - base.def) < 0.01, "burned out at the next bonfire");
+  check(kindleCost(25) > kindleCost(5), "kindling costs more deeper down");
+  for (const k of Object.values(KINDLINGS)) check(k.name && k.mods, "kindling has a name and mods");
+}
+
+// Ash meter: bigger floors give more time.
+check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with floor size");
+
+// Boss souls: every boss has a weapon; forging needs a soul + embers and makes usable gear.
+{
+  for (const id of Object.keys(BOSSES)) check(!!SOUL_WEAPONS[id], `${id} has a soul weapon`);
+  for (const cls of CLASS_ORDER) for (const id of Object.keys(SOUL_WEAPONS)) {
+    const it = makeSoulWeapon(id, cls, 7, makeRng(3));
+    check(it.slot === "weapon" && it.rarity === "legendary" && it.sig === id && !it.summon, `${cls}/${id}: legendary sig weapon`);
+    check(canEquip(cls, it), `${cls} can equip ${it.name}`);
+    check(it.name.startsWith(SOUL_WEAPONS[id].title) && sigText(it).startsWith(SOUL_WEAPONS[id].sig), `${it.name} named and described`);
+  }
+  const ch = newCharacter("mage"); ch.embers = 9999;
+  check(forgeSoulWeapon(ch, "warden", 4) === null, "no soul, no weapon");
+  addSoul(ch, "warden"); addSoul(ch, "warden");
+  const it = forgeSoulWeapon(ch, "warden", 4);
+  check(it && ch.souls.warden === 1 && ch.embers < 9999, "forging uses one soul and embers");
+  ch.embers = 0;
+  check(forgeSoulWeapon(ch, "warden", 4) === null && ch.souls.warden === 1, "not enough embers keeps the soul");
+}
+
+// The Ashmonger only stocks epic or legendary gear the class can use.
+{
+  const stock = shadyStock(makeRng(11), 6, "archer");
+  check(stock.length === 4 && stock.every((i) => (i.rarity === "epic" || i.rarity === "legendary") && i.price > i.value && canEquip("archer", i)), "Ashmonger stock is rare and pricey");
+}
+
+// Daily dungeon: same seed all day, different tomorrow; best score kept.
+{
+  const k1 = dailyKey(new Date(2026, 11, 7, 9)), k2 = dailyKey(new Date(2026, 11, 7, 23)), k3 = dailyKey(new Date(2026, 11, 8, 1));
+  check(k1 === "2026-12-07" && k1 === k2 && k1 !== k3, `daily keys (${k1}, ${k3})`);
+  check(dailySeed(k1) === dailySeed(k2) && dailySeed(k1) !== dailySeed(k3), "daily seeds");
+  check(dailyScore({ floor: 6, bossKills: 4, kills: 100 }) > dailyScore({ floor: 5, bossKills: 4, kills: 150 }), "deeper beats more kills");
+  let data = {};
+  const mem = { get: () => JSON.parse(JSON.stringify(data)), set: (v) => { data = v; } };
+  const a = recordDaily(k1, { floor: 3, bossKills: 2, kills: 40 }, "samurai", mem);
+  const b = recordDaily(k1, { floor: 2, bossKills: 1, kills: 10 }, "mage", mem);
+  check(a.isBest && !b.isBest && dailyBest(k1, mem).score === a.score && dailyBest(k1, mem).classId === "samurai", "keeps the best daily score");
+  for (let d = 1; d <= 20; d++) recordDaily(`2026-11-${String(d).padStart(2, "0")}`, { floor: 2 }, "mage", mem);
+  check(Object.keys(data).length <= 14, "only the last 14 days are kept");
+}
+
+console.log(fails ? `runmods: ${fails} failures` : "runmods: all checks passed");
+process.exit(fails ? 1 : 0);

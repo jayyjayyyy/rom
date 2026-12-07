@@ -5,6 +5,8 @@ import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipA
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
 import { HeroPreview } from "./preview.js";
+import { CURSES, curseText, KINDLINGS, KINDLE_ORDER, kindleCost, activeKindle, kindle, SOUL_WEAPONS, soulForgeCost, forgeSoulWeapon, sigText, dailyKey, dailyBest, dailyScore, recordDaily } from "../game/runmods.js";
+import { BOSSES } from "../data/enemies.js";
 import { sfx, VOLUME_LEVELS } from "../game/sfx.js";
 
 const $ = (s) => document.querySelector(s);
@@ -49,15 +51,17 @@ export class Menus {
       <div class="tag">Descend · Fight · Rest by the fire</div>
       ${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · Floor ${c.floor} bonfire</span></button>` : ""}
       <button class="btn ${c ? "" : "primary"}" data-act="new">New game</button>
-      ${c ? `<div class="empty-note" style="margin-top:10px">Starting a new game replaces your saved run.</div>` : ""}
+      <button class="btn" data-act="daily">Daily Dungeon<span class="sub">${(() => { const b = dailyBest(); return b ? `Today's best: ${b.score.toLocaleString()} (floor ${b.floor})` : "Same dungeon for everyone today"; })()}</span></button>
+      ${c ? `<div class="empty-note" style="margin-top:10px">Starting a new game replaces your saved run. The daily dungeon doesn't touch it.</div>` : ""}
     `, "title-screen");
     this.on("[data-act=continue]", () => this.startGame(structuredClone(save.char)));
-    this.on("[data-act=new]", () => this.openClassSelect());
+    this.on("[data-act=new]", () => this.openClassSelect(undefined, false));
+    this.on("[data-act=daily]", () => this.openClassSelect(undefined, true));
   }
 
   // Hero select: pick from a dropdown, then see that one hero's model, stats and abilities.
-  openClassSelect(selected = this.lastHero || "samurai") {
-    this.lastHero = selected;
+  openClassSelect(selected = this.lastHero || "samurai", daily = this.dailyPick || false) {
+    this.lastHero = selected; this.dailyPick = daily;
     const c = CLASSES[selected];
     // Bars run from the lowest to the highest value among all heroes, so the differences are easy to see.
     const all = CLASS_ORDER.map((id) => CLASSES[id].base);
@@ -76,7 +80,7 @@ export class Menus {
     const passive = PASSIVES[selected] ? `<li class="passive"><span class="ai">★</span><span><b>${PASSIVES[selected].name}</b> <small>passive</small><br><small>${esc(PASSIVES[selected].desc)}</small></span></li>` : "";
     const lockNote = open ? "" : `<div class="lock-note">🔒 Locked. ${esc(fp.text)} (${fp.have}/${fp.need}).</div>`;
     this.render(`<div class="panel hero-panel">
-      <div class="panel-head"><button class="x" data-act="back">←</button><h2>Choose your hero</h2>
+      <div class="panel-head"><button class="x" data-act="back">←</button><h2>${daily ? "Daily Dungeon" : "Choose your hero"}</h2>
         <label class="hero-select"><select id="hero-pick" aria-label="Hero">${options}</select></label>
         <div class="spacer"></div>
         <button class="btn primary small" data-act="go" ${open ? "" : "disabled"}>${open ? "Begin" : "Locked"}</button></div>
@@ -89,9 +93,13 @@ export class Menus {
         </div>
       </div></div>`);
     // Hook up the controls first so a problem with the 3D preview can never block starting the game.
-    this.root.querySelector("#hero-pick").addEventListener("change", (e) => this.openClassSelect(e.target.value));
+    this.root.querySelector("#hero-pick").addEventListener("change", (e) => this.openClassSelect(e.target.value, daily));
     this.on("[data-act=back]", () => this.openTitle());
-    this.on("[data-act=go]", () => { if (!isUnlocked(selected)) return; clearSave(); this.startGame(newCharacter(selected)); });
+    this.on("[data-act=go]", () => {
+      if (!isUnlocked(selected)) return;
+      if (daily) { this.startGame(newDaily(selected)); return; }
+      clearSave(); this.startGame(newCharacter(selected));
+    });
     try { (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected); }
     catch (err) { console.warn("Hero preview failed", err); }
   }
@@ -125,6 +133,16 @@ export class Menus {
   }
 
   confirmQuit() {
+    const g = this.game;
+    if (g.daily) {
+      const score = dailyScore({ floor: g.floor, bossKills: g.char.bossKills || 0, kills: g.char.kills });
+      this.render(`<div class="panel" style="max-width:420px"><div class="panel-body" style="text-align:center">
+        <p>End today's daily run? Your score so far is <b>${score.toLocaleString()}</b> and counts toward today's best.</p>
+        <button class="btn" data-act="no">Keep playing</button><button class="btn primary" data-act="yes">End run</button></div></div>`, "dim", true);
+      this.on("[data-act=no]", () => this.openPause());
+      this.on("[data-act=yes]", () => { recordDaily(g.daily, { floor: g.floor, bossKills: g.char.bossKills || 0, kills: g.char.kills }, g.char.classId); g.clearFloor(); g.char = null; this.openTitle(); });
+      return;
+    }
     const save = loadSave();
     this.render(`<div class="panel" style="max-width:420px"><div class="panel-body" style="text-align:center">
       <p>${save ? `You'll return to your last bonfire (floor ${save.char.floor}). Progress since then is lost.` : "You haven't rested at a bonfire yet, so this run will be lost."}</p>
@@ -137,7 +155,10 @@ export class Menus {
     const ch = this.game.char, st = computeStats(ch, this.game.player.buffs);
     const rows = [["Class", CLASSES[ch.classId].name], ["Level", `${ch.level} (${ch.xp} / ${xpToNext(ch.level)} XP)`], ["Health", `${Math.ceil(ch.hp)} / ${st.hp}`], ["MP", `${Math.floor(ch.mp)} / ${st.mp}`],
       ["Attack", st.atk.toFixed(1)], ["Defense", st.def.toFixed(1)], ["Crit chance", `${st.crit.toFixed(1)}%`], ["Speed", st.speed.toFixed(2)],
-      ["Gold", ch.gold], ["Embers", ch.embers || 0], ["Floor", this.game.floor], ["Enemies defeated", ch.kills]];
+      ["Gold", ch.gold], ["Embers", ch.embers || 0], ["Floor", this.game.floor], ["Enemies defeated", ch.kills],
+      ["Floor curse", CURSES[this.game.curse] ? `${CURSES[this.game.curse].icon} ${CURSES[this.game.curse].name}` : "None"],
+      ["Bonfire kindling", activeKindle(ch) ? `${KINDLINGS[ch.kindle.id].icon} ${KINDLINGS[ch.kindle.id].name} (until floor ${ch.kindle.until})` : "None"],
+      ["Boss souls", Object.values(ch.souls || {}).reduce((a, b) => a + b, 0)]];
     const q = this.game.quality;
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       <div class="slot-label">Graphics</div>
@@ -145,7 +166,9 @@ export class Menus {
       <div class="slot-label">Sound effects</div>
       <div class="potion-row">${VOLUME_LEVELS.map(([n, v]) => `<button class="btn small ${Math.abs(sfx.vol - v) < 0.01 ? "primary" : ""}" data-vol="${v}">${n}</button>`).join("")}</div>
       <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities. Keyboard: WASD, Space, 1-3, Q/E potions, F interact, Tab menu${ch.classId === "jester" ? ", R play card" : ""}.</p>
-      <p class="empty-note">Embers ✹ drop from enemies. Spend them at the trader's Reforge tab to upgrade your gear. If you die, the embers you picked up since your last rest stay on that floor until you get back to it.</p>`;
+      <p class="empty-note">Embers ✹ drop from enemies. Spend them at the trader's Reforge tab to upgrade your gear. If you die, the embers you picked up since your last rest stay on that floor until you get back to it.</p>
+      ${CURSES[this.game.curse] ? `<p class="empty-note"><b>${esc(CURSES[this.game.curse].name)}:</b> ${esc(curseText(this.game.curse))}</p>` : ""}
+      <p class="empty-note">The ash meter under your bars fills while you explore. When it's full an Ash Hunter comes for you. It pauses once you're in the boss room.</p>`;
   }
 
   // ---------------- skills ----------------
@@ -187,7 +210,7 @@ export class Menus {
   // ---------------- gear ----------------
   itemHtml(it, extra = "", attrs = "") {
     const R = RARITY[it.rarity];
-    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}</div>${extra}</button>`;
+    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.sig ? `<div class="s sig">⚔ ${esc(sigText(it))}</div>` : ""}</div>${extra}</button>`;
   }
 
   compareText(it) {
@@ -228,29 +251,92 @@ export class Menus {
   }
 
   // ---------------- trader ----------------
-  openTrader(game, tab = "buy") {
-    const ch = game.char, stock = game.trader.stock;
+  // shady: the Ashmonger (rarer stock, no potions or reforging, sells embers for gold).
+  openTrader(game, tab = "buy", shady = false) {
+    const ch = game.char, T = shady ? game.shady : game.trader, stock = T.stock;
     const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < p.price ? "disabled" : ""}>${p.icon} ${p.name} · <span style="color:var(--gold)">${p.price}g</span> (have ${ch.potions[k]})</button>`).join("");
-    const buy = `<div class="slot-label" style="margin-top:0">Potions</div><div class="potion-row">${potions}</div>
+    const deal = shady && T.deal;
+    const top = shady
+      ? `<div class="empty-note" style="margin-top:0">"You walked past the fire. Brave... or foolish. I have things the old man won't sell."</div>
+        <div class="slot-label">Embers</div><div class="potion-row"><button class="btn small" data-act="deal" ${T.dealDone || ch.gold < deal.price ? "disabled" : ""}>${T.dealDone ? "Sold out" : `✹ ${deal.embers} embers · <span style="color:var(--gold)">${deal.price}g</span>`}</button></div>`
+      : `<div class="slot-label" style="margin-top:0">Potions</div><div class="potion-row">${potions}</div>`;
+    const buy = `${top}
       <div class="slot-label">Equipment, armor & accessories</div><div class="items">${stock.length ? stock.map((it) => this.itemHtml(it, `<span class="price">${it.price}g</span>`, `data-buy="${it.id}"`)).join("") : `<div class="empty-note">Sold out.</div>`}</div>
       ${(() => { const it = stock.find((i) => i.id === this.selBuy); return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br>${it.summon ? `<span class="trait">✦ ${esc(traitText(it))}</span><br>` : ""}<small>vs equipped: ${this.compareText(it) || "same"}</small></div>
         <button class="btn primary small" data-act="buy" ${ch.gold < it.price || ch.inventory.length >= 30 ? "disabled" : ""}>${ch.inventory.length >= 30 ? "Bag full" : `Buy ${it.price}g`}</button></div>` : ""; })()}`;
-    const body = tab === "buy" ? buy : tab === "forge" ? this.forgeHtml() : this.gearHtml(true);
-    this.render(`<div class="panel"><div class="panel-head"><h2>Trader</h2>
-      <div class="tabs"><button class="tab ${tab === "buy" ? "on" : ""}" data-tab="buy">Buy</button><button class="tab ${tab === "sell" ? "on" : ""}" data-tab="sell">Sell & equip</button><button class="tab ${tab === "forge" ? "on" : ""}" data-tab="forge">Reforge</button></div>
+    const body = tab === "buy" ? buy : tab === "forge" ? this.forgeHtml() : tab === "souls" ? this.soulsHtml() : this.gearHtml(true);
+    const tabs = shady ? [["buy", "Buy"], ["sell", "Sell & equip"]] : [["buy", "Buy"], ["sell", "Sell & equip"], ["forge", "Reforge"], ["souls", "Souls"]];
+    this.render(`<div class="panel"><div class="panel-head"><h2>${shady ? "The Ashmonger" : "Trader"}</h2>
+      <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${tab === k ? "on" : ""}" data-tab="${k}">${n}</button>`).join("")}</div>
       <div class="spacer"></div><span class="gold" style="font-weight:700;margin-right:8px">● ${ch.gold}g</span><span class="ember" style="font-weight:700;margin-right:8px">✹ ${ch.embers || 0}</span><button class="x" data-act="close">✕</button></div>
-      <div class="panel-body">${body}</div></div>`, "dim", true, `trader:${tab}`);
-    this.on("[data-tab]", (el) => this.openTrader(game, el.dataset.tab));
+      <div class="panel-body">${body}</div></div>`, "dim", true, `trader:${shady}:${tab}`);
+    const reopen = (t = tab) => this.openTrader(game, t, shady);
+    this.on("[data-tab]", (el) => reopen(el.dataset.tab));
+    this.on("[data-act=deal]", () => { if (deal && !T.dealDone && ch.gold >= deal.price) { ch.gold -= deal.price; ch.embers = (ch.embers || 0) + deal.embers; T.dealDone = true; this.hud.toast(`+${deal.embers} ✹`, "#ff8a3a"); } reopen("buy"); });
     this.on("[data-act=close]", () => this.close());
-    this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion]; if (ch.gold >= p.price) { ch.gold -= p.price; ch.potions[el.dataset.potion]++; } this.openTrader(game, "buy"); });
-    this.on("[data-buy]", (el) => { this.selBuy = el.dataset.buy; this.openTrader(game, "buy"); });
+    this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion]; if (ch.gold >= p.price) { ch.gold -= p.price; ch.potions[el.dataset.potion]++; } reopen("buy"); });
+    this.on("[data-buy]", (el) => { this.selBuy = el.dataset.buy; reopen("buy"); });
     this.on("[data-act=buy]", () => {
       const it = stock.find((i) => i.id === this.selBuy);
       if (it && ch.gold >= it.price && ch.inventory.length < 30) { ch.gold -= it.price; stock.splice(stock.indexOf(it), 1); delete it.price; ch.inventory.push(it); this.hud.itemToast(it); }
-      this.selBuy = null; this.openTrader(game, "buy");
+      this.selBuy = null; reopen("buy");
     });
-    if (tab === "sell") this.bindGear(true, () => this.openTrader(game, "sell"));
+    if (tab === "sell") this.bindGear(true, () => reopen("sell"));
     if (tab === "forge") this.bindForge(game);
+    if (tab === "souls") this.bindSouls(game);
+  }
+
+  // ---------------- boss souls ----------------
+  soulsHtml() {
+    const ch = this.game.char, souls = Object.entries(ch.souls || {}).filter(([, n]) => n > 0);
+    const cost = soulForgeCost(this.game.floor);
+    const intro = `<div class="empty-note" style="margin-top:0">Every floor boss drops its soul. Trade a soul and ${cost} ✹ for that boss's own legendary weapon, made for your class, with a special effect. Reforge it like any other gear.</div>`;
+    if (!souls.length) return intro + `<div class="empty-note">You have no souls yet. Beat a floor boss.</div>`;
+    const full = ch.inventory.length >= 30;
+    const list = souls.map(([id, n]) => {
+      const S = SOUL_WEAPONS[id];
+      return `<div class="item soul"><div class="grow"><div class="n">${esc(BOSSES[id]?.name || id)} <small style="color:var(--muted)">×${n}</small></div>
+        <div class="s">Forges a <b>${esc(S.title)}</b> weapon</div><div class="s sig">⚔ ${esc(S.sig)}: ${esc(S.desc)}</div></div>
+        <button class="btn primary small" data-soul="${id}" ${full || (ch.embers || 0) < cost ? "disabled" : ""}>${full ? "Bag full" : (ch.embers || 0) < cost ? `Need ${cost} ✹` : `Forge · ${cost} ✹`}</button></div>`;
+    }).join("");
+    return intro + `<div class="items">${list}</div>`;
+  }
+
+  bindSouls(game) {
+    this.on("[data-soul]", (el) => {
+      const it = forgeSoulWeapon(game.char, el.dataset.soul, game.floor);
+      if (it) { game.char.inventory.push(it); this.hud.banner(`${it.name} forged!`, "It's in your bag. Equip it from Sell & equip."); }
+      this.openTrader(game, "souls");
+    });
+  }
+
+  // ---------------- bonfire ----------------
+  openBonfire(game) {
+    const ch = game.char, cost = kindleCost(game.floor), cur = activeKindle(ch);
+    const opts = KINDLE_ORDER.map((id) => {
+      const K = KINDLINGS[id], on = cur?.id === id;
+      return `<button class="item kindle ${on ? "sel" : ""}" data-kindle="${id}" ${on || (ch.embers || 0) < cost ? "disabled" : ""}><div class="grow"><div class="n">${K.icon} ${esc(K.name)}</div><div class="s">${esc(K.desc)} until the next bonfire</div></div><span class="price ember">${on ? "Burning" : `${cost} ✹`}</span></button>`;
+    }).join("");
+    this.render(`<div class="panel" style="max-width:560px"><div class="panel-head"><h2>Bonfire</h2><div class="spacer"></div><span class="ember" style="font-weight:700;margin-right:8px">✹ ${ch.embers || 0}</span><button class="x" data-act="close">✕</button></div>
+      <div class="panel-body">
+        <button class="btn primary" data-act="rest" ${game.restedHere ? "disabled" : ""}>${game.restedHere ? "Rested ✓" : game.daily ? "Rest (heal)" : "Rest & save"}<span class="sub">${game.daily ? "Daily runs aren't saved" : "Restore health and MP, and save your progress"}</span></button>
+        <div class="slot-label">Kindle the fire</div>
+        <div class="empty-note" style="margin-top:0">Burn embers for one blessing that lasts until the next bonfire (floor ${game.floor + 5}). Embers spent here can't reforge your gear.${cur ? ` Burning now: <b>${esc(KINDLINGS[cur.id].name)}</b>. Picking another replaces it.` : ""}</div>
+        <div class="items">${opts}</div>
+        <div class="empty-note">Walk past without resting and someone else may be waiting for you deeper down.</div>
+      </div></div>`, "dim", true, "bonfire");
+    this.on("[data-act=close]", () => this.close());
+    this.on("[data-act=rest]", () => { game.rest(); this.openBonfire(game); });
+    this.on("[data-kindle]", (el) => {
+      const before = computeStats(ch);
+      if (kindle(ch, el.dataset.kindle, game.floor)) {
+        const after = computeStats(ch);
+        ch.hp = Math.min(after.hp, ch.hp + Math.max(0, after.hp - before.hp));
+        game.fx.ring(game.level.bonfire.pos, 4, 0xff7a2a, 0.8);
+        this.hud.toast(`${KINDLINGS[el.dataset.kindle].name} kindled`, "#ff8a3a");
+      }
+      this.openBonfire(game);
+    });
   }
 
   // ---------------- reforge (ember upgrades) ----------------
@@ -296,6 +382,17 @@ export class Menus {
 
   // ---------------- death ----------------
   openDeath(game) {
+    if (game.daily) {
+      const r = game.dailyResult || { score: 0, best: 0 };
+      const id = game.char.classId;
+      this.render(`<h1>You Died</h1><p>Daily Dungeon · Floor ${game.floor} · Level ${game.char.level}</p>
+        <p>Score <b>${r.score.toLocaleString()}</b>${r.isBest ? " · new best today!" : ` · today's best ${r.best.toLocaleString()}`}</p>
+        <button class="btn primary" data-act="again">Try today's dungeon again</button>
+        <button class="btn" data-act="title">Title screen</button>`, "death");
+      this.on("[data-act=again]", () => this.startGame(newDaily(id)));
+      this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
+      return;
+    }
     const save = loadSave();
     this.render(`<h1>You Died</h1><p>Floor ${game.floor} · Level ${game.char.level}</p>
       ${save ? `<button class="btn primary" data-act="load">Return to bonfire<span class="sub">Floor ${save.char.floor} · Level ${save.char.level}</span></button>` : ""}
@@ -305,4 +402,10 @@ export class Menus {
     this.on("[data-act=retry]", () => { const id = game.char.classId; clearSave(); this.startGame(newCharacter(id)); });
     this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
   }
+}
+
+function newDaily(classId) {
+  const c = newCharacter(classId);
+  c.daily = dailyKey();
+  return c;
 }

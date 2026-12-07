@@ -44,6 +44,14 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .bar.hp i { background: linear-gradient(#ff5a4a, var(--hp)); }
 .bar.mp i { background: linear-gradient(#6aa2ff, var(--mp)); }
 .bar.xp { height: 3px; } .bar.xp i { background: var(--xp); }
+.bar.ash { height: 6px; margin-top: 2px; } .bar.ash i { background: linear-gradient(90deg, #5a4e46, #ff7a2a); } .bar.ash span { font-size: 6px; line-height: 6px; color: #e8d8c8; letter-spacing: 1px; }
+.bar.ash.hunted { box-shadow: 0 0 0 1px #ff5a1a; animation: ashpulse 0.8s ease-in-out infinite alternate; }
+@keyframes ashpulse { from { opacity: 1; } to { opacity: 0.55; } }
+.mods { display: flex; gap: 6px; font-size: 9.5px; margin-top: 2px; color: #d8b0ff; white-space: nowrap; overflow: hidden; }
+.mods .kindle { color: #ff8a3a; }
+.item .sig { color: #c8b8ff; }
+.item.soul { cursor: default; }
+.item.kindle:disabled { opacity: 0.6; }
 .meta { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 2px; }
 .meta b { color: var(--text); } .gold b, .gold { color: var(--gold); } .ember b, .ember { color: #ff8a3a; }
 

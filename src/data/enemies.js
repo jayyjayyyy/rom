@@ -12,6 +12,8 @@ export const MOBS = {
   ogre: { name: "Chained Ogre", hp: 95, atk: 15, def: 4, speed: 2.4, radius: 0.85, ai: "heavy", range: 2.6, cd: 2.6, windup: 0.85, xp: 22, gold: [8, 14], color: 0x7a7468, height: 2.4, minFloor: 3, weight: 1.5 },
   stalker: { name: "Shadow Stalker", hp: 30, atk: 11, def: 1, speed: 4.2, radius: 0.5, ai: "stalker", range: 1.5, lunge: 6.5, cd: 3.2, xp: 14, gold: [5, 10], color: 0x1a1424, height: 1.8, minFloor: 4, weight: 1.5 },
   lich: { name: "Lich", hp: 42, atk: 9, def: 2, speed: 2.6, radius: 0.55, ai: "caster", range: 9, keep: 6.5, cd: 2.2, summonEvery: 9, xp: 15, gold: [6, 12], color: 0x5b3d8a, height: 2.0, minFloor: 2, weight: 2 },
+  // Not found on floors: comes for you when the ash meter fills (see runmods.js). Never stops chasing.
+  ashhunter: { name: "Ash Hunter", model: "stalker", tint: "ash", hp: 170, atk: 14, def: 4, speed: 4.6, radius: 0.6, ai: "melee", range: 1.9, cd: 1.0, relentless: true, embers: [40, 70], xp: 40, gold: [20, 32], color: 0x3a3430, height: 2.3, minFloor: 999, weight: 0 },
 };
 
 // One per floor, in a random room. Not locked in.

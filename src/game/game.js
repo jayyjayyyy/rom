@@ -22,6 +22,7 @@ import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
 import { makeRng, randInt, pick } from "./rng.js";
 import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX } from "./sfx.js";
+import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, shadyStock, emberDeal, dailySeed, recordDaily } from "./runmods.js";
 
 const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -65,6 +66,9 @@ const STEADY_TIME = 0.8;      // Archer: seconds standing still to charge a shot
 const WEAK_EVERY = 9, WEAK_OPEN = 3; // Archer: bosses show a weak point for 3s every 9s
 const WARDEN_PULL_CD = 30;    // Iron Warden: seconds between chain pulls
 const WARDEN_PULL_RANGE = 7;  // Iron Warden: only pulls you if you're at least this far away
+const WARDEN_LEAP_R = 4.4;    // Iron Warden phase 2: landing blast radius
+const SIG_CHAIN_CD = 5;       // Wardenchain weapon: seconds between chain drags
+const SIG_SHOCK_EVERY = 6;    // Hollowstone weapon: hits per shockwave
 
 export class Game {
   constructor(canvas, ui) {
@@ -167,7 +171,10 @@ export class Game {
     this.char = char;
     char.embers ||= 0;
     if (this.player) this.player.hand = [];
-    this.runSeed = (Math.random() * 1e9) | 0;
+    // Daily dungeon: everyone gets the same seed today. Otherwise a fresh random one.
+    this.daily = char.daily || null;
+    this.runSeed = this.daily ? dailySeed(this.daily) : (Math.random() * 1e9) | 0;
+    this.shadyNext = false;
     this.enterFloor(char.floor);
     this.paused = false;
   }
@@ -182,8 +189,16 @@ export class Game {
     this.level = new Level(this.scene, map);
     this.rng = makeRng(this.runSeed + n * 7 + 3);
     this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {}; this.souls = []; this.emberPile = null;
-    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.bossHitTaken = false;
+    this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.shady = null; this.bossHitTaken = false;
     this.ui.setBoss(null);
+    // Floor curse (none on floor 1 or rest floors) and the ash meter.
+    this.curse = rollCurse(this.runSeed, n, map.rest);
+    this.curseDef = CURSES[this.curse] || {};
+    this.ash = map.rest ? null : { t: 0, limit: ashLimit(map.rooms.length), warned: false, hunters: 0 };
+    this.restedHere = false;
+    this.applyDark(!!this.curseDef.dark);
+    // A kindling burns out when you reach the next bonfire.
+    if (this.char.kindle && !activeKindle(this.char)) { const name = KINDLINGS[this.char.kindle.id]?.name; delete this.char.kindle; if (name) this.later(3, () => this.ui.toast(`Your ${name} has burned out. Kindle the bonfire again.`, "#ff8a3a")); }
 
     const p = this.player = {
       pos: V(), r: 0.5, face: { x: 0, z: 1 }, cds: {}, buffs: [], invuln: 0, invisible: 0, potionCd: 0, dash: null, hurtT: 99, dead: false, stillT: 0, foolsLuck: 0,
@@ -215,7 +230,10 @@ export class Game {
         this.later(4.5, () => this.ui.toast("You feel a faint draft... something on this floor is hidden behind a wall."));
       }
       const deeper = n > 1 && (n - 1) % 5 === 0;
-      this.ui.banner(`Floor ${n}`, n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
+      const C = CURSES[this.curse];
+      this.ui.banner(C ? `Floor ${n} · ${C.name}` : `Floor ${n}`, C ? curseText(this.curse) : n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
+      // Skipped the last bonfire? The Ashmonger is waiting somewhere on this floor.
+      if (this.shadyNext) { this.shadyNext = false; this.placeShady(); }
     }
     // XP saved up while capped on the last floor turns into levels now.
     const banked = gainXp(this.char, 0, n);
@@ -238,6 +256,7 @@ export class Game {
     this.hazards?.dispose(); this.hazards = null;
     this.secret?.dispose(); this.secret = null;
     this.trader?.avatar.dispose();
+    this.shady?.avatar.dispose(); this.shady = null;
     this.player?.avatar.dispose();
     this.fx.clear();
     this.level.dispose();
@@ -294,8 +313,9 @@ export class Game {
       hp: d.hp * s.hp * gm.hp, atk: d.atk * s.atk * gm.atk, defn: d.def, speed: d.speed * (golden ? 1.1 : 1), r: d.radius,
       xp: Math.round(d.xp * s.xp * gm.xp * (summoned ? 0.4 : 1)), gold: [d.gold[0] * s.gold * gm.gold, d.gold[1] * s.gold * gm.gold].map(Math.round),
       pos: pos.clone(), aggro: summoned, cd: rand(0.3, 1.2), state: "idle", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
-      avatar: new Avatar(type, d.height, { golden }), summonT: d.summonEvery || 0, wander: 0,
+      avatar: new Avatar(d.model || type, d.height, { golden, tint: d.tint }), summonT: d.summonEvery || 0, wander: 0,
     };
+    this.applyCurseTo(e);
     e.maxHp = e.hp;
     e.pos.x += rand(-0.3, 0.3); e.pos.z += rand(-0.3, 0.3);
     e.avatar.root.position.copy(e.pos);
@@ -317,6 +337,7 @@ export class Game {
       pos: pos.clone(), aggro: false, cd: 1.5, state: "chase", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
       avatar: new Avatar(d.model, d.height), patternIdx: 0, actionCd: 2, enraged: false, asleep: kind === "boss",
     };
+    this.applyCurseTo(e);
     e.maxHp = e.hp;
     e.avatar.root.position.copy(e.pos);
     e.avatar.root.rotation.y = 0;
@@ -398,9 +419,10 @@ export class Game {
       const tl = st.talents || {};
       ch.mp = Math.min(st.mp, ch.mp + (1 + st.mp * 0.01) * (CLASSES[ch.classId].mpRegen ?? 1) * (1 + (tl.mpRegen || 0)) * dt);
       // Talent: health regeneration.
-      if (tl.regen && !p.dead) ch.hp = Math.min(st.hp, ch.hp + st.hp * tl.regen * dt);
+      const regenOk = !this.curseDef.noRegen; // Bloodless curse: no natural healing
+      if (tl.regen && !p.dead && regenOk) ch.hp = Math.min(st.hp, ch.hp + st.hp * tl.regen * dt);
       if (p.bulwarkCd > 0) p.bulwarkCd -= dt;
-      if (p.hurtT > 6) ch.hp = Math.min(st.hp, ch.hp + st.hp * 0.006 * dt);
+      if (p.hurtT > 6 && regenOk) ch.hp = Math.min(st.hp, ch.hp + st.hp * 0.006 * dt);
       ch.hp = Math.min(ch.hp, st.hp);
 
       // movement
@@ -457,6 +479,8 @@ export class Game {
     this.fx.update(dt, p.pos);
     this.updateLights();
     this.trader?.avatar.update(dt, false);
+    this.shady?.avatar.update(dt, false);
+    this.updateAsh(dt);
     this.ui.setInteract(this.interactable()?.label || null);
   }
 
@@ -512,13 +536,16 @@ export class Game {
     if (!p || p.dead) return null;
     const tp = this.level.teleporter;
     if (tp?.active && dist2(tp.pos, p.pos) < 2.2) return { label: isRestFloor(this.floor + 1) ? `To rest area (floor ${this.floor + 1})` : `Descend to floor ${this.floor + 1}`, act: () => this.descend() };
-    if (this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Rest & save", act: () => this.rest() };
+    if (this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Bonfire", act: () => this.ui.openBonfire(this) };
     if (this.trader && dist2(this.trader.pos, p.pos) < 3.2) return { label: "Trade", act: () => this.ui.openTrader(this) };
+    if (this.shady && dist2(this.shady.pos, p.pos) < 3.2) return { label: "The Ashmonger", act: () => this.ui.openTrader(this, "buy", true) };
     return this.hazards?.interactable(p) || this.secret?.interactable(p) || null;
   }
   interact() { this.interactable()?.act(); }
 
   descend() {
+    // Walked past the bonfire without resting: the Ashmonger notices.
+    if (this.map.rest && !this.restedHere) this.shadyNext = true;
     this.ui.fade(() => this.enterFloor(this.floor + 1));
   }
 
@@ -526,9 +553,63 @@ export class Game {
     const st = this.stats;
     this.char.hp = st.hp; this.char.mp = st.mp;
     this.char.floor = this.floor;
-    const ok = saveGame(this.char);
+    this.restedHere = true;
     this.fx.ring(this.level.bonfire.pos, 4, 0xffa040, 0.8);
+    // Daily runs never overwrite your real save.
+    if (this.daily) { this.ui.toast("Rested. Health and MP restored. (Daily runs aren't saved.)"); return true; }
+    const ok = saveGame(this.char);
     this.ui.toast(ok ? "Rested. Health and MP restored. Progress saved." : "Rested, but saving failed on this device.");
+    return ok;
+  }
+
+  // ================= curses, ash, the Ashmonger =================
+  applyCurseTo(e) {
+    const C = this.curseDef || {};
+    if (C.enemyHp) e.hp *= C.enemyHp;
+    if (C.enemySpeed) e.speed *= C.enemySpeed;
+  }
+
+  // Pitch Dark curse: fog closes in and your light shrinks.
+  applyDark(on) {
+    this.scene.fog.near = on ? 5 : 18; this.scene.fog.far = on ? 15 : 38;
+    this.playerLight.distance = on ? 11 : 20;
+    this.playerLight.intensity = on ? 22 : 30;
+  }
+
+  updateAsh(dt) {
+    const a = this.ash, p = this.player;
+    if (!a || p.dead || this.bossLocked || this.bossDead) return;
+    a.t += dt;
+    if (!a.warned && a.hunters === 0 && a.t > a.limit * 0.75) { a.warned = true; this.ui.toast("The ash grows thick. Something is hunting you. Find the boss!", "#ff8a3a"); }
+    if (a.t >= a.limit) { a.t = 0; a.limit = ASH_REPEAT; a.hunters++; this.spawnAshHunter(); }
+  }
+
+  // Comes out of a room a little way off (out of sight, not right on top of you) and never stops chasing.
+  spawnAshHunter() {
+    const p = this.player, m = this.map;
+    const rooms = m.rooms.filter((r) => r !== m.bossRoom).map((r) => this.level.tileCenter(r.cx, r.cy))
+      .filter((c) => dist2(c, p.pos) > 14 && !this.level.lineOfSight(c, p.pos))
+      .sort((a, b) => Math.abs(dist2(a, p.pos) - 26) - Math.abs(dist2(b, p.pos) - 26));
+    const at = rooms[0] || m.rooms.map((r) => this.level.tileCenter(r.cx, r.cy)).sort((a, b) => dist2(b, p.pos) - dist2(a, p.pos))[0] || p.pos.clone();
+    const e = this.spawnMob("ashhunter", at);
+    e.aggro = true;
+    this.fx.ring(at, 2.5, 0xff7a2a, 0.6); this.fx.sparks(V(at.x, at.z), 0xff7a2a, 20, 6);
+    this.ui.banner("An Ash Hunter has found you", "It won't stop chasing. Kill it, or reach the boss.");
+    this.shake = 0.25;
+  }
+
+  // The Ashmonger sets up in a quiet room, away from the start and the bosses.
+  placeShady() {
+    const m = this.map;
+    const rooms = m.rooms.filter((r) => r.kind === "normal");
+    if (!rooms.length) return;
+    const r = pick(this.rng, rooms);
+    const pos = this.level.tileCenter(r.cx, r.cy);
+    // Clear the room so the shop isn't a fight.
+    for (const e of [...this.enemies]) if (e.kind === "mob" && dist2(e.pos, pos) < 6) { e.exploded = true; e.avatar.dispose(); disposeObject(e.bar); this.enemies = this.enemies.filter((x) => x !== e); }
+    const av = new Avatar("trader", 1.9, { tint: "shady" }); av.root.position.copy(pos); this.scene.add(av.root);
+    this.shady = { pos, avatar: av, stock: shadyStock(this.rng, this.floor, this.char.classId), deal: emberDeal(this.floor), dealDone: false };
+    this.later(4, () => this.ui.toast("You skipped the fire... someone is waiting for you in the dark (purple on the map).", "#c08aff"));
   }
 
   // ================= player abilities =================
@@ -759,7 +840,7 @@ export class Game {
     if (kind === "mp" && ch.mp >= st.mp) return this.ui.toast("MP is already full");
     ch.potions[kind]--;
     p.potionCd = 1;
-    if (kind === "hp") { const a = st.hp * POTIONS.hp.restore; ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
+    if (kind === "hp") { const a = st.hp * POTIONS.hp.restore * (this.curseDef.potionMul || 1); ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
     else { const a = st.mp * POTIONS.mp.restore; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
   }
 
@@ -900,8 +981,8 @@ export class Game {
   // ================= embers =================
   emberDrop(e) {
     if (e.summoned) return 0;
-    const [lo, hi] = EMBER_DROP[e.kind] || EMBER_DROP.mob;
-    const k = scaleFor(this.floor).gold * (e.golden ? 4 : 1);
+    const [lo, hi] = e.def?.embers || EMBER_DROP[e.kind] || EMBER_DROP.mob;
+    const k = scaleFor(this.floor).gold * (e.golden ? 4 : 1) * (this.curseDef.embers || 1);
     return Math.round(randInt(Math.random, lo, hi) * k);
   }
 
@@ -949,7 +1030,7 @@ export class Game {
     if (own && tl.moveDmg && this.isMoving()) talentMul *= 1 + tl.moveDmg;
     if (own && tl.lastStand && this.char.hp < st.hp * 0.35) talentMul *= 1.2;
     const critMul = 1.75 + (own ? tl.critDmg || 0 : 0);
-    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 + (tl.critDmg || 0) : crit ? critMul : 1) * marked * talentMul * (50 / (50 + e.defn)));
+    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 + (tl.critDmg || 0) : crit ? critMul : 1) * marked * talentMul * (this.curseDef.enemyTaken || 1) * (50 / (50 + e.defn)));
     if (own && crit && tl.critHeal && (this.time - (this.lastCritHeal || -9)) > 0.25) {
       this.lastCritHeal = this.time;
       this.char.hp = Math.min(st.hp, this.char.hp + st.hp * tl.critHeal);
@@ -983,7 +1064,49 @@ export class Game {
     }
     // Hitting one member of a group wakes up its friends.
     if (e.kind === "mob") for (const o2 of this.enemies) if (!o2.asleep && dist2(o2.pos, e.pos) < 7) o2.aggro = true;
-    if (e.hp <= 0) this.killEnemy(e);
+    if (own && !o.noSig) this.weaponSig(e, dmg, crit);
+    if (e.hp <= 0 && !e.dying) this.killEnemy(e);
+  }
+
+  // Boss-soul weapons: each has its own on-hit effect.
+  weaponSig(e, dmg, crit) {
+    const sig = this.char.equipment.weapon?.sig;
+    if (!sig || e.dying) return;
+    const p = this.player, st = this.stats, T = this.time;
+    const boss = e.kind === "boss";
+    if (sig === "warden" && T - (this.sigT || -99) > SIG_CHAIN_CD) {
+      this.sigT = T;
+      if (!boss) {
+        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1, go = Math.max(0, l - (p.r + e.r + 0.6));
+        for (let i = 0; i < 10; i++) this.level.move(e.pos, (dx / l) * go / 10, (dz / l) * go / 10, e.r);
+      }
+      e.stun = Math.max(e.stun, boss ? 0.5 : 1.0);
+      this.fx.beam(e.pos, p.pos, 0x9aa4b8);
+      this.ui.floater(e.pos, "Chained!", "info", e.def.height);
+    } else if (sig === "gaoler" && Math.random() < 0.2) {
+      e.root = Math.max(e.root, boss ? 0.4 : 1.2); e.avatar.flash(0xc8a050, 0.2);
+    } else if (sig === "drake" && crit && T - (this.sigT || -99) > 0.4) {
+      this.sigT = T;
+      this.fx.ring(e.pos, 2.5, 0xff7a1a, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0xff7a1a, 12, 7);
+      for (const o of [...this.enemies]) if (o !== e && !o.dying && !o.asleep && dist2(o.pos, e.pos) < 2.5 + o.r) this.hitEnemy(o, dmg * 0.6, { noSig: true, from: e.pos });
+    } else if (sig === "spiderqueen") {
+      e.slow = Math.max(e.slow, 2);
+    } else if (sig === "plaguemother") {
+      e.poison = Math.max(e.poison, 3); e.poisonDps = Math.max(e.poisonDps, st.atk * 0.3);
+    } else if (sig === "fallen") {
+      this.char.hp = Math.min(st.hp, this.char.hp + dmg * 0.05);
+    } else if (sig === "revenant" && Math.random() < 0.15 && T - (this.sigT || -99) > 1) {
+      this.sigT = T;
+      e.stun = Math.max(e.stun, boss ? 0.4 : 1.2); e.avatar.flash(0x9ae8ff, 0.4);
+      this.ui.floater(e.pos, "Frozen!", "info", e.def.height);
+    } else if (sig === "colossus") {
+      this.sigHits = (this.sigHits || 0) + 1;
+      if (this.sigHits >= SIG_SHOCK_EVERY) {
+        this.sigHits = 0;
+        this.fx.ring(p.pos, 3.5, 0xc8a070, 0.4); this.shake = Math.max(this.shake || 0, 0.15);
+        for (const o of [...this.enemies]) if (!o.dying && !o.asleep && dist2(o.pos, p.pos) < 3.5 + o.r) this.hitEnemy(o, st.atk * 0.8, { noSig: true, stun: 0.6, from: p.pos });
+      }
+    }
   }
 
   // Samurai Riposte: the hit is blocked and you cut everything around you.
@@ -1022,7 +1145,7 @@ export class Game {
     if (tl.bulwark && !(p.bulwarkCd > 0)) { mul *= 0.5; p.bulwarkCd = 6; this.fx.ring(p.pos, 1.6, 0x9fc8ff, 0.35); }
     // Talent: thorns hurt melee attackers back.
     if (tl.thorns && src && src.pos && !src.dying && this.enemies.includes(src) && dist2(src.pos, p.pos) < 4.5) this.trapHurtEnemy(src, raw * tl.thorns);
-    const dmg = Math.max(1, raw * rand(0.9, 1.1) * mul * (50 / (50 + st.def)));
+    const dmg = Math.max(1, raw * rand(0.9, 1.1) * mul * (this.curseDef.playerTaken || 1) * (50 / (50 + st.def)));
     this.char.hp -= dmg;
     if (this.bossLocked && !this.bossDead) this.bossHitTaken = true;
     p.hurtT = 0; p.invuln = 0.12;
@@ -1046,8 +1169,9 @@ export class Game {
     if (this.bossLocked && !this.bossDead) this.announceUnlocks(recordFeat("bossDeaths"));
     // Embers you were carrying since your last rest stay on this floor. Reach it again to get them back.
     // Die again first and they're gone for good.
+    if (this.daily) this.dailyResult = recordDaily(this.daily, { floor: this.floor, bossKills: this.char.bossKills || 0, kills: this.char.kills }, this.char.classId);
     const lost = (this.char.embers || 0) - (loadSave()?.char.embers || 0);
-    if (lost > 0 && loadSave()) saveLostEmbers({ floor: this.floor, amount: lost });
+    if (!this.daily && lost > 0 && loadSave()) saveLostEmbers({ floor: this.floor, amount: lost });
     p.avatar.root.rotation.x = -Math.PI / 2; p.avatar.root.position.y = 0.3;
     this.timers.push({ t: 1.4, fn: () => this.ui.onDeath(this) });
   }
@@ -1070,13 +1194,22 @@ export class Game {
     if (e.exploded) return; // blast imps that blow themselves up give nothing
     const ch = this.char;
     this.char.kills++;
-    const gold = randInt(Math.random, e.gold[0], e.gold[1]);
+    const plunder = ch.equipment.weapon?.sig === "goblinking" ? 1.6 : 1; // Kingsplunder weapon
+    const gold = Math.round(randInt(Math.random, e.gold[0], e.gold[1]) * plunder);
     ch.gold += gold;
     this.ui.floater(e.pos, `+${gold}g`, "gold", 0.6);
     const embers = this.emberDrop(e);
     if (embers) { ch.embers = (ch.embers || 0) + embers; this.ui.floater(e.pos, `+${embers} ✹`, "ember", 1.2); }
     if (e.golden) this.announceUnlocks(recordFeat("goldenKills"));
     if (ch.classId === "deathknight" && e.kind !== "boss") this.dropSoul(e.pos);
+    // Gravecaller weapon: some kills rise again on your side.
+    if (ch.equipment.weapon?.sig === "lichlord" && e.kind !== "boss" && Math.random() < 0.2 && !this.player.dead) {
+      const a = this.spawnAlly("ghoul", 12, 0.9); a.pos.copy(e.pos); a.avatar.root.position.copy(e.pos);
+      this.ui.floater(e.pos, "Risen!", "info");
+    }
+    // Volatile Dead curse: the body bursts a moment later.
+    if (this.curseDef.volatile && e.kind === "mob") this.volatileBurst(e);
+    if (e.def?.relentless) this.ui.toast("The Ash Hunter falls. The ash settles... for now.", "#ff8a3a");
     const lv = gainXp(ch, e.xp, this.floor);
     // Your level can't pass the floor you're on; tell the player once per floor.
     if (!lv && ch.level >= this.floor && ch.xp >= xpToNext(ch.level) && this.capNoticeFloor !== this.floor) {
@@ -1092,6 +1225,17 @@ export class Game {
     else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini", undefined, this.char.classId));
     else if (e.kind === "boss") this.bossDefeated(e);
     else if (Math.random() < mobDropChance(this.floor)) this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mob", undefined, this.char.classId));
+  }
+
+  volatileBurst(e) {
+    const pos = V(e.pos.x, e.pos.z), R = 2.2, dmg = e.atk * 1.1;
+    this.fx.telegraph(pos, R, 0.7, 0xff6a1a);
+    this.later(0.7, () => {
+      if (!this.level) return;
+      this.fx.ring(pos, R, 0xff6a1a, 0.35); this.fx.sparks(pos, 0xff8a2a, 12, 8);
+      if (!this.player.dead && dist2(pos, this.player.pos) < R + this.player.r) this.hurtPlayer(dmg);
+      this.hurtAlliesNear(pos, R, dmg);
+    });
   }
 
   // A zombie lying on the floor: falls, twitches, then hauls itself back up.
@@ -1138,6 +1282,12 @@ export class Game {
     for (const [ox, oz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) { const c = V(tp.x + ox, tp.z + oz); if (this.level.fits(c.x, c.z, 0.5)) { spot = c; break; } }
     this.dropItem(spot, null, makeLoot(Math.random, this.floor, "boss", undefined, this.char.classId));
     this.char.potions.hp++;
+    this.char.bossKills = (this.char.bossKills || 0) + 1;
+    // Its soul: trade it (plus embers) at the trader for the boss's own weapon.
+    if (SOUL_WEAPONS[e.type]) {
+      addSoul(this.char, e.type);
+      this.later(2.8, () => this.ui.toast(`+1 soul of ${e.name}. Forge its weapon at the trader (Souls tab).`, "#c8b8ff"));
+    }
     this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
     // Clear out leftover summons.
     for (const x of [...this.enemies]) if (x.summoned) { x.exploded = true; this.killEnemy(x); }
@@ -1191,7 +1341,7 @@ export class Game {
       if (!e.asleep && e.stun <= 0 && !p.dead) {
         const d = dist2(e.pos, p.pos);
         if (!e.aggro && p.invisible <= 0 && d < 12 && this.level.lineOfSight(e.pos, p.pos)) e.aggro = true;
-        if (e.aggro && p.invisible > 0 && e.kind === "mob") e.aggro = false;
+        if (e.aggro && p.invisible > 0 && e.kind === "mob" && !e.def.relentless) e.aggro = false;
         // Growl, rattle or hiss the moment it notices you.
         if (e.aggro && !e.voiced) { e.voiced = true; if (e.kind === "mob") sfx.mob(e.type, "aggro", e.pos); else bossSound("boss_roar", e, { vol: e.kind === "boss" ? 1.1 : 0.75 }); }
         else if (!e.aggro) e.voiced = false;
@@ -1209,7 +1359,7 @@ export class Game {
       const pdx = e.pos.x - p.pos.x, pdz = e.pos.z - p.pos.z, pd = Math.hypot(pdx, pdz), pmin = e.r + p.r;
       if (pd < pmin && pd > 0.001 && !p.dead) this.level.move(e.pos, (pdx / pd) * (pmin - pd), (pdz / pd) * (pmin - pd), e.r);
 
-      e.avatar.root.position.set(e.pos.x, e.def.float ? 0.3 : 0, e.pos.z);
+      e.avatar.root.position.set(e.pos.x, (e.def.float ? 0.3 : 0) + (e.liftY || 0), e.pos.z);
       if (e.aggro && !(e.confused > 0) && e.state !== "charging" && e.state !== "spin") e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z), Math.min(1, dt * 8));
       e.avatar.update(dt, moving);
       if (e.bar) {
@@ -1401,22 +1551,45 @@ export class Game {
       e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
       bossSound("boss_roar", e, { vol: 1.2 });
       e.speed *= 1.2;
+      if (e.type === "warden") this.breakWardenChains(e);
     }
     const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
     switch (e.state) {
       case "chase": {
         e.actionCd -= dt;
-        if (e.type === "warden") {
+        if (e.type === "warden" && !e.chainsBroken) {
           // Kiting the Warden doesn't work: every 30s it chains you and drags you back in.
           e.pullCd -= dt;
           if (e.pullCd <= 0 && d > WARDEN_PULL_RANGE && this.level.lineOfSight(e.pos, p.pos)) { this.startPattern(e, "pull", d); return false; }
         }
         const moved = d > e.r + 1.6 ? this.chase(e, dt, speed, d) : false;
         if (e.actionCd <= 0) {
-          const pat = def.patterns[e.patternIdx++ % def.patterns.length];
+          const pats = e.phasePatterns || def.patterns;
+          const pat = pats[e.patternIdx++ % pats.length];
           this.startPattern(e, pat, d);
         }
         return moved;
+      }
+      case "leap_wind": {
+        // Iron Warden phase 2: crouches, then leaps to where you were standing.
+        e.t -= dt;
+        if (e.t <= 0) { e.state = "leaping"; e.t = 0.6; }
+        return false;
+      }
+      case "leaping": {
+        e.t -= dt;
+        const k = Math.min(1, 1 - e.t / 0.6), L = e.leap;
+        e.pos.set(L.from.x + (L.to.x - L.from.x) * k, 0, L.from.z + (L.to.z - L.from.z) * k);
+        e.liftY = Math.sin(k * Math.PI) * 3.2;
+        if (e.t <= 0) {
+          e.liftY = 0;
+          this.fx.ring(e.pos, WARDEN_LEAP_R, 0xffa060, 0.5); this.fx.sparks(V(e.pos.x, e.pos.z), 0xc8a070, 26, 10); this.shake = 0.45;
+          bossSound("slam", e, { vol: 1.2 });
+          if (dist2(e.pos, p.pos) < WARDEN_LEAP_R + p.r) this.hurtPlayer(e.atk * 1.8, e);
+          this.hurtAlliesNear(e.pos, WARDEN_LEAP_R, e.atk * 1.8);
+          e.state = "chase"; e.actionCd = pace;
+        }
+        return true;
       }
       case "melee_chase": {
         e.t -= dt;
@@ -1556,6 +1729,16 @@ export class Game {
     return false;
   }
 
+  // Iron Warden at half health: the chains snap. No more pulls; it leaps onto you instead.
+  breakWardenChains(e) {
+    e.chainsBroken = true;
+    if (e.state === "pull_wind") e.state = "chase";
+    e.phasePatterns = ["leap", "slam", "charge", "leap", "melee"];
+    e.patternIdx = 0; e.actionCd = 0.8;
+    this.fx.sparks(V(e.pos.x, e.pos.z), 0xc0c8d8, 30, 9);
+    this.ui.banner("The chains snap!", "The Iron Warden leaps. Watch for the red circle.");
+  }
+
   // Is point q within `width` of the line from `from` going `len` along dir?
   onLine(q, from, dir, len, width) {
     const dx = q.x - from.x, dz = q.z - from.z;
@@ -1664,6 +1847,17 @@ export class Game {
         break;
       }
       case "spin": e.state = "spin"; e.t = 1.8; e.tick = 0.3; break;
+      case "leap": {
+        // Lands where you're standing now; the circle shows where. Move!
+        let to = V(p.pos.x, p.pos.z);
+        if (!this.level.fits(to.x, to.z, e.r)) { e.state = "slam_wind"; e.t = 1.05; e.avatar.attack(); this.fx.telegraph(e.pos, 5, 1.05); break; }
+        e.leap = { from: e.pos.clone(), to };
+        e.state = "leap_wind"; e.t = 0.55;
+        this.fx.telegraph(to, WARDEN_LEAP_R, 1.15, 0xff5030);
+        e.avatar.attack();
+        bossSound("boss_swing", e);
+        break;
+      }
       case "pull": {
         e.state = "pull_wind"; e.t = 0.9; e.beamT = 0; bossSound("chain", e);
         e.avatar.flash(0x9aa4b8, 0.9);

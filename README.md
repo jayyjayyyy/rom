@@ -40,7 +40,7 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
   - **Shadow Stalker** (floor 4+): nearly invisible until it's close or hurt, then lunges at you along a purple line.
 - **Every floor:** a mini-boss in a random room, plus a boss in a random dead-end room. Walk into the boss room and the doors **lock** until the boss dies. Then the **teleporter** in the boss room takes you to the next floor.
 - **Bosses** (in this order, then they loop, stronger each time). Red shapes on the ground are incoming attacks, so get out of them. Below half health, bosses enrage.
-  - **The Iron Warden:** ground slams and charges. If you keep your distance, every 30 seconds it throws a chain and drags you in for a slam. Dodge (roll, blink or dash) as the chain fires to slip it.
+  - **The Iron Warden:** ground slams and charges. If you keep your distance, every 30 seconds it throws a chain and drags you in for a slam. Dodge (roll, blink or dash) as the chain fires to slip it. At half health its chains snap: no more pulls, but it leaps onto where you stand (watch for the red circle) and lands with a big blast.
   - **Grukk the Goblin King:** charges and calls goblins
   - **Lich Lord Morvane:** rings of bolts, a magic nova, raises skeletons
   - **Ugrath the Gaoler:** throws a chain hook; if it catches you, you're dragged in and slammed. Calls a Chained Ogre.
@@ -58,6 +58,12 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 - **Golden enemies:** 35% chance per floor. Killing one gives either an **epic or legendary** item, or **1–2 skill points**.
 - **Every 5th floor:** a rest area with a **trader** (equipment, armor, accessories, health and MP potions; you can also sell gear) and a **bonfire**. Resting at the bonfire restores you and **saves**. If you quit or die, Continue brings you back to the last bonfire you rested at.
 - **Embers ✹:** dropped by enemies (a few from regular enemies, more from mini-bosses, bosses and golden enemies). Spend them at the trader's **Reforge** tab: each reforge adds 8% to a weapon, armor or accessory's stats, up to +10, and costs more each level (rarer and deeper gear costs more too). If you die, the embers you picked up since your last rest stay near the start of the floor you died on. Get back there to collect them; die again first and they're gone.
+- **Kindling the bonfire:** at a bonfire you can also burn embers for one blessing that lasts until the next bonfire: **Blaze** (+20% attack), **Hearthfire** (+25% max health), **Keen Flame** (+12% crit) or **Warding Fire** (+30% defense). It costs more the deeper you are, and picking another replaces it.
+- **Floor curses:** every regular floor after the first has one: **Pitch Dark** (your light barely reaches), **Bloodless** (no natural healing, potions heal half), **Volatile Dead** (enemies burst a moment after dying), **Frenzied** (faster enemies), **Brittle** (everyone takes 25% more damage) or **Ember Tide** (double embers, tougher enemies). Each pays extra embers. The curse shows under your health bars.
+- **The ash meter:** a thin bar under your health fills while you explore a floor (it pauses once you're in the boss room). When it's full an **Ash Hunter** comes for you: tough, fast, and it never stops chasing, not even if you go invisible. Another follows every 75 seconds. Killing one pays a big pile of embers.
+- **Boss souls:** every floor boss drops its soul. At the trader's **Souls** tab, a soul plus embers forges that boss's own legendary weapon (a type your class can use) with a special effect, e.g. the **Wardenchain** drags enemies to you, **Cindermaw** crits explode, **Malgrave's** heals you as you hit, **Hollowstone** sends out a shockwave every 6th hit.
+- **The Ashmonger:** walk past a bonfire without resting and a shady trader waits somewhere on the next floor (purple on the map). Rarer gear than the old trader, at a steep price, and a pile of embers for gold. Skipping the rest means no heal and no save, so it's a gamble.
+- **Daily Dungeon:** on the title screen. Everyone gets the same layouts, enemies, bosses, curses and traps for the day (loot drops are still random). Score is mostly how deep you get, plus bosses and kills; your best each day is kept on the device. Daily runs never touch your saved game.
 
 ### Controls
 
@@ -135,6 +141,7 @@ src/data/items.js         gear, rarities, trader stock, potion prices
 src/world/dungeon.js      floor layout: rooms, corridors, boss room, rest floors
 src/game/game.js          combat, enemy AI, boss patterns, loot, floors
 src/game/progression.js   XP, levels, stats, skill points, equipping
+src/game/runmods.js       floor curses, bonfire kindling, ash meter, boss souls, Ashmonger, daily dungeon
 src/game/models.js        stand-in models + GLB loading
 src/game/world.js         3D level, collision, pathfinding, gates, teleporter, bonfire
 src/ui/hud.js             on-screen controls, bars, minimap

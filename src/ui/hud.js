@@ -3,6 +3,7 @@ import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, JESTER_CARDS } from "../data/classes.js";
 import { RARITY, SUMMONS } from "../data/items.js";
 import { computeStats, xpToNext } from "../game/progression.js";
+import { CURSES, KINDLINGS, activeKindle } from "../game/runmods.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -148,6 +149,18 @@ export class Hud {
     this.text("#hud-gold", ch.gold);
     this.text("#hud-embers", ch.embers || 0);
     this.drawCard(game);
+    // Ash meter (regular floors only) and the floor curse / kindling icons.
+    const ashWrap = this.el$("#hud-ash-wrap"), a = game.ash;
+    this.put(ashWrap, "on", !!a, (on) => ashWrap.classList.toggle("hidden", !on));
+    if (a) {
+      this.bar("#hud-ash", a.t / a.limit);
+      const hunted = game.enemies.some((e) => e.def?.relentless);
+      this.put(ashWrap, "hunt", hunted, (h) => ashWrap.classList.toggle("hunted", h));
+    }
+    const C = CURSES[game.curse], k = activeKindle(ch);
+    const mods = `${C ? `<span class="curse" title="${C.name}">${C.icon} ${C.name}</span>` : ""}${k ? `<span class="kindle" title="${KINDLINGS[k.id].name}">${KINDLINGS[k.id].icon}</span>` : ""}`;
+    const modsEl = this.el$("#hud-mods");
+    this.put(modsEl, "html", mods, (h) => { modsEl.innerHTML = h; modsEl.classList.toggle("hidden", !h); });
     const vig = this.el$("#vignette");
     this.put(vig, "low", ch.hp / st.hp < 0.3 && !game.player.dead, (on) => vig.classList.toggle("low", on));
 
@@ -250,10 +263,12 @@ export class Hud {
     if (tp && (tp.active || seenAt(tp.pos))) dot(tp.pos.x, tp.pos.z, tp.active ? "#b89aff" : "#6a5a8a", 1.2);
     if (lv.bonfire) dot(lv.bonfire.pos.x, lv.bonfire.pos.z, "#ffa040", 1.3);
     if (game.trader) dot(game.trader.pos.x, game.trader.pos.z, "#ffd84a", 1.2);
+    if (game.shady) dot(game.shady.pos.x, game.shady.pos.z, "#c08aff", 1.3);
     for (const e of game.enemies) {
-      if (!seenAt(e.pos)) continue;
+      if (!seenAt(e.pos) && !e.def?.relentless) continue;
       if (e.golden) dot(e.pos.x, e.pos.z, "#ffd040", 1);
       else if (e.kind === "boss") dot(e.pos.x, e.pos.z, "#ff2a2a", 1.4);
+      else if (e.def?.relentless) dot(e.pos.x, e.pos.z, "#ff7a2a", 1.2);
       else if (e.kind === "mini") dot(e.pos.x, e.pos.z, "#ff8a2a", 1.2);
       else if (e.aggro) dot(e.pos.x, e.pos.z, "#d8504a", 0.55);
     }
@@ -348,5 +363,6 @@ export class Hud {
   }
 
   onDeath(game) { this.menus.openDeath(game); }
-  openTrader(game) { this.menus.openTrader(game); }
+  openTrader(game, tab, shady) { this.menus.openTrader(game, tab, shady); }
+  openBonfire(game) { this.menus.openBonfire(game); }
 }

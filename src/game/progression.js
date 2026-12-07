@@ -1,4 +1,5 @@
 import { CLASSES, skillTree } from "../data/classes.js";
+import { KINDLINGS, activeKindle } from "./runmods.js";
 import { canEquip } from "../data/items.js";
 
 // All character progression rules, kept free of 3D code so they can be tested.
@@ -50,15 +51,20 @@ export function computeStats(st, buffs = []) {
   }
   for (const it of Object.values(st.equipment)) if (it) for (const [k, v] of Object.entries(it.stats)) s[k] += v;
   s.atk *= 1 + atkPct / 100;
-  let atkMul = 1;
+  let atkMul = 1, hpMul = 1, defMul = 1;
+  // A kindled bonfire buff lasts until the next bonfire.
+  const k = activeKindle(st);
+  if (k) buffs = [...buffs, { mods: KINDLINGS[k.id].mods }];
   for (const b of buffs) {
     const m = b.mods || {};
     if (m.crit) s.crit += m.crit;
     if (m.def) s.def += m.def;
     if (m.speed) s.speed += m.speed;
     if (m.atkMul) atkMul *= m.atkMul;
+    if (m.hpMul) hpMul *= m.hpMul;
+    if (m.defMul) defMul *= m.defMul;
   }
-  s.atk *= atkMul;
+  s.atk *= atkMul; s.hp *= hpMul; s.def *= defMul;
   s.crit = Math.min(s.crit, 80);
   s.speed = Math.min(s.speed, c.base.speed + 4.5);
   s.hp = Math.round(s.hp); s.mp = Math.round(s.mp);

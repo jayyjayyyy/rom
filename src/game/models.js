@@ -768,8 +768,13 @@ export function applyMetalEnv(m) {
   m.envMap = want; m.envMapIntensity = 0.9; m.needsUpdate = true;
 }
 
+const TINTS = {
+  ash: { color: 0x4a423c, glow: 0xff7a2a, emissive: 0x5a1a04, ei: 0.45 },
+  shady: { color: 0x5a4a6a, glow: 0xc08aff, emissive: 0x2a0a3a, ei: 0.4 },
+};
+
 export class Avatar {
-  constructor(key, height, { golden = false } = {}) {
+  constructor(key, height, { golden = false, tint = null } = {}) {
     this.root = new THREE.Group();
     // Drawn a bit larger than their hitbox so characters read clearly on a phone screen.
     height *= VISUAL_SCALE;
@@ -800,6 +805,12 @@ export class Avatar {
         o.material.color.set(glowy ? 0xffffff : 0xffc83a);
         o.material.metalness = 0.9; o.material.roughness = 0.25;
         o.material.emissive = new THREE.Color(0x6a4a00); o.material.emissiveIntensity = glowy ? 2.5 : 0.5;
+      }
+      if (tint && TINTS[tint]) {
+        // Recolour a reused model (Ash Hunter, the Ashmonger).
+        const T = TINTS[tint], glowy = o.material.emissiveIntensity > 1;
+        o.material.color.set(glowy ? T.glow : T.color);
+        o.material.emissive = new THREE.Color(T.emissive); o.material.emissiveIntensity = glowy ? 2.2 : T.ei;
       }
       this.materials.push({ m: o.material, e: o.material.emissive.clone(), ei: o.material.emissiveIntensity });
     });
