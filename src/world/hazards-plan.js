@@ -48,11 +48,11 @@ export function planHazards(map, floor, seed) {
   }
 
   // ---------- room hazards ----------
-  const roomChance = Math.min(0.75, 0.3 + floor * 0.03);
+  const roomChance = Math.min(0.5, 0.2 + floor * 0.02);
   const roomTypes = ["spikes", "vents", "saw"].filter((t) => floor >= HAZARD_FROM[t]);
   for (const room of normal) {
     if (room.puzzle || rng() > roomChance) continue;
-    const n = floor >= 10 && rng() < 0.4 ? 2 : 1;
+    const n = floor >= 14 && rng() < 0.25 ? 2 : 1;
     for (const type of shuffle(rng, [...roomTypes]).slice(0, n)) {
       const h = placeRoomHazard(type, room, floor, rng, free, take);
       if (h) plan.hazards.push(h);
@@ -73,8 +73,8 @@ export function planHazards(map, floor, seed) {
   // Keep corridor traps apart from each other.
   const spaced = (c) => !plan.hazards.some((h) => (h.type === "arrows" || h.type === "cspikes") && Math.abs(h.x - c.x) + Math.abs(h.y - c.y) < 6);
 
-  let arrows = floor >= HAZARD_FROM.arrows ? Math.min(6, 1 + Math.floor(floor / 3)) : 0;
-  let strips = Math.min(5, 1 + Math.floor(floor / 4));
+  let arrows = floor >= HAZARD_FROM.arrows ? Math.min(4, 1 + Math.floor(floor / 5)) : 0;
+  let strips = Math.min(3, 1 + Math.floor(floor / 7));
   for (const c of corridors) {
     if (!arrows && !strips) break;
     if (!spaced(c) || !across(c).every(([x, y]) => free(x, y))) continue;
@@ -97,7 +97,7 @@ const spikePeriod = (floor) => Math.max(2.4, 3.2 - floor * 0.03);
 function placeRoomHazard(type, r, floor, rng, free, take) {
   if (type === "spikes") {
     // One or two rows of spikes across the room that rise in a wave, so there's a moving gap.
-    const rows = floor >= 10 && r.h >= 8 && rng() < 0.5 ? 2 : 1;
+    const rows = floor >= 14 && r.h >= 8 && rng() < 0.3 ? 2 : 1;
     const tiles = [];
     const horiz = rng() < 0.5;
     const span = horiz ? r.h : r.w;
@@ -115,7 +115,7 @@ function placeRoomHazard(type, r, floor, rng, free, take) {
     return tiles.length >= 3 ? { type: "spikes", tiles, period: spikePeriod(floor), offset } : null;
   }
   if (type === "vents") {
-    const n = Math.min(5, 2 + Math.floor(floor / 6));
+    const n = Math.min(4, 2 + Math.floor(floor / 8));
     const vents = [];
     for (let tries = 0; tries < 40 && vents.length < n; tries++) {
       const x = randInt(rng, r.x + 1, r.x + r.w - 2), y = randInt(rng, r.y + 1, r.y + r.h - 2);

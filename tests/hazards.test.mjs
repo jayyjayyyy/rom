@@ -8,7 +8,7 @@ const fail = (msg) => { console.error("FAIL:", msg); process.exit(1); };
 for (let floor = 1; floor <= 24; floor++) {
   if (isRestFloor(floor)) continue;
   for (let seed = 1; seed <= 120; seed++) {
-    const map = generateFloor(floor, seed * 7919 + floor);
+    const map = generateFloor(floor, seed * 7919 + floor, { secret: floor >= 2 && seed % 2 === 0 });
     const plan = planHazards(map, floor, seed * 31 + floor);
     floors++;
     const tiles = [];

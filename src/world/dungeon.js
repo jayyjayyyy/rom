@@ -10,7 +10,7 @@ export const WALL = 0, FLOOR = 1;
 
 export function isRestFloor(floor) { return floor % 5 === 0; }
 
-export function generateFloor(floor, seed) {
+export function generateFloor(floor, seed, opts = {}) {
   const rng = makeRng(seed);
   if (isRestFloor(floor)) return restFloor();
   const size = GRID * CELL;
@@ -115,8 +115,8 @@ export function generateFloor(floor, seed) {
   }
 
   const map = { floor, seed, w: size, h: size, tiles, roomOf, rooms, edges, start: rooms[0], bossRoom: boss, miniRoom: mini, gates, rest: false, secret: null };
-  // 7. Sometimes a secret vault, sealed off behind a wall (floor 2 onward).
-  if (floor >= SECRET_FROM && rng() < SECRET_CHANCE) map.secret = placeSecret(rng, map, cells, chosen, key);
+  // 7. A secret vault, sealed off behind a wall, on the floors the run picked for one (see vaultFloors).
+  if (opts.secret) map.secret = placeSecret(rng, map, cells, chosen, key);
   return map;
 }
 
@@ -124,9 +124,37 @@ export function generateFloor(floor, seed) {
 // A hidden room in an unused grid cell next to an ordinary room (the "host"), joined by a short
 // straight corridor whose mouth is sealed by a wall. Three dials stand in front of the seal;
 // three clue tablets, in other rooms, say which symbol each dial must show.
-export const SECRET_FROM = 2, SECRET_CHANCE = 0.4;
-export const SECRET_SYMBOLS = ["Moon", "Sun", "Star", "Flame"];
-export const DIAL_COLORS = ["red", "green", "blue"];
+// Four dials stand in front of the seal; four clue tablets elsewhere tell you how to set them.
+// Two tablets name a dial's symbol outright, the other two only relate a dial to another one
+// ("same as the red dial", "the symbol after the green dial's"), and one tablet sits in the
+// mini-boss's room, sealed until it falls.
+export const SECRET_SYMBOLS = ["Moon", "Sun", "Star", "Flame", "Skull", "Eye"];
+export const DIAL_COLORS = ["red", "green", "blue", "gold"];
+
+// Which floors of a run get a vault: candidates come every 5-10 floors, and each one has a 50%
+// chance. A candidate that lands on a rest floor moves to the next floor.
+export function vaultFloors(runSeed, upTo = 300) {
+  const rng = makeRng((runSeed * 13 + 5) >>> 0), out = new Set();
+  for (let f = randInt(rng, 5, 10); f <= upTo; f += randInt(rng, 5, 10)) {
+    const at = isRestFloor(f) ? f + 1 : f;
+    if (rng() < 0.5) out.add(at);
+  }
+  return out;
+}
+
+// The combination and the four clues. order[0], order[1] are named outright; order[2] and
+// order[3] are tied to a dial that comes before them.
+function makeCode(rng) {
+  const order = shuffle(rng, [0, 1, 2, 3]), code = [0, 0, 0, 0], clues = [];
+  for (let k = 0; k < 4; k++) {
+    const dial = order[k];
+    if (k < 2) { code[dial] = randInt(rng, 0, SECRET_SYMBOLS.length - 1); clues.push({ dial, kind: "is" }); continue; }
+    const ref = order[randInt(rng, 0, k - 1)], kind = rng() < 0.5 ? "same" : "next";
+    code[dial] = kind === "same" ? code[ref] : (code[ref] + 1) % SECRET_SYMBOLS.length;
+    clues.push({ dial, kind, ref });
+  }
+  return { code, clues };
+}
 
 function placeSecret(rng, map, cells, chosen, key) {
   const { w: size, tiles, roomOf, rooms } = map;
@@ -172,17 +200,18 @@ function placeSecret(rng, map, cells, chosen, key) {
       for (const [a, b] of [...corridor, ...vault]) { tiles[b * size + a] = FLOOR; roomOf[b * size + a] = -2; }
       // The seal: the corridor's first slice, right against the host room.
       const seal = corridor.slice(0, 3).map(([a, b]) => ({ x: a, y: b }));
-      // Dials: a row of three a few tiles in front of the seal, inside the host.
-      const inX = horiz ? from - dx * 3 : 0, inY = horiz ? 0 : from - dy * 3;
-      const dials = [-2, 0, 2].map((o) => (horiz ? { x: inX, y: line + o } : { x: line + o, y: inY }));
-      // Clue tablets in three other rooms (never the boss room or the host).
-      const clueRooms = shuffle(rng, rooms.filter((r) => r !== host && r.kind !== "boss"));
-      if (clueRooms.length < 3) continue;
-      const clues = clueRooms.slice(0, 3).map((r) => {
-        const corner = randInt(rng, 0, 3);
-        return { x: corner % 2 ? r.x + r.w - 2 : r.x + 1, y: corner < 2 ? r.y + 1 : r.y + r.h - 2, room: r.index };
+      // Dials: a 2x2 block in front of the seal, inside the host, clear of the corridor mouth.
+      const dials = [[3, -2], [3, 2], [5, -2], [5, 2]].map(([depth, o]) => (horiz ? { x: from - dx * depth, y: line + o } : { x: line + o, y: from - dy * depth }));
+      // Clue tablets in four other rooms: always one in the mini-boss's room, never the boss room or the host.
+      const others = shuffle(rng, rooms.filter((r) => r !== host && r.kind !== "boss" && r.kind !== "miniboss"));
+      const mini = rooms.find((r) => r.kind === "miniboss");
+      if (others.length < 3 || !mini || mini === host) continue;
+      const { code, clues: told } = makeCode(rng);
+      const clueRooms = shuffle(rng, [mini, ...others.slice(0, 3)]);
+      const clues = told.map((t, k) => {
+        const r = clueRooms[k], corner = randInt(rng, 0, 3);
+        return { ...t, x: corner % 2 ? r.x + r.w - 2 : r.x + 1, y: corner < 2 ? r.y + 1 : r.y + r.h - 2, room: r.index, sealed: r === mini };
       });
-      const code = [0, 1, 2].map(() => randInt(rng, 0, SECRET_SYMBOLS.length - 1));
       host.secretHost = true;
       const room = { x, y, w, h, cx: x + Math.floor(w / 2), cy: y + Math.floor(h / 2) };
       return { room, host: host.index, seal, dials, clues, code, side: [dx, dy], tiles: [...fresh] };

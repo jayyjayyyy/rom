@@ -33,9 +33,9 @@ export const ABILITIES = {
 
   // ---------------- Mage ----------------
   arcane_bolt: { name: "Arcane Bolt", icon: "✦", cd: 0.55, mp: 0,
-    effects: [{ type: "proj", speed: 17, mult: 1.25, range: 15, size: 0.3, color: 0xa98bff }] },
+    effects: [{ type: "proj", speed: 17, mult: 1.35, range: 15, size: 0.3, color: 0xa98bff }] },
   fireball: { name: "Fireball", icon: "🔥", cd: 3.5, mp: 20, desc: "Explodes on impact.",
-    effects: [{ type: "proj", speed: 14, mult: 2.3, range: 15, radius: 2.8, size: 0.5, color: 0xff7a2a }] },
+    effects: [{ type: "proj", speed: 14, mult: 2.5, range: 15, radius: 2.8, size: 0.5, color: 0xff7a2a }] },
   frost_nova: { name: "Frost Nova", icon: "❄", cd: 7, mp: 24, desc: "Freeze nearby enemies, slowing them 50%.",
     effects: [{ type: "aoe", at: "self", radius: 4.5, mult: 1.1, slow: 3, color: 0x8fdcff }] },
   blink: { name: "Blink", icon: "⇢", cd: 5, mp: 15, desc: "Teleport forward.",

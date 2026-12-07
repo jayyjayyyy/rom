@@ -8,15 +8,16 @@ import { sfx } from "./sfx.js";
 import { TILE } from "./world.js";
 
 // Secret vault (layout from world/dungeon.js placeSecret). A wall with faint runes seals a hidden
-// room. Three dials stand in front of it; three clue tablets elsewhere on the floor say which
-// symbol each dial must show. Set all three and the wall sinks away, revealing a Vault Guardian:
+// room. Four dials stand in front of it; four clue tablets elsewhere on the floor tell you how to
+// set them (two outright, two only in relation to another dial; one is sealed until the floor's
+// mini-boss dies). Set all four and the wall sinks away, revealing a Vault Guardian:
 // an echo of another floor's boss. Beat it for a legendary item and 3 skill points.
 
 const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const COLOR_HEX = [0xff4a3a, 0x5aff7a, 0x4aa8ff];
-const SYMBOL_HEX = [0xbfe8ff, 0xffd04a, 0xf0e8ff, 0xff6a2a];
-const SYMBOL_ICON = ["☾", "☀", "✦", "🔥"];
+const COLOR_HEX = [0xff4a3a, 0x5aff7a, 0x4aa8ff, 0xffc83a];
+const SYMBOL_HEX = [0xbfe8ff, 0xffd04a, 0xf0e8ff, 0xff6a2a, 0xe8e0c8, 0x7affd0];
+const SYMBOL_ICON = ["☾", "☀", "✦", "🔥", "☠", "👁"];
 
 function symbolMesh(i) {
   const m = new THREE.MeshStandardMaterial({ color: SYMBOL_HEX[i], emissive: SYMBOL_HEX[i], emissiveIntensity: 1.3, roughness: 0.4 });
@@ -24,7 +25,19 @@ function symbolMesh(i) {
   if (i === 0) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.09, 8, 24, Math.PI * 1.3), m); t.rotation.z = Math.PI * 0.35; g.add(t); }
   else if (i === 1) { g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), m)); for (let k = 0; k < 8; k++) { const r = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 5), m); const a = (k / 8) * Math.PI * 2; r.position.set(Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0); r.rotation.z = a - Math.PI / 2; g.add(r); } }
   else if (i === 2) { const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.32), m); s.scale.set(0.7, 1.15, 0.35); const s2 = s.clone(); s2.rotation.z = Math.PI / 4; s2.scale.set(0.45, 0.75, 0.3); g.add(s, s2); }
-  else { const f = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 10), m); const f2 = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.35, 8), new THREE.MeshBasicMaterial({ color: 0xffe08a })); f2.position.y = -0.06; g.add(f, f2); }
+  else if (i === 3) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 10), m); const f2 = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.35, 8), new THREE.MeshBasicMaterial({ color: 0xffe08a })); f2.position.y = -0.06; g.add(f, f2); }
+  else if (i === 4) { // skull
+    const dark = new THREE.MeshBasicMaterial({ color: 0x1a0a0a });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), m); head.scale.set(1, 0.95, 0.85);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.16), m); jaw.position.set(0, -0.2, 0.04);
+    for (const s of [-1, 1]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), dark); eye.position.set(s * 0.09, 0.02, 0.19); g.add(eye); }
+    g.add(head, jaw);
+  } else { // eye
+    const white = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 10), m); white.scale.set(1.3, 0.6, 0.4);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: 0x1a6a5a })); iris.position.z = 0.1;
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0x050505 })); pupil.position.z = 0.17;
+    g.add(white, iris, pupil);
+  }
   return g;
 }
 
@@ -33,7 +46,7 @@ export class SecretVault {
     this.game = game; this.sec = map.secret; this.map = map;
     this.group = new THREE.Group(); game.scene.add(this.group);
     this.t = 0; this.opened = false; this.solved = false;
-    this.state = [0, 1, 2].map((i) => (this.sec.code[i] + 1 + i) % SECRET_SYMBOLS.length); // start wrong
+    this.state = this.sec.code.map((c, i) => (c + 1 + i) % SECRET_SYMBOLS.length); // start wrong
     this.build();
   }
 
@@ -77,16 +90,34 @@ export class SecretVault {
     });
 
     // Clue tablets.
-    this.clues = sec.clues.map((t, i) => {
-      const pos = lv.tileCenter(t.x, t.y);
+    // Each tablet is framed in its dial's colour. A plain clue shows its symbol; a relational one
+    // shows an orb in the colour of the dial it refers to.
+    this.clues = sec.clues.map((t) => {
+      const i = t.dial, pos = lv.tileCenter(t.x, t.y);
       const slab = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.3, 0.22), new THREE.MeshStandardMaterial({ color: 0x5a524a, roughness: 0.9 }));
       slab.position.set(pos.x, 0.65, pos.z); slab.castShadow = true;
       const frameMat = new THREE.MeshStandardMaterial({ color: COLOR_HEX[i], emissive: COLOR_HEX[i], emissiveIntensity: 0.5 });
       const frame = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.04, 4, 4), frameMat);
       frame.rotation.z = Math.PI / 4; frame.position.set(pos.x, 0.75, pos.z + 0.13);
-      const sym = symbolMesh(sec.code[i]); sym.scale.setScalar(1.1); sym.position.set(pos.x, 1.65, pos.z);
+      let sym;
+      if (t.kind === "is") sym = symbolMesh(sec.code[i]);
+      else {
+        sym = new THREE.Group();
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8), new THREE.MeshStandardMaterial({ color: COLOR_HEX[t.ref], emissive: COLOR_HEX[t.ref], emissiveIntensity: 1.4 }));
+        sym.add(orb);
+        if (t.kind === "next") { const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.22, 6), new THREE.MeshBasicMaterial({ color: 0xffffff })); arrow.rotation.z = -Math.PI / 2; arrow.position.x = 0.3; sym.add(arrow); }
+        else for (const y of [-0.05, 0.05]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff })); bar.position.set(0.32, y, 0); sym.add(bar); }
+      }
+      sym.scale.setScalar(1.1); sym.position.set(pos.x, 1.65, pos.z);
+      // The tablet in the mini-boss's room is chained shut until the mini-boss is dead.
+      let chain = null;
+      if (t.sealed) {
+        chain = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 6, 24), new THREE.MeshStandardMaterial({ color: 0x3a3a40, metalness: 0.8, roughness: 0.4, emissive: 0x6a1010, emissiveIntensity: 0.6 }));
+        chain.position.set(pos.x, 0.75, pos.z + 0.15);
+        this.group.add(chain);
+      }
       this.group.add(slab, frame, sym);
-      return { pos, sym, frameMat, i, read: false };
+      return { ...t, pos, sym, frameMat, i, chain, read: false };
     });
   }
 
@@ -119,11 +150,22 @@ export class SecretVault {
     return null;
   }
 
+  miniAlive() { return this.game.enemies.some((e) => e.kind === "mini" && !e.secret && !e.dying); }
+
   read(c) {
-    const sym = SECRET_SYMBOLS[this.sec.code[c.i]];
+    if (c.sealed && this.miniAlive()) {
+      sfx.play("fail", c.pos);
+      this.game.ui.toast("Chains bind this tablet. They'll break when this floor's mini-boss falls.");
+      return;
+    }
+    if (c.chain) { c.chain.visible = false; c.chain = null; this.game.fx.sparks(V(c.pos.x, c.pos.z), 0xc0c0c8, 10, 5); }
     c.read = true; c.frameMat.emissiveIntensity = 1.6;
     sfx.play("chime", c.pos);
-    this.game.ui.toast(`An old carving: "The ${DIAL_COLORS[c.i]} dial must show the ${sym}" ${SYMBOL_ICON[this.sec.code[c.i]]}`);
+    const me = DIAL_COLORS[c.i], code = this.sec.code;
+    const text = c.kind === "is" ? `The ${me} dial must show the ${SECRET_SYMBOLS[code[c.i]]} ${SYMBOL_ICON[code[c.i]]}.`
+      : c.kind === "same" ? `The ${me} dial shows the same symbol as the ${DIAL_COLORS[c.ref]} dial.`
+      : `The ${me} dial shows the symbol that comes after the ${DIAL_COLORS[c.ref]} dial's. (${SECRET_SYMBOLS.map((s, k) => SYMBOL_ICON[k] + " " + s).join(" → ")} → back to the start)`;
+    this.game.ui.toast(`An old carving: "${text}"`);
     const found = this.clues.filter((x) => x.read).length;
     if (found === 1 && !this.hinted) { this.hinted = true; this.game.later(3.2, () => this.game.ui.toast("Find the other tablets and the dials they speak of.")); }
   }

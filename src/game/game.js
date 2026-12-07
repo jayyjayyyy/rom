@@ -9,7 +9,7 @@ import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
-import { generateFloor, isRestFloor } from "../world/dungeon.js";
+import { generateFloor, isRestFloor, vaultFloors } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower } from "./progression.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
 import { recordFeat } from "./feats.js";
@@ -165,7 +165,8 @@ export class Game {
     this.clearFloor();
     this.char.floor = n;
     this.floor = n;
-    const map = generateFloor(n, this.runSeed + n * 1013);
+    if (this.vaultSeed !== this.runSeed) { this.vaultSeed = this.runSeed; this.vaultFloors = vaultFloors(this.runSeed); }
+    const map = generateFloor(n, this.runSeed + n * 1013, { secret: this.vaultFloors.has(n) });
     this.map = map;
     this.level = new Level(this.scene, map);
     this.rng = makeRng(this.runSeed + n * 7 + 3);

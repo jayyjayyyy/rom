@@ -1,8 +1,8 @@
 // Equipment: weapon, armor, accessory. Rarity decides how many stats roll and how strong they are.
 export const RARITY = {
   common: { name: "Common", color: "#c9c2b6", stats: 1, power: 1.0, price: 1.0 },
-  rare: { name: "Rare", color: "#4fa3ff", stats: 2, power: 1.35, price: 2.2 },
-  epic: { name: "Epic", color: "#b35cff", stats: 3, power: 1.8, price: 4.5 },
+  rare: { name: "Rare", color: "#4fa3ff", stats: 2, power: 1.2, price: 2.2 },
+  epic: { name: "Epic", color: "#b35cff", stats: 3, power: 1.5, price: 4.5 },
   legendary: { name: "Legendary", color: "#ffae2b", stats: 4, power: 2.5, price: 9 },
 };
 
