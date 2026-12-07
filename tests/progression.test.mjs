@@ -13,7 +13,8 @@ for (const id of CLASS_ORDER) {
   const st = newCharacter(id);
   check(st.slots.length === 3 && st.slots.every((a) => ABILITIES[a]), `${id}: 3 valid starting abilities`);
   const tree = skillTree(id);
-  check(tree.length === 15, `${id}: tree has 15 nodes`);
+  check(tree.length === 21, `${id}: tree has 21 nodes (3 branches x 7 tiers)`);
+  for (const n of tree.filter((x) => x.tier >= 6)) check(n.talent && n.talent.value > 0 && n.desc && n.name, `${id}: talent ${n.id} is defined`);
   for (const n of tree) {
     if (n.unlock) check(!!ABILITIES[n.unlock], `${id}: unlock ${n.unlock} exists`);
     if (n.upgrade) check(!!ABILITIES[n.upgrade], `${id}: upgrade ${n.upgrade} exists`);
@@ -40,6 +41,16 @@ for (const id of CLASS_ORDER) {
   const pre = computeStats(st).atk;
   equipItem(st, item.id);
   check(computeStats(st).atk > pre, `${id}: weapon raises attack`);
+  // Talents: learn branch 0 all the way to the keystone.
+  st.skillPoints = 20;
+  for (const nid of ["0-5", "0-6", "0-6", "0-7"]) check(learn(st, nid), `${id}: learn ${nid}`);
+  const tl = computeStats(st).talents, t6 = tree.find((n) => n.id === "0-6").talent, t7 = tree.find((n) => n.id === "0-7").talent;
+  check(Math.abs(tl[t6.key] - t6.value * 2) < 1e-9 && tl[t7.key] === t7.value, `${id}: talents add up (${JSON.stringify(tl)})`);
+}
+// Talent strength follows the class's base stat: a higher base crit gives a stronger crit talent.
+{
+  const critTalent = (c) => skillTree(c).find((n) => n.talent?.key === "critDmg").talent.value;
+  check(critTalent("jester") > critTalent("samurai") && critTalent("samurai") > critTalent("knight"), "crit talent scales with base crit");
 }
 // Summon trait: only armor/accessories, never common, more often on higher rarity.
 {

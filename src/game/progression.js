@@ -37,11 +37,13 @@ export function computeStats(st, buffs = []) {
     def: c.base.def + 0.6 * L, crit: c.base.crit, speed: c.base.speed,
   };
   let atkPct = 0;
+  s.talents = {};
   for (const n of skillTree(st.classId)) {
     const r = st.ranks[n.id] || 0;
     if (!r) continue;
     for (const [k, v] of Object.entries(n.stats)) s[k] += v * r;
     if (n.atkPct) atkPct += n.atkPct * r;
+    if (n.talent) s.talents[n.talent.key] = (s.talents[n.talent.key] || 0) + n.talent.value * r;
   }
   for (const it of Object.values(st.equipment)) if (it) for (const [k, v] of Object.entries(it.stats)) s[k] += v;
   s.atk *= 1 + atkPct / 100;

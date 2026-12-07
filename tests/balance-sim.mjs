@@ -45,13 +45,15 @@ export function simulate(st, loadout) {
   let mp = base.mp, busy = 0, basicCd = 0, single = 0, pack = 0, heal = 0, cc = 0, invuln = 0, defBuffT = 0, defBuffAmt = 0;
   const buffs = [];
   let allyT = 0, allyN = 0, randomPick = 0;
-  const regen = (1 + base.mp * 0.01) * (cls.mpRegen ?? 1);
+  const tl = base.talents || {};
+  const regen = (1 + base.mp * 0.01) * (cls.mpRegen ?? 1) * (1 + (tl.mpRegen || 0));
   for (let t = 0; t < T; t += dt) {
     mp = Math.min(base.mp, mp + regen * dt);
     for (const b of buffs) b.left -= dt;
     while (buffs.length && buffs[0].left <= 0) buffs.shift();
     const s = computeStats(st, buffs);
-    const critF = 1 + (Math.min(80, s.crit) / 100) * (CRIT_MUL - 1);
+    // Talents: crit damage; +15% while moving (assume moving 40% of the time); Last Stand (+20% about a quarter of the time).
+    const critF = (1 + (Math.min(80, s.crit) / 100) * (CRIT_MUL + (tl.critDmg || 0) - 1)) * (1 + 0.4 * (tl.moveDmg || 0)) * (tl.lastStand ? 1.05 : 1);
     if (defBuffT > 0) defBuffT -= dt;
     if (allyT > 0) { const k = Math.min(dt, allyT); single += ALLY_RATE * s.atk * allyN * k; pack += ALLY_RATE * s.atk * allyN * k; allyT -= dt; }
     kit.forEach((k) => { k.cd -= dt; });
@@ -61,7 +63,7 @@ export function simulate(st, loadout) {
     const ready = kit.filter((k) => k.cd <= 0 && mp >= k.a.mp).sort((x, y) => rankOf(x.a) - rankOf(y.a));
     const k = ready[0];
     if (k) {
-      mp -= k.a.mp; k.cd = k.a.cd * k.pow.cdMul; busy = 0.35;
+      mp -= k.a.mp * (1 - (tl.echo || 0)); k.cd = k.a.cd * k.pow.cdMul * (1 - 0.5 * (tl.echo || 0)); busy = 0.35;
       for (const e of k.a.effects) applyEffect(e, k.pow.dmgMul, s, critF);
       continue;
     }
@@ -111,7 +113,13 @@ export function simulate(st, loadout) {
   const avgDef = base.def + (defBuffAmt * 6 * countBuff(kit)) / T;
   const ccShare = Math.min(0.45, cc / T);
   const invShare = Math.min(0.25, invuln / T);
-  const mitig = (50 / (50 + avgDef)) * RANGE_TAKEN[st.classId] * (1 - ccShare) * (1 - invShare);
+  let mitig = (50 / (50 + avgDef)) * RANGE_TAKEN[st.classId] * (1 - ccShare) * (1 - invShare);
+  // Talents on the defensive side.
+  mitig *= (1 - (tl.dodge || 0)) * (tl.lastStand ? 0.92 : 1) * (tl.bulwark ? 0.91 : 1);
+  heal += base.hp * (tl.regen || 0) * T;
+  if (tl.critHeal) heal += Math.min(4, 2.2 * base.crit / 100) * tl.critHeal * base.hp * T;
+  const incoming = 9 + 1.6 * (st.level - 1);
+  if (tl.thorns) { const r = incoming * tl.thorns * (RANGE_TAKEN[st.classId] < 1 ? 0.5 : 1); single += r * T * 0.5; pack += r * T; }
   const surv = (base.hp + heal) / mitig / 10; // ÷10 just to keep the numbers small
   const pv = PASSIVE[st.classId] || {};
   return { single: (single / T) * (pv.single || 1), pack: (pack / T) * (pv.pack || 1), surv: surv * (pv.surv || 1) };
@@ -125,8 +133,8 @@ function buildAt(classId, level, deep = [0, 1]) {
   let pts = level - 1;
   const tree = skillTree(classId);
   const order = [];
-  for (const b of deep) for (let tier = 1; tier <= 5; tier++) order.push([b, tier]);
-  for (let b = 0; b < 3; b++) if (!deep.includes(b)) for (let tier = 1; tier <= 5; tier++) order.push([b, tier]);
+  for (const b of deep) for (let tier = 1; tier <= 7; tier++) order.push([b, tier]);
+  for (let b = 0; b < 3; b++) if (!deep.includes(b)) for (let tier = 1; tier <= 7; tier++) order.push([b, tier]);
   for (const [b, tier] of order) {
     const n = tree.find((x) => x.branch === b && x.tier === tier);
     while (pts > 0 && (st.ranks[n.id] || 0) < n.maxRank) { st.ranks[n.id] = (st.ranks[n.id] || 0) + 1; pts--; if (n.unlock) st.unlocked.push(n.unlock); }
@@ -150,7 +158,7 @@ function best(classId, level) {
   return top;
 }
 
-export function report(levels = [1, 10, 20]) {
+export function report(levels = [1, 10, 20, 30]) {
   const out = {};
   for (const L of levels) {
     const rows = CLASS_ORDER.map((c) => [c, best(c, L)]);

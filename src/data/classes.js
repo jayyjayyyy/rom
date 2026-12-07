@@ -56,7 +56,7 @@ export const CLASSES = {
   jester: {
     name: "Jester", color: 0x9a2a7a, accent: 0xffe14a,
     blurb: "Chaotic trickster. Knives, traps and vanishing acts.",
-    base: { hp: 122, mp: 80, atk: 12.5, def: 4, crit: 20, speed: 6.4 },
+    base: { hp: 116, mp: 80, atk: 12.5, def: 4, crit: 18, speed: 6.4 },
     basic: "juggled_dagger", abilities: ["knife_fan", "smoke_and_mirrors", "jack_in_the_box"],
     branches: [
       { name: "Sleight of Hand", stat: "crit", upgrade: "knife_fan", unlock: "wild_card" },
@@ -107,9 +107,47 @@ export const JESTER_CARDS = {
 };
 export const CARD_ORDER = Object.keys(JESTER_CARDS);
 
-// Builds the 15-node tree (3 branches x 5 tiers) for a class.
+// Talents (tiers 6 and 7 of each branch) depend on the branch's stat. Tier 6 is a 2-rank talent
+// whose strength comes from the class's own base stat (a high-crit class gets more crit damage
+// from it, a high-defense class reflects more, and so on). Tier 7 is a 1-rank keystone.
+export const TALENTS = {
+  crit: {
+    t6: { key: "critDmg", per: (b) => +(0.08 + b.crit / 300).toFixed(3), desc: (v) => `Critical hits deal +${Math.round(v * 100)}% more damage per rank` },
+    t7: { key: "critHeal", value: 0.01, desc: () => "Critical hits heal you for 1% of your max health" },
+  },
+  speed: {
+    t6: { key: "dodge", per: (b) => +(0.03 + Math.max(0, b.speed - 5) * 0.02).toFixed(3), desc: (v) => `${(v * 100).toFixed(1)}% chance per rank to dodge a hit completely` },
+    t7: { key: "moveDmg", value: 0.2, desc: () => "+20% damage while you're moving" },
+  },
+  hp: {
+    t6: { key: "regen", per: (b) => +(0.0008 + b.hp * 0.000008).toFixed(5), desc: (v) => `Regenerate ${(v * 100).toFixed(2)}% of your max health every second per rank` },
+    t7: { key: "lastStand", value: 1, desc: () => "Below 35% health: take 30% less damage and deal 20% more" },
+  },
+  def: {
+    t6: { key: "thorns", per: (b) => +(0.15 + b.def * 0.02).toFixed(3), desc: (v) => `Melee attackers take ${Math.round(v * 100)}% of the damage they deal back, per rank` },
+    t7: { key: "bulwark", value: 1, desc: () => "Every 6s, the next hit you take is halved" },
+  },
+  mp: {
+    t6: { key: "mpRegen", per: (b) => +(0.15 + b.mp * 0.001).toFixed(2), desc: (v) => `+${Math.round(v * 100)}% MP regeneration per rank` },
+    t7: { key: "echo", value: 0.2, desc: () => "Abilities have a 20% chance to refund their MP and come back twice as fast" },
+  },
+};
+
+// Each class names its talents its own way: [tier 6, tier 7] for each branch stat.
+const TALENT_NAMES = {
+  samurai: { crit: ["Keen Edge", "Bloodletting"], speed: ["Wind Step", "Momentum"], hp: ["Second Wind", "Last Stand"] },
+  mage: { crit: ["Searing Focus", "Soul Siphon"], def: ["Frost Armor", "Ward"], mp: ["Mana Flow", "Arcane Echo"] },
+  knight: { def: ["Spiked Plate", "Unbreakable"], hp: ["Iron Constitution", "Last Stand"], crit: ["Crushing Blows", "Battle Thirst"] },
+  archer: { crit: ["Deadeye", "Predator's Instinct"], def: ["Barbed Leathers", "Hunter's Guard"], mp: ["Steady Breath", "Echoing Shot"] },
+  jester: { crit: ["Sharp Wit", "Encore"], speed: ["Pratfall", "Showtime"], hp: ["Bounce Back", "Final Act"] },
+  deathknight: { hp: ["Dark Vitality", "Undying Will"], crit: ["Runic Edge", "Soul Feast"], def: ["Bone Spikes", "Frozen Bulwark"] },
+  ranger: { hp: ["Forager", "Wild Resilience"], def: ["Thorned Hide", "Ironbark"], speed: ["Light Feet", "Hunt's Rhythm"] },
+};
+
+// Builds the tree (3 branches x 7 tiers) for a class.
 // Tier 1: stat (3 ranks) · Tier 2: empower a starting ability (2 ranks)
 // Tier 3: stat (3 ranks) · Tier 4: unlock a new attack · Tier 5: capstone (big stat + 10% attack)
+// Tier 6: talent (2 ranks, scales with the class's base stat) · Tier 7: keystone talent
 const treeCache = {};
 export function skillTree(classId) {
   return (treeCache[classId] ||= buildTree(classId));
@@ -130,6 +168,9 @@ function buildTree(classId) {
       desc: `New attack: ${ABILITIES[b.unlock].desc} Equip it in an ability slot. +${fmt(b.stat, step)} ${label}` });
     add(5, { name: `${b.name} Mastery`, maxRank: 1, stats: { [b.stat]: step * 3 }, atkPct: 10,
       desc: `+${fmt(b.stat, step * 3)} ${label} and +10% attack` });
+    const T = TALENTS[b.stat], [n6, n7] = TALENT_NAMES[classId][b.stat], per = T.t6.per(c.base);
+    add(6, { name: n6, maxRank: 2, stats: {}, talent: { key: T.t6.key, value: per }, desc: `Talent: ${T.t6.desc(per)}.` });
+    add(7, { name: n7, maxRank: 1, stats: {}, talent: { key: T.t7.key, value: T.t7.value }, desc: `Keystone: ${T.t7.desc()}.` });
   });
   return nodes;
 }

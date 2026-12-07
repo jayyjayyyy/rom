@@ -83,7 +83,7 @@ export const ABILITIES = {
   juggled_dagger: { name: "Juggled Dagger", icon: "🗡", cd: 0.4, mp: 0,
     effects: [{ type: "proj", speed: 19, mult: 1.05, range: 11, size: 0.25, color: 0xff6ad5 }] },
   knife_fan: { name: "Knife Fan", icon: "✣", cd: 4.5, mp: 14, desc: "Throw seven knives in a wide fan.",
-    effects: [{ type: "proj", speed: 19, mult: 0.9, count: 7, spread: 120, range: 11, size: 0.25, color: 0xff6ad5 }] },
+    effects: [{ type: "proj", speed: 19, mult: 0.85, count: 7, spread: 120, range: 11, size: 0.25, color: 0xff6ad5 }] },
   smoke_and_mirrors: { name: "Smoke & Mirrors", icon: "☁", cd: 8, mp: 18, desc: "Vanish forward. Enemies lose you for 2.5s.",
     effects: [{ type: "dash", dist: 6, invuln: true }, { type: "buff", duration: 2.5, mods: { crit: 50 }, invisible: true }] },
   jack_in_the_box: { name: "Jack-in-the-Box", icon: "🎁", cd: 8, mp: 18, desc: "Drop a box that bursts and stuns enemies.",
@@ -113,7 +113,7 @@ export const ABILITIES = {
 
   // ---------------- Ranger ----------------
   twin_blades: { name: "Twin Blades", icon: "⚔", cd: 0.4, mp: 0,
-    effects: [{ type: "melee", range: 2.4, arc: 110, mult: 0.55, hits: 2, interval: 0.1, color: 0xb8ffb0 }] },
+    effects: [{ type: "melee", range: 2.4, arc: 110, mult: 0.62, hits: 2, interval: 0.1, color: 0xb8ffb0 }] },
   snare_trap: { name: "Snare Trap", icon: "⊗", cd: 8, mp: 12, desc: "A trap that roots enemies in place.",
     effects: [{ type: "trap", radius: 2.6, mult: 0.8, arm: 0.4, life: 15, root: 1.5 }] },
   call_wolf: { name: "Call Wolf", icon: "🐺", cd: 22, mp: 25, desc: "A wolf fights beside you for 14s.",
@@ -121,7 +121,7 @@ export const ABILITIES = {
   healing_herbs: { name: "Healing Herbs", icon: "✚", cd: 16, mp: 22, desc: "Heal 10% of your health.",
     effects: [{ type: "heal", pct: 0.1 }] },
   venom_blades: { name: "Venom Blades", icon: "☠", cd: 7, mp: 18, desc: "Spin with poisoned blades.",
-    effects: [{ type: "melee", range: 3.0, arc: 360, mult: 1.0, poison: 4, color: 0x7dff5a }] },
+    effects: [{ type: "melee", range: 3.0, arc: 360, mult: 1.15, poison: 4, color: 0x7dff5a }] },
   hunters_volley: { name: "Hunter's Volley", icon: "⋙", cd: 5, mp: 15, desc: "Three heavy bolts in a tight spread.",
     effects: [{ type: "proj", speed: 26, mult: 1.15, count: 3, spread: 18, range: 16, size: 0.25, color: 0xd9f7c0 }] },
   alpha_pack: { name: "Alpha Pack", icon: "🐾", cd: 32, mp: 35, desc: "Two wolves fight beside you for 15s.",

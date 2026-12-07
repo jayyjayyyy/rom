@@ -368,7 +368,11 @@ export class Game {
       p.hurtT += dt;
       p.foolsLuck = Math.max(0, p.foolsLuck - dt);
       this.updateClassPassives(dt);
-      ch.mp = Math.min(st.mp, ch.mp + (1 + st.mp * 0.01) * (CLASSES[ch.classId].mpRegen ?? 1) * dt);
+      const tl = st.talents || {};
+      ch.mp = Math.min(st.mp, ch.mp + (1 + st.mp * 0.01) * (CLASSES[ch.classId].mpRegen ?? 1) * (1 + (tl.mpRegen || 0)) * dt);
+      // Talent: health regeneration.
+      if (tl.regen && !p.dead) ch.hp = Math.min(st.hp, ch.hp + st.hp * tl.regen * dt);
+      if (p.bulwarkCd > 0) p.bulwarkCd -= dt;
       if (p.hurtT > 6) ch.hp = Math.min(st.hp, ch.hp + st.hp * 0.006 * dt);
       ch.hp = Math.min(ch.hp, st.hp);
 
@@ -532,6 +536,9 @@ export class Game {
     const pow = abilityPower(ch, id);
     ch.mp -= a.mp;
     p.cds[id] = a.cd * pow.cdMul;
+    // Talent: Echo. Sometimes an ability refunds its MP and comes back twice as fast.
+    const echo = this.stats.talents?.echo || 0;
+    if (!basic && echo && Math.random() < echo) { ch.mp += a.mp; p.cds[id] *= 0.5; this.ui.floater(p.pos, "Echo!", "mana", 1.6); }
     // Aim at the nearest enemy, otherwise straight ahead.
     const tgt = this.autoTarget(basic ? 13 : 15);
     let dir = { x: p.face.x, z: p.face.z };
@@ -907,7 +914,18 @@ export class Game {
     const weak = o.proj && e.weakOpen > 0; // Archer weak point: guaranteed, heavier crit
     const crit = weak || Math.random() * 100 < st.crit;
     const marked = e.mark > 0 ? MARK_BONUS : 1;
-    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 : crit ? 1.75 : 1) * marked * (50 / (50 + e.defn)));
+    const tl = st.talents || {};
+    // Talents: extra crit damage, damage while moving, Last Stand at low health. (Summons don't get these.)
+    const own = !o.ally;
+    let talentMul = 1;
+    if (own && tl.moveDmg && this.isMoving()) talentMul *= 1 + tl.moveDmg;
+    if (own && tl.lastStand && this.char.hp < st.hp * 0.35) talentMul *= 1.2;
+    const critMul = 1.75 + (own ? tl.critDmg || 0 : 0);
+    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 + (tl.critDmg || 0) : crit ? critMul : 1) * marked * talentMul * (50 / (50 + e.defn)));
+    if (own && crit && tl.critHeal && (this.time - (this.lastCritHeal || -9)) > 0.25) {
+      this.lastCritHeal = this.time;
+      this.char.hp = Math.min(st.hp, this.char.hp + st.hp * tl.critHeal);
+    }
     if (weak) this.fx.sparks(V(e.pos.x, e.pos.z), 0xffe060, 8, 6);
     e.hp -= dmg;
     e.aggro = true; e.asleep = false;
@@ -967,8 +985,16 @@ export class Game {
     const p = this.player;
     if (p.dead || p.invuln > 0) return;
     if (p.counter && p.counter.t > 0) { this.riposte(); return; }
-    const st = this.stats;
-    const dmg = Math.max(1, raw * rand(0.9, 1.1) * (50 / (50 + st.def)));
+    const st = this.stats, tl = st.talents || {};
+    // Talent: dodge.
+    if (tl.dodge && Math.random() < tl.dodge) { p.invuln = 0.15; this.ui.floater(p.pos, "Dodge!", "info", 1.4); return; }
+    let mul = 1;
+    if (tl.lastStand && this.char.hp < st.hp * 0.35) mul *= 0.7;
+    // Talent: Bulwark halves one hit every 6s.
+    if (tl.bulwark && !(p.bulwarkCd > 0)) { mul *= 0.5; p.bulwarkCd = 6; this.fx.ring(p.pos, 1.6, 0x9fc8ff, 0.35); }
+    // Talent: thorns hurt melee attackers back.
+    if (tl.thorns && src && src.pos && !src.dying && this.enemies.includes(src) && dist2(src.pos, p.pos) < 4.5) this.trapHurtEnemy(src, raw * tl.thorns);
+    const dmg = Math.max(1, raw * rand(0.9, 1.1) * mul * (50 / (50 + st.def)));
     this.char.hp -= dmg;
     if (this.bossLocked && !this.bossDead) this.bossHitTaken = true;
     p.hurtT = 0; p.invuln = 0.12;
@@ -1700,7 +1726,7 @@ export class Game {
         this.spawnProjectile({ owner: "player", ally: true, pos: w.pos, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: {} });
       } else if (target && w.cd <= 0) {
         w.cd = 0.7; w.avatar.attack();
-        this.hitEnemy(target, st.atk * w.dmg, {});
+        this.hitEnemy(target, st.atk * w.dmg, { ally: true });
         if (w.kind === "wolf") this.markEnemy(target);
       }
       w.avatar.root.position.copy(w.pos);
@@ -1730,7 +1756,7 @@ export class Game {
           if (dist2(e.pos, pr.pos) < e.r + pr.size + 0.25) {
             pr.hit.add(e);
             if (pr.radius) { done = true; break; }
-            this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: !pr.ally });
+            this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: !pr.ally, ally: pr.ally });
             if (!pr.pierce) { done = true; break; }
           }
         }

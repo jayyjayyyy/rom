@@ -159,8 +159,9 @@ export class Menus {
       const nodes = tree.filter((n) => n.branch === bi).map((n) => {
         const r = ch.ranks[n.id] || 0;
         const prevOk = n.tier === 1 || (ch.ranks[`${bi}-${n.tier - 1}`] || 0) > 0;
-        const cls = [r ? "learned" : "", r >= n.maxRank ? "max" : "", prevOk && r < n.maxRank ? "open" : "", !prevOk ? "locked" : "", n.unlock ? "attack" : "", sel === n.id ? "sel" : ""].join(" ");
-        return `<button class="node ${cls}" data-node="${n.id}"><span class="r">${r}/${n.maxRank}</span>${n.unlock ? ABILITIES[n.unlock].icon + " " : ""}${esc(n.name)}</button>`;
+        const cls = [r ? "learned" : "", r >= n.maxRank ? "max" : "", prevOk && r < n.maxRank ? "open" : "", !prevOk ? "locked" : "", n.unlock ? "attack" : "", n.talent ? "talent" : "", sel === n.id ? "sel" : ""].join(" ");
+        const mark = n.unlock ? ABILITIES[n.unlock].icon + " " : n.talent ? (n.tier === 7 ? "✦ " : "★ ") : "";
+        return `<button class="node ${cls}" data-node="${n.id}"><span class="r">${r}/${n.maxRank}</span>${mark}${esc(n.name)}</button>`;
       }).join("");
       return `<div class="branch"><h4>${b.name}<small>${STAT_LABEL[b.stat]}</small></h4>${nodes}</div>`;
     }).join("");
