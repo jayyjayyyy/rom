@@ -923,6 +923,51 @@ BUILDERS.gravemoth = () => {
 export const MODEL_KEYS = Object.keys(BUILDERS);
 export const VISUAL_SCALE = 1.25;
 
+// Meshy left these hands empty. The piece is parented to the hand bone and
+// counter-scaled against the rig's 0.01 armature so it stays proportional.
+const GLB_WEAPONS = {
+  player_archer: { right: "bow" },
+  player_ranger: { right: "blade", left: "blade" },
+  player_deathknight: { right: "greatsword" },
+  boss_goblinking: { right: "cleaver" },
+  boss_gaoler: { right: "hook" },
+};
+const glbWeaponProto = new Map();
+function makeGlbWeapon(kind) {
+  if (glbWeaponProto.has(kind)) return glbWeaponProto.get(kind);
+  const g = new THREE.Group();
+  g.userData.pivot = true;
+  if (kind === "bow") longbow(g, { scale: 0.9, wood: leather(0x8a5a30) });
+  else if (kind === "blade") sword(g, { len: 0.62, width: 0.055, blade: metal(0xd7f0c4, 0.22), guard: metal(0x8a7040, 0.35) });
+  else if (kind === "greatsword") sword(g, { len: 1.15, width: 0.09, blade: metal(0xd5eaff, 0.18), guard: metal(0x1a222c, 0.4), glowEdge: glow(0x7ee8ff, 2.2) });
+  else if (kind === "cleaver") {
+    const steel = metal(0xd8d8e0, 0.28);
+    put(g, G.cyl(0.032, 0.036, 0.26, 6), leather(0x3a2414), [0, 0.08, 0]);
+    put(g, G.box(0.2, 0.48, 0.045), steel, [0.05, 0.42, 0]);
+    put(g, G.box(0.26, 0.06, 0.06), metal(0x9a9aa2, 0.35), [0, 0.2, 0]);
+  } else if (kind === "hook") {
+    const iron = metal(0xb0b0b8, 0.3);
+    put(g, G.cyl(0.028, 0.032, 0.5, 6), leather(0x3a2a1e), [0, 0.2, 0]);
+    for (let i = 0; i < 4; i++) put(g, G.tor(0.04, 0.012, PI * 2, 4, 8), iron, [0, 0.06 + i * 0.07, 0], [0, i % 2 ? PI / 2 : 0, 0]);
+    put(g, G.tor(0.15, 0.032, PI * 1.25, 5, 12), iron, [0, 0.68, 0.06], [0, PI / 2, 0]);
+    put(g, G.cone(0.04, 0.12, 5), iron, [0, 0.58, 0.18], [PI, 0, 0]);
+  }
+  bake(g);
+  g.traverse((o) => { if (o.isMesh && o.geometry) SHARED.add(o.geometry); });
+  glbWeaponProto.set(kind, g);
+  return g;
+}
+function handBone(model, side) {
+  const want = side === "left" ? "lefthand" : "righthand";
+  let found = null;
+  model.traverse((o) => {
+    if (found || !o.isBone) return;
+    const n = o.name.toLowerCase().replace(/[^a-z]/g, "");
+    if (n === want || n === "mixamorig" + want) found = o;
+  });
+  return found;
+}
+
 // ======================= animation =======================
 // One character in the world.
 // Ultra graphics: metal parts reflect a soft studio light. null turns it off.
@@ -942,6 +987,7 @@ const TINTS = {
 
 export class Avatar {
   constructor(key, height, { golden = false, tint = null } = {}) {
+    this.key = key;
     this.root = new THREE.Group();
     // Drawn a bit larger than their hitbox so characters read clearly on a phone screen.
     height *= VISUAL_SCALE;
@@ -1030,6 +1076,33 @@ export class Avatar {
     const { h, minY } = gltf.userData.fit;
     model.scale.setScalar(this.height / h);
     model.position.y = -minY * (this.height / h);
+    this.attachGlbWeapons(model);
+  }
+
+  // Stand-in weapon on an empty Meshy hand. The hand's +Y runs out of the fist,
+  // which is the same axis the stand-in weapons are built along.
+  attachGlbWeapons(model) {
+    const spec = GLB_WEAPONS[this.key];
+    if (!spec) return;
+    let armatureScale = 0.01;
+    model.traverse((o) => {
+      if (o.name === "Armature" || o.name === "SmartRigArmature") armatureScale = o.scale.x || armatureScale;
+    });
+    const fit = 1 / armatureScale;
+    for (const side of ["right", "left"]) {
+      const kind = spec[side];
+      const bone = kind && handBone(model, side);
+      if (!bone) continue;
+      const holder = new THREE.Group();
+      holder.name = "held-weapon";
+      holder.scale.setScalar(fit);
+      holder.position.set(0, kind === "cleaver" ? 1.5 : 6, kind === "cleaver" ? 0.4 : 1.2);
+      if (kind === "bow") holder.rotation.set(Math.PI / 2, side === "left" ? 0.2 : -0.6, 0);
+      else if (kind === "cleaver") holder.rotation.set(-0.35, Math.PI / 2, 0.25);
+      else holder.rotation.set(-0.25, side === "left" ? Math.PI : 0, 0);
+      holder.add(makeGlbWeapon(kind).clone(true));
+      bone.add(holder);
+    }
   }
 
   play(name) {
@@ -1042,7 +1115,20 @@ export class Avatar {
 
   attack() {
     this.swingT = 0.3;
-    if (this.actions?.attack) { this.actions.attack.reset().play(); }
+    const atk = this.actions?.attack;
+    if (!atk) return;
+    const fade = 0.12;
+    const from = this.glbAttack ? null : (this.current && this.actions[this.current]);
+    atk.reset();
+    atk.setLoop(THREE.LoopOnce, 1);
+    atk.clampWhenFinished = true;
+    atk.enabled = true;
+    atk.play();
+    if (from && from !== atk) from.crossFadeTo(atk, fade, false);
+    else atk.fadeIn(fade);
+    this.glbAttack = true;
+    // Hold through the clip, then crossfade back. The 0.3s lunge is only for rigs with no attack clip.
+    this.swingT = Math.max(0.35, atk.getClip().duration - fade);
   }
 
   flash(color = 0xffffff, t = 0.12) { this.flashT = t; this.flashColor = color; }
@@ -1052,7 +1138,21 @@ export class Avatar {
     const t = this.time;
     if (this.mixer) {
       this.mixer.update(dt);
-      if (this.swingT <= 0) this.play(moving ? "run" : "idle");
+      if (this.glbAttack && this.swingT <= 0) {
+        this.glbAttack = false;
+        const atk = this.actions?.attack;
+        const name = moving ? "run" : "idle";
+        const next = this.actions?.[name];
+        const fade = 0.18;
+        if (next) {
+          next.enabled = true;
+          next.paused = false;
+          next.play();
+          if (atk && atk !== next) atk.crossFadeTo(next, fade, false);
+          else next.fadeIn(fade);
+          this.current = name;
+        } else if (atk) atk.fadeOut(fade);
+      } else if (!this.glbAttack && this.swingT <= 0) this.play(moving ? "run" : "idle");
       if (this.wiggle) {
         const amp = moving ? 0.22 : 0.05, sp = moving ? 13 : 2.5;
         for (const w of this.wiggle) { w.b.rotation.x = w.x + Math.sin(t * sp + w.ph) * amp; w.b.rotation.z = w.z + Math.cos(t * sp + w.ph) * amp * 0.5; }

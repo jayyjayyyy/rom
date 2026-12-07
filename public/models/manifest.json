@@ -4,10 +4,17 @@
     "player_samurai": "player_samurai.glb",
     "player_mage": "player_mage.glb",
     "player_knight": "player_knight.glb",
+    "player_archer": "player_archer.glb",
     "player_jester": "player_jester.glb",
+    "player_ranger": "player_ranger.glb",
+    "player_deathknight": "player_deathknight.glb",
     "lich": "lich.glb",
     "ghoul": "ghoul.glb",
     "boss_warden": "boss_warden.glb",
+    "boss_goblinking": "boss_goblinking.glb",
+    "boss_lichlord": "boss_lichlord.glb",
+    "boss_gaoler": "boss_gaoler.glb",
+    "boss_plaguemother": "boss_plaguemother.glb",
     "stalker": "stalker.glb"
   }
 }
