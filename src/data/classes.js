@@ -22,7 +22,7 @@ export const CLASSES = {
   mage: {
     name: "Mage", color: 0x4a3aa8, accent: 0xa98bff,
     blurb: "Fragile but deadly at range. Fire, frost and teleports.",
-    base: { hp: 95, mp: 130, atk: 19.5, def: 2, crit: 8, speed: 5.7 },
+    base: { hp: 95, mp: 130, atk: 18.5, def: 2, crit: 8, speed: 5.7 },
     mpRegen: 0.95, // spellcasters live on their MP: slower regen, so potions and timing matter
     basic: "arcane_bolt", abilities: ["fireball", "frost_nova", "blink"],
     branches: [

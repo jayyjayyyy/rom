@@ -10,7 +10,7 @@ import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor, vaultFloors } from "../world/dungeon.js";
-import { computeStats, gainXp, abilityPower } from "./progression.js";
+import { computeStats, gainXp, abilityPower, xpToNext } from "./progression.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
 import { recordFeat } from "./feats.js";
 import { Level, TILE } from "./world.js";
@@ -38,6 +38,10 @@ const ALLIES = {
   emberwisp: { speed: 6.5, dmg: 0.22, height: 1.0, color: 0xff8a3a, hpPct: 0.25, ranged: 8, shootCd: 1.1 },
   sentinel: { speed: 4.4, dmg: 0.16, height: 1.6, color: 0xb8aa98, hpPct: 0.9, taunt: 7 },
   gravemoth: { speed: 6.5, dmg: 0.12, height: 0.9, color: 0xc8b8ff, hpPct: 0.3, heal: 0.015 },
+  // shot: status its projectiles apply. atkCd: seconds between melee hits (default 0.7).
+  frostsprite: { speed: 6.5, dmg: 0.2, height: 1.0, color: 0x9ae8ff, hpPct: 0.25, ranged: 8, shootCd: 1.2, shot: { slow: 2 } },
+  spectralblade: { speed: 8, dmg: 0.17, height: 1.3, color: 0xc8b8ff, hpPct: 0.3, atkCd: 0.4 },
+  miretoad: { speed: 5, dmg: 0.13, height: 0.6, color: 0x8aff5a, hpPct: 0.45, ranged: 6, shootCd: 1.5, shot: { poison: 3 } },
 };
 const SUMMON_RESPAWN = 12; // seconds before a fallen item summon comes back
 
@@ -206,6 +210,9 @@ export class Game {
       const deeper = n > 1 && (n - 1) % 5 === 0;
       this.ui.banner(`Floor ${n}`, n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
     }
+    // XP saved up while capped on the last floor turns into levels now.
+    const banked = gainXp(this.char, 0, n);
+    if (banked) this.later(2.6, () => this.ui.banner(`Level ${this.char.level}!`, `+${banked} skill point${banked > 1 ? "s" : ""} · open the menu to spend`));
     this.level.reveal(p.pos);
     this.cam = null;
     this.ui.onFloor(this);
@@ -721,12 +728,12 @@ export class Game {
     return ally;
   }
 
-  // Keeps one companion out for each equipped armor/accessory with the Summon trait.
+  // Keeps one companion out for each equipped weapon/armor/accessory with the Summon trait.
   // Unequipping sends it away; if it dies it comes back after SUMMON_RESPAWN seconds.
   syncSummons() {
     const p = this.player;
     if (!p || p.dead) return;
-    for (const slot of ["armor", "accessory"]) {
+    for (const slot of ["weapon", "armor", "accessory"]) {
       const it = this.char.equipment[slot];
       const mine = this.allies.filter((a) => a.slot === slot && a.life > 0);
       for (const a of mine) if (!it || a.itemId !== it.id) { a.unbound = true; a.life = 0; }
@@ -1063,7 +1070,12 @@ export class Game {
     if (embers) { ch.embers = (ch.embers || 0) + embers; this.ui.floater(e.pos, `+${embers} ✹`, "ember", 1.2); }
     if (e.golden) this.announceUnlocks(recordFeat("goldenKills"));
     if (ch.classId === "deathknight" && e.kind !== "boss") this.dropSoul(e.pos);
-    const lv = gainXp(ch, e.xp);
+    const lv = gainXp(ch, e.xp, this.floor);
+    // Your level can't pass the floor you're on; tell the player once per floor.
+    if (!lv && ch.level >= this.floor && ch.xp >= xpToNext(ch.level) && this.capNoticeFloor !== this.floor) {
+      this.capNoticeFloor = this.floor;
+      this.ui.toast(`Level ${ch.level} is the most you can reach on floor ${this.floor}. Your XP is saved; go deeper to level up.`);
+    }
     if (lv) {
       this.ui.banner(`Level ${ch.level}!`, `+${lv} skill point${lv > 1 ? "s" : ""} · open the menu to spend`);
       this.fx.ring(this.player.pos, 3, 0xffd040, 0.8);
@@ -1738,9 +1750,9 @@ export class Game {
       } else if (target && w.cd <= 0 && shoot) {
         w.cd = w.shootCd; w.avatar.attack();
         const dx = target.pos.x - w.pos.x, dz = target.pos.z - w.pos.z, l = Math.hypot(dx, dz) || 1;
-        this.spawnProjectile({ owner: "player", ally: true, pos: w.pos, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: {} });
+        this.spawnProjectile({ owner: "player", ally: true, pos: w.pos, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: w.shot || {} });
       } else if (target && w.cd <= 0) {
-        w.cd = 0.7; w.avatar.attack();
+        w.cd = w.atkCd || 0.7; w.avatar.attack();
         this.hitEnemy(target, st.atk * w.dmg, { ally: true });
         if (w.kind === "wolf") this.markEnemy(target);
       }

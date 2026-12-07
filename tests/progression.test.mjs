@@ -52,6 +52,15 @@ for (const id of CLASS_ORDER) {
   const critTalent = (c) => skillTree(c).find((n) => n.talent?.key === "critDmg").talent.value;
   check(critTalent("jester") > critTalent("samurai") && critTalent("samurai") > critTalent("knight"), "crit talent scales with base crit");
 }
+// Level cap: you can't out-level the floor you're on, but the XP is kept for later.
+{
+  const st = newCharacter("mage");
+  const lots = xpToNext(1) + xpToNext(2) + xpToNext(3) + xpToNext(4) + 5;
+  check(gainXp(st, lots, 2) === 1 && st.level === 2, `capped at floor 2 (level ${st.level})`);
+  check(st.xp >= xpToNext(2), "XP is banked while capped");
+  check(gainXp(st, 0, 3) === 1 && st.level === 3, "banked XP levels you up on the next floor");
+  check(xpToNext(10) > 2000, `levels take more XP now (${xpToNext(10)} at level 10)`);
+}
 // Summon trait: only armor/accessories, never common, more often on higher rarity.
 {
   const rng = makeRng(42), count = {};
@@ -59,9 +68,11 @@ for (const id of CLASS_ORDER) {
     count[slot + r] = 0;
     for (let i = 0; i < 2000; i++) { const it = makeItem(rng, slot, r, 4); if (it.summon) { count[slot + r]++; check(!!SUMMONS[it.summon] && traitText(it).startsWith("Summons:"), `valid summon ${it.summon}`); } }
   }
-  check(count.weaponlegendary === 0, "weapons never summon");
-  check(count.armorcommon === 0 && count.accessorycommon === 0, "common items never summon");
-  check(count.accessorylegendary > count.accessoryrare && count.armorepic > 200, `summon odds rise with rarity (${JSON.stringify(count)})`);
+  // About 20% of any item (weapons included) carries a summon: 400 of 2000.
+  for (const [k, n] of Object.entries(count)) check(n > 320 && n < 480, `summon chance ~20% for ${k} (${n}/2000)`);
+  const kinds = new Set();
+  for (let i = 0; i < 3000; i++) { const it = makeItem(rng, "weapon", "rare", 4); if (it.summon) kinds.add(it.summon); }
+  check(kinds.size === Object.keys(SUMMONS).length && Object.keys(SUMMONS).length === 7, `all 7 summons can drop (${[...kinds]})`);
 }
 
 // Ember reforging: each level adds stats, costs climb steeply, stops at the max.

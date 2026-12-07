@@ -595,6 +595,48 @@ BUILDERS.sentinel = () => {
   return h;
 };
 
+// Frost Sprite: a cluster of floating ice crystals around a cold blue core.
+BUILDERS.frostsprite = () => {
+  const ice = mat(0xbfefff, { roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.85, emissive: 0x4ab8ff, emissiveIntensity: 0.6 });
+  const group = pivot(null), body = pivot(group);
+  const core = put(body, G.oct(0.16), glow(0x9ae8ff, 3), [0, 0.75, 0]);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; put(body, G.oct(0.1 + (i % 2) * 0.05), ice, [Math.cos(a) * 0.22, 0.75 + Math.sin(i * 2.1) * 0.12, Math.sin(a) * 0.22], [0, a, 0.3], [0.6, 1.8, 0.6]); }
+  const orbit = pivot(body, [0, 0.75, 0]);
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * PI * 2; put(orbit, G.oct(0.04), glow(0xe8faff, 2.5), [Math.cos(a) * 0.45, Math.sin(a * 2) * 0.08, Math.sin(a) * 0.45]); }
+  return { group, body, head: core, hand: null, orbit, float: 0.3 };
+};
+
+// Spectral Blade: a ghostly longsword hovering point-down, trailing motes.
+BUILDERS.spectralblade = () => {
+  const ghost = mat(0xd8d0ff, { roughness: 0.3, metalness: 0.6, transparent: true, opacity: 0.8, emissive: 0x8a6aff, emissiveIntensity: 0.9 });
+  const group = pivot(null), body = pivot(group);
+  const blade = put(body, G.box(0.1, 1.0, 0.025), ghost, [0, 0.75, 0]);
+  put(body, G.cone(0.05, 0.16, 4), ghost, [0, 0.17, 0], [PI, PI / 4, 0], [1, 1, 0.35]); // point
+  put(body, G.box(0.42, 0.06, 0.07), glow(0xb8a8ff, 1.8), [0, 1.27, 0]); // crossguard
+  put(body, G.cyl(0.03, 0.03, 0.26, 8), mat(0x3a2a5a), [0, 1.43, 0]); // grip
+  put(body, G.sph(0.06, 10, 8), glow(0xd8c8ff, 2.6), [0, 1.59, 0]); // pommel
+  const orbit = pivot(body, [0, 0.9, 0]);
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * PI * 2; put(orbit, G.sph(0.035, 6, 4), glow(0xc8b8ff, 2.6), [Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3]); }
+  return { group, body, head: blade, hand: null, orbit, float: 0.2 };
+};
+
+// Mire Toad: a squat, warty swamp toad with a glowing poison sac.
+BUILDERS.miretoad = () => {
+  const skin = mat(0x4a6a2a, { roughness: 0.75 }), belly = mat(0xb8b070, { roughness: 0.8 }), wart = mat(0x6a8a3a, { roughness: 1 });
+  const group = pivot(null), body = pivot(group);
+  const core = put(body, G.sph(0.3, 16, 12), skin, [0, 0.28, 0], [0, 0, 0], [1.15, 0.75, 1.2]);
+  put(body, G.sph(0.24, 14, 10), belly, [0, 0.2, 0.12], [0, 0, 0], [1.1, 0.6, 1]);
+  put(body, G.sph(0.13, 12, 10), glow(0x8aff5a, 1.8), [0, 0.2, 0.33], [0, 0, 0], [1.2, 0.8, 0.7]); // throat sac
+  for (const s of [-1, 1]) {
+    put(body, G.sph(0.08, 10, 8), skin, [s * 0.16, 0.48, 0.2]);
+    put(body, G.sph(0.05, 8, 6), glow(0xffe04a, 2.2), [s * 0.17, 0.5, 0.26]); // eyes
+    put(body, G.cap(0.06, 0.22, 6), skin, [s * 0.32, 0.12, -0.12], [0.6, 0, -s * 0.9]); // back legs
+    put(body, G.cap(0.04, 0.14, 6), skin, [s * 0.22, 0.08, 0.28], [0.4, 0, -s * 0.4]); // front legs
+  }
+  for (let i = 0; i < 9; i++) put(body, G.sph(0.035, 6, 4), wart, [Math.cos(i * 2.4) * 0.22, 0.42 - (i % 3) * 0.04, -0.1 + Math.sin(i * 2.4) * 0.18]);
+  return { group, body, head: core, hand: null };
+};
+
 BUILDERS.gravemoth = () => {
   const fuzz = mat(0x6a5a7a, { roughness: 1 }), wingM = twoSided(0xc8b8ff, { roughness: 0.7, emissive: 0x4a3a8a, emissiveIntensity: 0.5 });
   const group = pivot(null), body = pivot(group);

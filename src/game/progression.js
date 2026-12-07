@@ -15,13 +15,15 @@ export function newCharacter(classId) {
   return st;
 }
 
-export function xpToNext(level) { return Math.round(40 * Math.pow(level, 1.45)); }
+export function xpToNext(level) { return Math.round(55 * Math.pow(level, 1.6)); }
 
 // Adds XP; every level-up grants 1 skill point and refills health/MP. Returns levels gained.
-export function gainXp(st, amount) {
+// cap: your level can't go past it (the game passes the floor you're on). XP keeps building
+// up while you're capped, so you level up as soon as you go deeper.
+export function gainXp(st, amount, cap = Infinity) {
   st.xp += amount;
   let gained = 0;
-  while (st.xp >= xpToNext(st.level)) {
+  while (st.level < cap && st.xp >= xpToNext(st.level)) {
     st.xp -= xpToNext(st.level);
     st.level++; st.skillPoints++; gained++;
   }

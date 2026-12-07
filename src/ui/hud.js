@@ -143,7 +143,7 @@ export class Hud {
     this.text("#hud-hp-t", `${Math.max(0, Math.ceil(ch.hp))} / ${st.hp}`);
     this.bar("#hud-mp", ch.mp / st.mp);
     this.text("#hud-mp-t", `${Math.floor(ch.mp)} / ${st.mp}`);
-    this.bar("#hud-xp", ch.xp / xpToNext(ch.level));
+    this.bar("#hud-xp", Math.min(1, ch.xp / xpToNext(ch.level)));
     this.text("#hud-floor", game.floor);
     this.text("#hud-gold", ch.gold);
     this.text("#hud-embers", ch.embers || 0);

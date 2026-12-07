@@ -35,8 +35,12 @@ export const SUMMONS = {
   emberwisp: { name: "Ember Wisp", desc: "shoots fire from range" },
   sentinel: { name: "Stone Sentinel", desc: "tough; draws enemies to it" },
   gravemoth: { name: "Grave Moth", desc: "nibbles foes and slowly heals you" },
+  frostsprite: { name: "Frost Sprite", desc: "shoots ice shards that slow enemies" },
+  spectralblade: { name: "Spectral Blade", desc: "a floating sword that slashes fast" },
+  miretoad: { name: "Mire Toad", desc: "spits poison that eats away at enemies" },
 };
-const SUMMON_CHANCE = { common: 0, rare: 0.12, epic: 0.25, legendary: 0.4 };
+// Any item, weapons included, has this chance to carry a summon.
+const SUMMON_CHANCE = { common: 0.2, rare: 0.2, epic: 0.2, legendary: 0.2 };
 export const SUMMON_POWER = { common: 1, rare: 1, epic: 1.3, legendary: 1.7 };
 
 let nextId = 1;
@@ -59,7 +63,7 @@ export function makeItem(rng, slot, rarity, floor) {
     : `${pick(rng, NAMES[slot].prefix)} ${pick(rng, NAMES[slot].base)}`;
   let value = Math.round((18 + floor * 7) * R.price);
   const item = { id: `i${Date.now().toString(36)}${nextId++}`, slot, rarity, name, stats, value, floor };
-  if (slot !== "weapon" && rng() < SUMMON_CHANCE[rarity]) {
+  if (rng() < SUMMON_CHANCE[rarity]) {
     item.summon = pick(rng, Object.keys(SUMMONS));
     item.value = Math.round(value * 1.3);
   }
