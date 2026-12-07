@@ -3,7 +3,7 @@ import { newCharacter, computeStats } from "../src/game/progression.js";
 import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
 import { CLASS_ORDER } from "../src/data/classes.js";
-import { makeMythic, rollMythic, mythicEmbers, mythicChance, upgradeCost, statText, rarityOdds } from "../src/data/items.js";
+import { tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, upgradeCost, statText, rarityOdds } from "../src/data/items.js";
 import { bossDepth } from "../src/data/enemies.js";
 import { equipItem } from "../src/game/progression.js";
 import { makeRng } from "../src/game/rng.js";
@@ -114,6 +114,22 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
     const st = computeStats(ch);
     check(st.hp >= 30 && st.def >= -15 && st.speed > 2 && st.crit >= 0, `${cls}: stats stay sane with a mythic`);
   }
+}
+
+// Reforging can fail: item unchanged, 30% of the embers back. Fails more at higher levels.
+{
+  const it = mk(makeRng(4), "weapon", "rare", 5), ch = { embers: 10000 };
+  const cost = upgradeCost(it), stats = JSON.stringify(it.stats);
+  const fail = tryReforge(ch, it, () => 0);
+  check(!fail.ok && fail.refund === Math.round(cost * 0.3) && ch.embers === 10000 - cost + fail.refund && JSON.stringify(it.stats) === stats && upgradeLevel(it) === 0, "failed reforge refunds 30%, item unchanged");
+  const win = tryReforge(ch, it, () => 0.99);
+  check(win.ok && upgradeLevel(it) === 1, "successful reforge levels up");
+  check(tryReforge({ embers: 0 }, it) === null, "can't reforge without embers");
+  const hi = mk(makeRng(4), "weapon", "rare", 5); hi.plus = 9;
+  check(reforgeFailChance(hi) > reforgeFailChance(it) && reforgeFailChance(hi) <= 0.45, "higher levels fail more often");
+  let ok = 0; const r = makeRng(8);
+  for (let i = 0; i < 4000; i++) { const t = mk(makeRng(4), "weapon", "rare", 5); if (tryReforge({ embers: 1e9 }, t, r).ok) ok++; }
+  check(Math.abs(ok / 4000 - 0.95) < 0.02, `+1 reforge succeeds ~95% (${ok / 40}%)`);
 }
 
 console.log(fails ? `runmods: ${fails} failures` : "runmods: all checks passed");

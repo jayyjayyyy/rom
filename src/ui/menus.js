@@ -1,6 +1,6 @@
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL, PASSIVES } from "../data/classes.js";
-import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, nextUpgradeStats, upgradeLevel, MAX_UPGRADE } from "../data/items.js";
+import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, nextUpgradeStats, upgradeLevel, MAX_UPGRADE } from "../data/items.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
@@ -357,10 +357,10 @@ export class Menus {
       const cost = upgradeCost(sel), lv = upgradeLevel(sel);
       const next = cost === null ? null : nextUpgradeStats(sel);
       detail = `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(itemName(sel))}</b> <span style="color:var(--muted)">(level ${lv}/${MAX_UPGRADE})</span><br>
-        Now: ${statText(sel.stats)}${next ? `<br>Next: <span class="better">${statText(next)}</span>` : ""}</div>
+        Now: ${statText(sel.stats)}${next ? `<br>Next: <span class="better">${statText(next)}</span><br><small class="worse">${Math.round(reforgeFailChance(sel) * 100)}% chance to fail (you get ${Math.round(cost * REFORGE_REFUND)} ✹ back)</small>` : ""}</div>
         ${cost === null ? `<button class="btn small" disabled>Fully reforged</button>` : `<button class="btn primary small" data-act="reforge" ${ch.embers >= cost ? "" : "disabled"}>${ch.embers >= cost ? `Reforge ${cost} ✹` : `Need ${cost} ✹`}</button>`}</div>`;
     }
-    return `<div class="empty-note" style="margin-top:0">Each reforge adds 8% to an item's stats, up to +${MAX_UPGRADE}. The price grows with every level, and rarer or deeper gear costs more.</div>
+    return `<div class="empty-note" style="margin-top:0">Each reforge adds 8% to an item's stats, up to +${MAX_UPGRADE}. The price grows with every level, and rarer or deeper gear costs more. Reforging can fail (more often at higher levels); a failed try keeps the item as it was and gives back ${Math.round(REFORGE_REFUND * 100)}% of the embers.</div>
       <div class="items">${list}</div>${detail}`;
   }
 
@@ -369,14 +369,16 @@ export class Menus {
     this.on("[data-forge]", (el) => { this.selForge = el.dataset.forge; this.openTrader(game, "forge"); });
     this.on("[data-act=reforge]", () => {
       const it = [...Object.values(ch.equipment).filter(Boolean), ...ch.inventory].find((i) => i.id === this.selForge);
-      const cost = it && upgradeCost(it);
-      if (!it || cost === null || ch.embers < cost) return;
+      if (!it) return;
       const isEquipped = Object.values(ch.equipment).includes(it);
       const before = isEquipped ? computeStats(ch) : null;
-      ch.embers -= cost;
-      upgradeItem(it);
-      if (before) { const after = computeStats(ch); ch.hp += Math.max(0, after.hp - before.hp); ch.mp += Math.max(0, after.mp - before.mp); }
-      this.hud.toast(`${itemName(it)} reforged!`, "#ff8a3a");
+      const r = tryReforge(ch, it);
+      if (!r) return;
+      if (!r.ok) this.hud.toast(`The reforge failed! ${itemName(it)} is unchanged. ${r.refund} ✹ returned.`, "#ff5a4a");
+      else {
+        if (before) { const after = computeStats(ch); ch.hp += Math.max(0, after.hp - before.hp); ch.mp += Math.max(0, after.mp - before.mp); }
+        this.hud.toast(`${itemName(it)} reforged!`, "#ff8a3a");
+      }
       this.openTrader(game, "forge");
     });
   }

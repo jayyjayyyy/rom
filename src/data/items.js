@@ -267,6 +267,26 @@ export function upgradeItem(item) {
   return true;
 }
 
+// Reforging can fail, more often the higher the item already is: 5% going to +1,
+// rising 4% per level (41% going from +9 to +10). A failed reforge leaves the item
+// as it was and gives back 30% of the embers.
+export const REFORGE_REFUND = 0.3;
+export function reforgeFailChance(item) { return Math.min(0.45, 0.05 + 0.04 * upgradeLevel(item)); }
+
+// Pays for one reforge attempt from char.embers. Returns { ok, cost, refund } or null if it can't be tried.
+export function tryReforge(char, item, rng = Math.random) {
+  const cost = upgradeCost(item);
+  if (cost === null || (char.embers || 0) < cost) return null;
+  char.embers -= cost;
+  if (rng() < reforgeFailChance(item)) {
+    const refund = Math.round(cost * REFORGE_REFUND);
+    char.embers += refund;
+    return { ok: false, cost, refund };
+  }
+  upgradeItem(item);
+  return { ok: true, cost, refund: 0 };
+}
+
 // The stats the item will have after one more upgrade (for the preview).
 export function nextUpgradeStats(item) {
   return scaledStats(item.base || item.stats, upgradeLevel(item) + 1);
