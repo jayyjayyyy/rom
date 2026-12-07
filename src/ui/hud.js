@@ -304,7 +304,7 @@ export class Hud {
     setTimeout(() => t.remove(), 2600);
   }
 
-  itemToast(item) { this.toast(`Picked up ${item.name} (${RARITY[item.rarity].name})${item.summon ? ` ✦ Summons ${SUMMONS[item.summon].name}` : ""}`, RARITY[item.rarity].color); }
+  itemToast(item) { this.toast(`Picked up ${item.name} (${RARITY[item.rarity].name})${item.summon ? ` ✦ Summons ${SUMMONS[item.summon].legendary ? "LEGENDARY " : ""}${SUMMONS[item.summon].name}` : ""}`, RARITY[item.rarity].color); }
 
   hurt() {
     const v = $("#vignette");

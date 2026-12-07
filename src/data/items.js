@@ -38,9 +38,17 @@ export const SUMMONS = {
   frostsprite: { name: "Frost Sprite", desc: "shoots ice shards that slow enemies" },
   spectralblade: { name: "Spectral Blade", desc: "a floating sword that slashes fast" },
   miretoad: { name: "Mire Toad", desc: "spits poison that eats away at enemies" },
+  // Legendary summons: rarer (LEGENDARY_SUMMON_CHANCE) and much stronger.
+  dragon: { name: "Ember Dragon", desc: "breathes fire over groups of enemies", legendary: true },
+  cerberus: { name: "Cerberus", desc: "three heads bite three enemies at once", legendary: true },
+  kingcobra: { name: "King Cobra", desc: "venom spit and a stunning bite", legendary: true },
 };
+const COMMON_SUMMONS = Object.keys(SUMMONS).filter((k) => !SUMMONS[k].legendary);
+const LEGENDARY_SUMMONS = Object.keys(SUMMONS).filter((k) => SUMMONS[k].legendary);
 // Any item, weapons included, has this chance to carry a summon.
 const SUMMON_CHANCE = { common: 0.2, rare: 0.2, epic: 0.2, legendary: 0.2 };
+// Any weapon, armor or accessory: 4% chance of a legendary summon (dragon, Cerberus, king cobra).
+export const LEGENDARY_SUMMON_CHANCE = 0.04;
 export const SUMMON_POWER = { common: 1, rare: 1, epic: 1.3, legendary: 1.7 };
 
 let nextId = 1;
@@ -63,8 +71,11 @@ export function makeItem(rng, slot, rarity, floor) {
     : `${pick(rng, NAMES[slot].prefix)} ${pick(rng, NAMES[slot].base)}`;
   let value = Math.round((18 + floor * 7) * R.price);
   const item = { id: `i${Date.now().toString(36)}${nextId++}`, slot, rarity, name, stats, value, floor };
-  if (rng() < SUMMON_CHANCE[rarity]) {
-    item.summon = pick(rng, Object.keys(SUMMONS));
+  if (rng() < LEGENDARY_SUMMON_CHANCE) {
+    item.summon = pick(rng, LEGENDARY_SUMMONS);
+    item.value = Math.round(value * 2);
+  } else if (rng() < SUMMON_CHANCE[rarity]) {
+    item.summon = pick(rng, COMMON_SUMMONS);
     item.value = Math.round(value * 1.3);
   }
   return item;
@@ -178,7 +189,7 @@ export function itemName(item) { return item.plus ? `${item.name} +${item.plus}`
 // Extra line for a summon item, e.g. "Summons: Bone Hound (fast melee biter)".
 export function traitText(item) {
   const s = item?.summon && SUMMONS[item.summon];
-  return s ? `Summons: ${s.name} (${s.desc})` : "";
+  return s ? `Summons${s.legendary ? " (legendary)" : ""}: ${s.name} (${s.desc})` : "";
 }
 
 export function statText(stats) {

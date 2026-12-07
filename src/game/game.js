@@ -42,6 +42,12 @@ const ALLIES = {
   frostsprite: { speed: 6.5, dmg: 0.2, height: 1.0, color: 0x9ae8ff, hpPct: 0.25, ranged: 8, shootCd: 1.2, shot: { slow: 2 } },
   spectralblade: { speed: 8, dmg: 0.17, height: 1.3, color: 0xc8b8ff, hpPct: 0.3, atkCd: 0.4 },
   miretoad: { speed: 5, dmg: 0.13, height: 0.6, color: 0x8aff5a, hpPct: 0.45, ranged: 6, shootCd: 1.5, shot: { poison: 3 } },
+  // Legendary summons (4% of items). Medium-sized and much stronger.
+  // breath: fire cone that hits everything in front and sets it burning. cleave: extra enemies hit
+  // next to the target. bite: a close-range strike that stuns, on its own cooldown.
+  dragon: { speed: 7, dmg: 0.5, height: 1.8, r: 0.6, color: 0xff6a2a, hpPct: 0.7, breath: { range: 5.5, arc: 75, cd: 2.0, burn: 3 } },
+  cerberus: { speed: 8, dmg: 0.34, height: 1.5, r: 0.6, color: 0xff4a2a, hpPct: 0.8, atkCd: 0.6, cleave: { n: 2, radius: 2.6 } },
+  kingcobra: { speed: 6, dmg: 0.3, height: 1.6, r: 0.55, color: 0xb8ff3a, hpPct: 0.65, ranged: 7, shootCd: 1.3, shot: { poison: 4, slow: 1.5 }, bite: { stun: 0.9, cd: 3.5, mult: 1.6 } },
 };
 const SUMMON_RESPAWN = 12; // seconds before a fallen item summon comes back
 
@@ -1742,8 +1748,33 @@ export class Game {
       const goal = target ? target.pos : p.pos;
       const d = dist2(goal, w.pos);
       const shoot = target && w.ranged && this.level.lineOfSight(w.pos, target.pos);
-      const stop = target ? (shoot ? w.ranged : target.r + 0.9) : 2.2;
-      if (d > stop) {
+      let stop = target ? (shoot ? w.ranged : target.r + 0.9) : 2.2;
+      if (target && w.breath && this.level.lineOfSight(w.pos, target.pos)) stop = w.breath.range - 1.5;
+      if (w.bite) w.biteCd = (w.biteCd || 0) - dt;
+      if (target && w.bite && w.biteCd <= 0 && d < target.r + 1.6) {
+        // King cobra: lunging bite that stuns, then back to spitting.
+        w.biteCd = w.bite.cd; w.cd = Math.max(w.cd, 0.5); w.avatar.attack();
+        w.avatar.root.rotation.y = Math.atan2(target.pos.x - w.pos.x, target.pos.z - w.pos.z);
+        this.hitEnemy(target, st.atk * w.dmg * w.bite.mult, { ally: true, stun: w.bite.stun, poison: 3 });
+        this.fx.sparks(V(target.pos.x, target.pos.z), w.color, 6, 4);
+      } else if (target && w.breath && d <= w.breath.range - 1 && w.cd <= 0 && this.level.lineOfSight(w.pos, target.pos)) {
+        // Dragon: a cone of fire over everything in front of it.
+        const b = w.breath;
+        w.cd = b.cd; w.avatar.attack();
+        const ang = Math.atan2(target.pos.x - w.pos.x, target.pos.z - w.pos.z);
+        w.avatar.root.rotation.y = ang;
+        const fx = Math.sin(ang), fz = Math.cos(ang), half = (b.arc / 2) * Math.PI / 180;
+        this.fx.arc(w.pos, Math.atan2(-fz, fx), b.range, b.arc, 0xff7a1a);
+        this.fx.sparks(V(w.pos.x + fx * 1.5, w.pos.z + fz * 1.5), 0xffa040, 10, 7);
+        sfx.play("fire_breath", w.pos, { pitch: 1.25, vol: 0.6 });
+        for (const e of this.enemies) {
+          if (e.dying || e.asleep) continue;
+          const ex = e.pos.x - w.pos.x, ez = e.pos.z - w.pos.z, l = Math.hypot(ex, ez);
+          if (l > b.range + e.r) continue;
+          if (l > 0.5 && Math.acos(Math.max(-1, Math.min(1, (ex * fx + ez * fz) / l))) > half) continue;
+          this.hitEnemy(e, st.atk * w.dmg, { ally: true, poison: b.burn });
+        }
+      } else if (d > stop) {
         const dx = (goal.x - w.pos.x) / d, dz = (goal.z - w.pos.z) / d;
         this.level.move(w.pos, dx * w.speed * dt, dz * w.speed * dt, w.r);
         w.avatar.root.rotation.y = Math.atan2(dx, dz); moving = true;
@@ -1755,6 +1786,12 @@ export class Game {
         w.cd = w.atkCd || 0.7; w.avatar.attack();
         this.hitEnemy(target, st.atk * w.dmg, { ally: true });
         if (w.kind === "wolf") this.markEnemy(target);
+        if (w.cleave) {
+          // Cerberus: the other two heads snap at the nearest enemies beside the target.
+          const near = this.enemies.filter((e) => e !== target && !e.dying && !e.asleep && dist2(e.pos, target.pos) < w.cleave.radius)
+            .sort((a, b) => dist2(a.pos, target.pos) - dist2(b.pos, target.pos)).slice(0, w.cleave.n);
+          for (const e of near) { this.hitEnemy(e, st.atk * w.dmg, { ally: true }); this.fx.sparks(V(e.pos.x, e.pos.z), w.color, 4, 3); }
+        }
       }
       w.avatar.root.position.copy(w.pos);
       w.avatar.update(dt, moving);

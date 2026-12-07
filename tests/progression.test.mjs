@@ -61,18 +61,26 @@ for (const id of CLASS_ORDER) {
   check(gainXp(st, 0, 3) === 1 && st.level === 3, "banked XP levels you up on the next floor");
   check(xpToNext(10) > 2000, `levels take more XP now (${xpToNext(10)} at level 10)`);
 }
-// Summon trait: only armor/accessories, never common, more often on higher rarity.
+// Summon trait: ~20% of any item carries a regular summon, ~4% a legendary one (dragon, Cerberus, king cobra).
 {
-  const rng = makeRng(42), count = {};
+  const rng = makeRng(42), count = {}, legend = {};
   for (const slot of ["weapon", "armor", "accessory"]) for (const r of ["common", "rare", "epic", "legendary"]) {
-    count[slot + r] = 0;
-    for (let i = 0; i < 2000; i++) { const it = makeItem(rng, slot, r, 4); if (it.summon) { count[slot + r]++; check(!!SUMMONS[it.summon] && traitText(it).startsWith("Summons:"), `valid summon ${it.summon}`); } }
+    count[slot + r] = 0; legend[slot + r] = 0;
+    for (let i = 0; i < 4000; i++) {
+      const it = makeItem(rng, slot, r, 4);
+      if (!it.summon) continue;
+      check(!!SUMMONS[it.summon] && traitText(it).startsWith("Summons"), `valid summon ${it.summon}`);
+      if (SUMMONS[it.summon].legendary) { legend[slot + r]++; check(traitText(it).includes("legendary"), "legendary summon is labelled"); }
+      else count[slot + r]++;
+    }
   }
-  // About 20% of any item (weapons included) carries a summon: 400 of 2000.
-  for (const [k, n] of Object.entries(count)) check(n > 320 && n < 480, `summon chance ~20% for ${k} (${n}/2000)`);
+  // Regular: 0.96 × 20% ≈ 19.2% (768 of 4000). Legendary: 4% (160 of 4000).
+  for (const [k, n] of Object.entries(count)) check(n > 650 && n < 890, `summon chance ~20% for ${k} (${n}/4000)`);
+  for (const [k, n] of Object.entries(legend)) check(n > 110 && n < 215, `legendary summon chance ~4% for ${k} (${n}/4000)`);
   const kinds = new Set();
-  for (let i = 0; i < 3000; i++) { const it = makeItem(rng, "weapon", "rare", 4); if (it.summon) kinds.add(it.summon); }
-  check(kinds.size === Object.keys(SUMMONS).length && Object.keys(SUMMONS).length === 7, `all 7 summons can drop (${[...kinds]})`);
+  for (let i = 0; i < 6000; i++) { const it = makeItem(rng, "weapon", "rare", 4); if (it.summon) kinds.add(it.summon); }
+  check(kinds.size === Object.keys(SUMMONS).length && Object.keys(SUMMONS).length === 10, `all 10 summons can drop (${[...kinds]})`);
+  check(["dragon", "cerberus", "kingcobra"].every((k) => SUMMONS[k]?.legendary), "dragon, Cerberus and king cobra are legendary");
 }
 
 // Ember reforging: each level adds stats, costs climb steeply, stops at the max.

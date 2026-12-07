@@ -637,6 +637,104 @@ BUILDERS.miretoad = () => {
   return { group, body, head: core, hand: null };
 };
 
+// ---------- Legendary summons ----------
+// Ember Dragon: a medium wyrm that hovers on slow wingbeats and breathes fire.
+BUILDERS.dragon = () => {
+  const scale = mat(0x8a2a14, { roughness: 0.5, metalness: 0.15 }), belly = mat(0xe0a050, { roughness: 0.7 }), horn = mat(0x2a1a10, { roughness: 0.45 });
+  const wingM = twoSided(0x3a120c, { roughness: 0.85, emissive: 0x5a1406, emissiveIntensity: 0.35 });
+  const group = pivot(null), body = pivot(group);
+  put(body, G.sph(0.42, 18, 14), scale, [0, 0.9, 0], [0, 0, 0], [0.9, 0.85, 1.4]);
+  put(body, G.sph(0.33, 16, 12), belly, [0, 0.8, 0.12], [0, 0, 0], [0.95, 0.75, 1.3]);
+  for (let i = 0; i < 6; i++) put(body, G.cone(0.05, 0.18 - i * 0.015, 5), horn, [0, 1.25 - i * 0.025, 0.35 - i * 0.15], [-0.4, 0, 0]); // back spikes
+  const neck = pivot(body, [0, 1.05, 0.48], [-0.7, 0, 0]);
+  for (let i = 0; i < 4; i++) put(neck, G.sph(0.17 - i * 0.015, 12, 10), scale, [0, i * 0.13, 0]);
+  const head = pivot(neck, [0, 0.56, 0.04], [1.0, 0, 0]);
+  put(head, G.sph(0.17, 14, 10), scale, [0, 0, 0.06], [0, 0, 0], [0.85, 0.75, 1.1]);
+  put(head, G.cyl(0.08, 0.12, 0.32, 10), scale, [0, -0.02, 0.32], [PI / 2, 0, 0], [1.1, 1, 0.7]); // snout
+  for (const s of [-1, 1]) {
+    put(head, G.cone(0.045, 0.34, 7), horn, [s * 0.1, 0.13, -0.1], [-1.1, 0, s * 0.25]);
+    put(head, G.sph(0.035, 8, 6), glow(0xffc020, 3.5), [s * 0.11, 0.05, 0.17]);
+    put(head, G.sph(0.022, 6, 4), glow(0xff5a1a, 2.5), [s * 0.06, 0.02, 0.48]); // nostril embers
+  }
+  const jaw = pivot(head, [0, -0.09, 0.04]);
+  put(jaw, G.box(0.19, 0.06, 0.38), belly, [0, -0.02, 0.25]);
+  put(jaw, G.sph(0.05, 8, 6), glow(0xff7a1a, 2.2), [0, 0.02, 0.2]); // fire in the throat
+  const wings = [-1, 1].map((s) => {
+    const w = pivot(body, [s * 0.28, 1.2, 0.05]);
+    put(w, G.cyl(0.03, 0.022, 0.95, 6), scale, [s * 0.42, 0.2, 0], [0, 0, -s * 1.15]);
+    const pts = [[0, 0], [0.85, 0.4], [1.5, 0.2], [1.25, -0.15], [0.95, -0.05], [0.72, -0.32], [0.45, -0.12], [0.22, -0.35]];
+    put(w, G.shape(pts.map(([x, y]) => [x * s, y])), wingM, [0, 0.12, 0], [PI / 2 - 0.25, 0, 0]);
+    return w;
+  });
+  for (const [sx, z] of [[-1, 0.3], [1, 0.3], [-1, -0.3], [1, -0.3]]) { // legs tucked up in flight
+    put(body, G.cap(0.07, 0.2, 6), scale, [sx * 0.24, 0.6, z], [0.9, 0, 0]);
+    for (let k = -1; k <= 1; k++) put(body, G.cone(0.02, 0.07, 4), horn, [sx * 0.24 + k * 0.04, 0.52, z + 0.14], [PI / 2 + 0.6, 0, 0]);
+  }
+  const tail = pivot(body, [0, 0.85, -0.55]);
+  for (let i = 0; i < 6; i++) put(tail, G.sph(0.16 - i * 0.022, 10, 8), scale, [0, -i * 0.04, -i * 0.2]);
+  put(tail, G.cone(0.1, 0.24, 4), horn, [0, -0.26, -1.25], [-PI / 2, 0, 0], [1, 1, 0.3]);
+  return { group, body, head, jaw, hand: head, wings, tail, wingFlap: 0.45, float: 0.45 };
+};
+
+// Cerberus: a big three-headed hound with dark fur, spiked collars and fiery eyes.
+BUILDERS.cerberus = () => {
+  const f = mat(0x54403a, { roughness: 1 }), dark = mat(0x2a1e1c, { roughness: 1 }), iron = mat(0x5a5560, { metalness: 0.7, roughness: 0.4 });
+  const eye = glow(0xff4a1a, 3), maw = glow(0xff6a1a, 1.6);
+  const group = pivot(null), body = pivot(group);
+  put(body, G.cap(0.3, 0.7, 12), f, [0, 0.72, -0.08], [PI / 2, 0, 0], [1, 1, 1.05]);
+  put(body, G.sph(0.36, 14, 10), f, [0, 0.8, 0.3], [0, 0, 0], [1.15, 1.05, 1]); // broad chest
+  put(body, G.sph(0.24, 12, 8), dark, [0, 0.96, 0.0], [0, 0, 0], [1.1, 0.55, 2]); // mane ridge
+  for (let i = 0; i < 5; i++) put(body, G.cone(0.04, 0.14, 5), dark, [0, 1.08, 0.35 - i * 0.2], [-0.3, 0, 0]); // bristles
+  const heads = [-1, 0, 1].map((k) => {
+    const head = pivot(body, [k * 0.3, 1.05 - Math.abs(k) * 0.08, 0.55 - Math.abs(k) * 0.06], [0, k * 0.45, k * -0.2]);
+    put(head, G.sph(0.17, 14, 10), f, [0, 0, 0], [0, 0, 0], [1, 0.95, 1.05]);
+    put(head, G.box(0.14, 0.1, 0.24), f, [0, -0.04, 0.18]);
+    put(head, G.box(0.12, 0.04, 0.2), maw, [0, -0.1, 0.17]); // glowing maw
+    put(head, G.sph(0.03, 8, 6), mat(0x111111), [0, 0, 0.31]);
+    put(head, G.tor(0.15, 0.035, PI * 2, 6, 16), iron, [0, -0.12, -0.08], [PI / 2 - 0.3, 0, 0]); // collar
+    for (let j = 0; j < 5; j++) { const a = (j / 5) * PI * 2; put(head, G.cone(0.025, 0.08, 4), iron, [Math.cos(a) * 0.17, -0.12 + Math.sin(a) * 0.05, -0.08 + Math.sin(a) * 0.1], [0, 0, a - PI / 2]); }
+    for (const s of [-1, 1]) { put(head, G.cone(0.06, 0.16, 6), dark, [s * 0.09, 0.15, -0.04], [-0.2, 0, -s * 0.2]); put(head, G.sph(0.028, 8, 6), eye, [s * 0.07, 0.04, 0.13]); }
+    return head;
+  });
+  const legs = [[-1, 0.32], [1, 0.32], [-1, -0.42], [1, -0.42]].map(([s, z], i) => {
+    const leg = pivot(body, [s * 0.18, 0.62, z]);
+    put(leg, G.cap(0.08, 0.26, 6), f, [0, -0.18, 0]); put(leg, G.cap(0.06, 0.26, 6), dark, [0, -0.45, 0.03]);
+    for (let k = -1; k <= 1; k++) put(leg, G.cone(0.015, 0.06, 4), iron, [k * 0.03, -0.62, 0.08], [PI / 2, 0, 0]); // claws
+    leg.userData.phase = (i === 0 || i === 3) ? 0 : PI;
+    return leg;
+  });
+  const tail = pivot(body, [0, 0.85, -0.58]);
+  put(tail, G.cap(0.06, 0.45, 8), f, [0, -0.05, -0.25], [1.1, 0, 0]);
+  put(tail, G.sph(0.06, 8, 6), glow(0xff5a1a, 2), [0, -0.2, -0.5]); // ember tip
+  return { group, body, head: heads[1], hand: heads[1], legs, tail, stride: 11 };
+};
+
+// King Cobra: coils on the floor, raised neck with a wide banded hood, swaying.
+BUILDERS.kingcobra = () => {
+  const sc = mat(0x4a5a1a, { roughness: 0.45, metalness: 0.1 }), band = mat(0xd8c060, { roughness: 0.5 }), bellyM = mat(0xe8dca0, { roughness: 0.6 });
+  const hoodM = twoSided(0x3a4a14, { roughness: 0.5 });
+  const group = pivot(null), body = pivot(group);
+  for (let i = 0; i < 3; i++) put(body, G.tor(0.42 - i * 0.1, 0.11 - i * 0.012, PI * 2, 8, 22), i % 2 ? band : sc, [0, 0.1 + i * 0.16, 0], [PI / 2, 0, 0]); // coils
+  const neck = pivot(body, [0, 0.45, 0.12]);
+  for (let i = 0; i < 7; i++) put(neck, G.sph(0.11 - i * 0.004, 12, 10), i % 3 === 2 ? band : sc, [0, i * 0.12, Math.sin(i * 0.5) * 0.06]);
+  for (let i = 0; i < 6; i++) put(neck, G.sph(0.08, 10, 8), bellyM, [0, 0.06 + i * 0.12, 0.07 + Math.sin(i * 0.5) * 0.06], [0, 0, 0], [1, 1, 0.5]);
+  // Hood: a wide flat fan behind the head with pale bands.
+  const hoodPts = [[0, -0.32], [0.17, -0.2], [0.24, 0.05], [0.2, 0.25], [0.08, 0.36], [0, 0.38], [-0.08, 0.36], [-0.2, 0.25], [-0.24, 0.05], [-0.17, -0.2]];
+  put(neck, G.shape(hoodPts), hoodM, [0, 0.66, -0.02], [0, 0, 0], [1.5, 1.2, 1]);
+  for (const s of [-1, 1]) put(neck, G.sph(0.05, 8, 6), band, [s * 0.17, 0.72, 0.0], [0, 0, 0], [1, 1.6, 0.3]); // hood markings
+  const head = pivot(neck, [0, 0.9, 0.04], [0.35, 0, 0]);
+  put(head, G.sph(0.11, 14, 10), sc, [0, 0, 0.06], [0, 0, 0], [1, 0.7, 1.4]);
+  put(head, G.sph(0.08, 10, 8), band, [0, 0.03, 0.1], [0, 0, 0], [1, 0.4, 1.3]); // crown scales
+  for (const s of [-1, 1]) put(head, G.sph(0.025, 8, 6), glow(0xffd23a, 3.2), [s * 0.07, 0.03, 0.14]);
+  const jaw = pivot(head, [0, -0.05, 0.04]);
+  put(jaw, G.box(0.13, 0.03, 0.17), bellyM, [0, -0.01, 0.09]);
+  for (const s of [-1, 1]) put(head, G.cone(0.012, 0.07, 4), mat(0xf4f0e0), [s * 0.04, -0.07, 0.17], [PI, 0, 0]); // fangs
+  put(head, G.cyl(0.006, 0.006, 0.12, 4), glow(0xff3a5a, 1.5), [0, -0.05, 0.26], [PI / 2, 0, 0]); // tongue
+  const tip = pivot(body, [0.3, 0.06, -0.3]);
+  put(tip, G.cone(0.05, 0.3, 6), sc, [0, 0, -0.12], [-PI / 2, 0, 0]);
+  return { group, body, head, jaw, hand: head, tail: neck, sway: neck };
+};
+
 BUILDERS.gravemoth = () => {
   const fuzz = mat(0x6a5a7a, { roughness: 1 }), wingM = twoSided(0xc8b8ff, { roughness: 0.7, emissive: 0x4a3a8a, emissiveIntensity: 0.5 });
   const group = pivot(null), body = pivot(group);
