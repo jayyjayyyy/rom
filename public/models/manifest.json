@@ -1,5 +1,5 @@
 {
-  "_readme": "Map a model key to a GLB file in this folder. Missing keys use the built-in stand-in shapes. Keys: player_samurai, player_mage, player_knight, player_archer, player_jester, player_ranger, player_deathknight, skeleton, goblin, imp, spider, lich, wolf, ghoul, trader, miniboss_brute, miniboss_warchief, miniboss_matriarch, boss_warden, boss_goblinking, boss_lichlord, boss_drake, boss_spiderqueen, boss_fallen, boss_colossus, boss_gaoler, boss_plaguemother, boss_revenant, archer, ogre, stalker, zombie, bonehound, emberwisp, sentinel, gravemoth, frostsprite, spectralblade, miretoad, dragon, cerberus, kingcobra",
+  "_readme": "Map a model key to a GLB in this folder. Missing keys use the built-in stand-in. weapons/ maps a weapon name to a GLB (grip at the origin, +Y toward the tip). held/ attaches those weapons to a hand bone: meshy rigs use RightHand/LeftHand with rot [pi/2, 0, 0]; mixamo rigs use mixamorigRightHand with rot [0, 0, -pi/2].",
   "models": {
     "player_samurai": "player_samurai.glb",
     "player_mage": "player_mage.glb",
@@ -15,6 +15,36 @@
     "boss_lichlord": "boss_lichlord.glb",
     "boss_gaoler": "boss_gaoler.glb",
     "boss_plaguemother": "boss_plaguemother.glb",
-    "stalker": "stalker.glb"
+    "stalker": "stalker.glb",
+    "dragon": "summon_dragon.glb",
+    "cerberus": "summon_cerberus.glb",
+    "kingcobra": "summon_kingcobra.glb"
+  },
+  "weapons": {
+    "katana": "weapons/katana.glb",
+    "arcane_staff": "weapons/arcane_staff.glb",
+    "longbow": "weapons/longbow.glb",
+    "ranger_blade": "weapons/ranger_blade.glb",
+    "runeblade": "weapons/runeblade.glb",
+    "goblin_cleaver": "weapons/goblin_cleaver.glb",
+    "gaoler_hook": "weapons/gaoler_hook.glb",
+    "lich_staff": "weapons/lich_staff.glb",
+    "plague_staff": "weapons/plague_staff.glb",
+    "warhammer": "weapons/warhammer.glb"
+  },
+  "held": {
+    "player_samurai": [{ "bone": "mixamorigRightHand", "weapon": "katana", "rot": [0, 0, -1.5707963267948966] }],
+    "player_mage": [{ "bone": "mixamorigRightHand", "weapon": "arcane_staff", "rot": [0, 0, -1.5707963267948966] }],
+    "player_archer": [{ "bone": "LeftHand", "weapon": "longbow", "rot": [1.5707963267948966, 0, 0] }],
+    "player_ranger": [
+      { "bone": "RightHand", "weapon": "ranger_blade", "rot": [1.5707963267948966, 0, 0] },
+      { "bone": "LeftHand", "weapon": "ranger_blade", "rot": [1.5707963267948966, 0, 0] }
+    ],
+    "player_deathknight": [{ "bone": "RightHand", "weapon": "runeblade", "rot": [1.5707963267948966, 0, 0] }],
+    "boss_goblinking": [{ "bone": "RightHand", "weapon": "goblin_cleaver", "rot": [1.5707963267948966, 0, 0] }],
+    "boss_gaoler": [{ "bone": "RightHand", "weapon": "gaoler_hook", "rot": [1.5707963267948966, 0, 0] }],
+    "boss_lichlord": [{ "bone": "RightHand", "weapon": "lich_staff", "rot": [1.5707963267948966, 0, 0] }],
+    "boss_plaguemother": [{ "bone": "RightHand", "weapon": "plague_staff", "rot": [1.5707963267948966, 0, 0] }],
+    "boss_warden": [{ "bone": "mixamorigRightHand", "weapon": "warhammer", "rot": [0, 0, -1.5707963267948966] }]
   }
 }

@@ -13,7 +13,7 @@ export class Fx {
 
   add(mesh, life, update) { this.scene.add(mesh); this.items.push({ mesh, life, max: life, update }); return mesh; }
 
-  arc(pos, angle, range, arcDeg, color) {
+  arc(pos, angle, range, arcDeg, color, y = 0.9) {
     const arc = THREE.MathUtils.degToRad(Math.min(arcDeg, 359.9));
     const key = `${range}|${arcDeg}`;
     this.arcGeos ||= new Map();
@@ -21,7 +21,7 @@ export class Fx {
     const geo = this.arcGeos.get(key);
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.rotation.x = -Math.PI / 2; m.rotation.z = angle; // angle measured from +x toward +z
-    m.position.set(pos.x, 0.9, pos.z);
+    m.position.set(pos.x, y, pos.z);
     this.add(m, 0.18, (it, k) => { m.material.opacity = 0.55 * k; m.scale.setScalar(1 + (1 - k) * 0.15); });
   }
 

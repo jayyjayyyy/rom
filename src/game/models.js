@@ -10,18 +10,29 @@ import { mat, metal, cloth, leather, skin, bone, fur, rock, scales, glow, twoSid
 // GLBs are scaled to the stand-in's height and use clips named like idle / run / walk / attack.
 
 const glbCache = {};
+const weaponCache = {};
+let heldByKey = {};
+
+async function loadGlb(loader, url) {
+  const gltf = await loader.loadAsync(url);
+  // Clones share the file's geometry, so never free it when one enemy dies.
+  gltf.scene.traverse((o) => { if (o.geometry) SHARED.add(o.geometry); });
+  return gltf;
+}
+
 export async function loadModels() {
   let manifest;
   try { manifest = await (await fetch("models/manifest.json")).json(); } catch { return; }
+  heldByKey = manifest.held || {};
   const loader = new GLTFLoader();
-  await Promise.all(Object.entries(manifest.models || {}).map(async ([key, file]) => {
-    try {
-      glbCache[key] = await loader.loadAsync(`models/${file}`);
-      // Clones share the GLB's geometry, so never free it when one enemy dies.
-      glbCache[key].scene.traverse((o) => { if (o.geometry) SHARED.add(o.geometry); });
-    }
-    catch (e) { console.warn(`Model ${key} (${file}) failed to load, using stand-in`, e); }
-  }));
+  const jobs = [];
+  for (const [key, file] of Object.entries(manifest.models || {})) {
+    jobs.push(loadGlb(loader, `models/${file}`).then((g) => { glbCache[key] = g; }).catch((e) => console.warn(`Model ${key} (${file}) failed to load, using stand-in`, e)));
+  }
+  for (const [name, file] of Object.entries(manifest.weapons || {})) {
+    jobs.push(loadGlb(loader, `models/${file}`).then((g) => { weaponCache[name] = g; }).catch((e) => console.warn(`Weapon ${name} (${file}) failed to load`, e)));
+  }
+  await Promise.all(jobs);
 }
 
 const PI = Math.PI;
@@ -923,51 +934,6 @@ BUILDERS.gravemoth = () => {
 export const MODEL_KEYS = Object.keys(BUILDERS);
 export const VISUAL_SCALE = 1.25;
 
-// Meshy left these hands empty. The piece is parented to the hand bone and
-// counter-scaled against the rig's 0.01 armature so it stays proportional.
-const GLB_WEAPONS = {
-  player_archer: { right: "bow" },
-  player_ranger: { right: "blade", left: "blade" },
-  player_deathknight: { right: "greatsword" },
-  boss_goblinking: { right: "cleaver" },
-  boss_gaoler: { right: "hook" },
-};
-const glbWeaponProto = new Map();
-function makeGlbWeapon(kind) {
-  if (glbWeaponProto.has(kind)) return glbWeaponProto.get(kind);
-  const g = new THREE.Group();
-  g.userData.pivot = true;
-  if (kind === "bow") longbow(g, { scale: 0.9, wood: leather(0x8a5a30) });
-  else if (kind === "blade") sword(g, { len: 0.62, width: 0.055, blade: metal(0xd7f0c4, 0.22), guard: metal(0x8a7040, 0.35) });
-  else if (kind === "greatsword") sword(g, { len: 1.15, width: 0.09, blade: metal(0xd5eaff, 0.18), guard: metal(0x1a222c, 0.4), glowEdge: glow(0x7ee8ff, 2.2) });
-  else if (kind === "cleaver") {
-    const steel = metal(0xd8d8e0, 0.28);
-    put(g, G.cyl(0.032, 0.036, 0.26, 6), leather(0x3a2414), [0, 0.08, 0]);
-    put(g, G.box(0.2, 0.48, 0.045), steel, [0.05, 0.42, 0]);
-    put(g, G.box(0.26, 0.06, 0.06), metal(0x9a9aa2, 0.35), [0, 0.2, 0]);
-  } else if (kind === "hook") {
-    const iron = metal(0xb0b0b8, 0.3);
-    put(g, G.cyl(0.028, 0.032, 0.5, 6), leather(0x3a2a1e), [0, 0.2, 0]);
-    for (let i = 0; i < 4; i++) put(g, G.tor(0.04, 0.012, PI * 2, 4, 8), iron, [0, 0.06 + i * 0.07, 0], [0, i % 2 ? PI / 2 : 0, 0]);
-    put(g, G.tor(0.15, 0.032, PI * 1.25, 5, 12), iron, [0, 0.68, 0.06], [0, PI / 2, 0]);
-    put(g, G.cone(0.04, 0.12, 5), iron, [0, 0.58, 0.18], [PI, 0, 0]);
-  }
-  bake(g);
-  g.traverse((o) => { if (o.isMesh && o.geometry) SHARED.add(o.geometry); });
-  glbWeaponProto.set(kind, g);
-  return g;
-}
-function handBone(model, side) {
-  const want = side === "left" ? "lefthand" : "righthand";
-  let found = null;
-  model.traverse((o) => {
-    if (found || !o.isBone) return;
-    const n = o.name.toLowerCase().replace(/[^a-z]/g, "");
-    if (n === want || n === "mixamorig" + want) found = o;
-  });
-  return found;
-}
-
 // ======================= animation =======================
 // One character in the world.
 // Ultra graphics: metal parts reflect a soft studio light. null turns it off.
@@ -984,6 +950,28 @@ const TINTS = {
   ash: { color: 0x4a423c, glow: 0xff7a2a, emissive: 0x5a1a04, ei: 0.45 },
   shady: { color: 0x5a4a6a, glow: 0xc08aff, emissive: 0x2a0a3a, ei: 0.4 },
 };
+
+// Idle's root quaternion lays the quadruped down. Run and walk replace it with a
+// near-upright root, so compose them back onto that idle orientation. Once per file.
+function anchorQuadrupedGait(gltf) {
+  if (gltf.userData.gaitAnchored) return;
+  gltf.userData.gaitAnchored = true;
+  const idle = gltf.animations.find((c) => c.name.toLowerCase().includes("idle"));
+  const idleTrack = idle?.tracks.find((t) => t.name === "root.quaternion");
+  if (!idleTrack) return;
+  const qIdle = new THREE.Quaternion().fromArray(idleTrack.values, 0);
+  const q = new THREE.Quaternion();
+  for (const clip of gltf.animations) {
+    const name = clip.name.toLowerCase();
+    if (!name.includes("run") && !name.includes("walk")) continue;
+    const tr = clip.tracks.find((t) => t.name === "root.quaternion");
+    if (!tr) continue;
+    for (let i = 0; i < tr.values.length; i += 4) {
+      q.fromArray(tr.values, i).premultiply(qIdle);
+      q.toArray(tr.values, i);
+    }
+  }
+}
 
 export class Avatar {
   constructor(key, height, { golden = false, tint = null } = {}) {
@@ -1037,6 +1025,10 @@ export class Avatar {
   }
 
   useGlb(gltf) {
+    // Meshy's quadruped idle bakes a root rotation that lays the wolf down. Run and walk
+    // are authored around an upright root, which stands Cerberus on end. Fold that idle
+    // rotation back in so the gait stays on all fours. The pounce keeps its own root.
+    if (this.key === "cerberus") anchorQuadrupedGait(gltf);
     const model = SkeletonUtils.clone(gltf.scene);
     // A skinned mesh's bounds come from its rest pose, which can be off; don't let culling hide it.
     model.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
@@ -1075,34 +1067,43 @@ export class Avatar {
     }
     const { h, minY } = gltf.userData.fit;
     model.scale.setScalar(this.height / h);
-    model.position.y = -minY * (this.height / h);
+    // The dragon GLB sits on its tail. Lift it so the hover reads, then bob around that.
+    this._floorY = -minY * (this.height / h);
+    this.hover = this.key === "dragon" ? 0.38 : 0;
+    model.position.y = this._floorY + this.height * this.hover;
     this.attachGlbWeapons(model);
   }
 
-  // Stand-in weapon on an empty Meshy hand. The hand's +Y runs out of the fist,
-  // which is the same axis the stand-in weapons are built along.
+  // Held weapon from manifest.held. Grip is the weapon origin; +Y points at the tip.
+  // k undoes the armature scale so a 1 m weapon stays 1 m in the model's space.
   attachGlbWeapons(model) {
-    const spec = GLB_WEAPONS[this.key];
-    if (!spec) return;
-    let armatureScale = 0.01;
-    model.traverse((o) => {
-      if (o.name === "Armature" || o.name === "SmartRigArmature") armatureScale = o.scale.x || armatureScale;
-    });
-    const fit = 1 / armatureScale;
-    for (const side of ["right", "left"]) {
-      const kind = spec[side];
-      const bone = kind && handBone(model, side);
-      if (!bone) continue;
-      const holder = new THREE.Group();
-      holder.name = "held-weapon";
-      holder.scale.setScalar(fit);
-      holder.position.set(0, kind === "cleaver" ? 1.5 : 6, kind === "cleaver" ? 0.4 : 1.2);
-      if (kind === "bow") holder.rotation.set(Math.PI / 2, side === "left" ? 0.2 : -0.6, 0);
-      else if (kind === "cleaver") holder.rotation.set(-0.35, Math.PI / 2, 0.25);
-      else holder.rotation.set(-0.25, side === "left" ? Math.PI : 0, 0);
-      holder.add(makeGlbWeapon(kind).clone(true));
-      bone.add(holder);
+    const spec = heldByKey[this.key];
+    if (!spec?.length) return;
+    model.updateMatrixWorld(true);
+    for (const item of spec) {
+      const src = weaponCache[item.weapon];
+      const hand = model.getObjectByName(item.bone);
+      if (!src || !hand) { console.warn(`No ${item.weapon} for ${this.key} (${item.bone})`); continue; }
+      const w = src.scene.clone(true);
+      const s = new THREE.Vector3();
+      hand.getWorldScale(s);
+      const k = model.scale.x / (s.x || 1);
+      w.scale.setScalar(k);
+      if (item.rot) w.rotation.set(item.rot[0], item.rot[1], item.rot[2]);
+      const palm = item.palm ?? 0.08;
+      w.position.set(0, palm * k, 0);
+      w.name = "held-weapon";
+      hand.add(w);
     }
+  }
+
+  // World position of the Head bone, for breath and venom that stay as code effects.
+  mouth() {
+    // Dragon and the cobra use "Head". The quadruped rig names it "head".
+    const head = this.body?.getObjectByName("Head") || this.body?.getObjectByName("head");
+    if (!head) return null;
+    this.root.updateMatrixWorld(true);
+    return head.getWorldPosition(new THREE.Vector3());
   }
 
   play(name) {
@@ -1138,6 +1139,7 @@ export class Avatar {
     const t = this.time;
     if (this.mixer) {
       this.mixer.update(dt);
+      if (this.hover) this.body.position.y = this._floorY + this.height * this.hover + Math.sin(t * 1.5) * this.height * 0.04;
       if (this.glbAttack && this.swingT <= 0) {
         this.glbAttack = false;
         const atk = this.actions?.attack;
