@@ -129,6 +129,9 @@ for (const id of ["deathknight", "jester", "ranger", "archer"]) check(!!PASSIVES
     const it = makeItem(rng, slot, "rare", 5, cls);
     if (!CLASS_GEAR[cls][slot].includes(it.type)) check(false, `${cls} got a ${it.type} ${slot}`);
   }
+  for (const [cls, g] of Object.entries(CLASS_GEAR)) check(g.weapon.length >= 6 && g.armor.length >= 6, `${cls} has at least 6 weapon and 6 armor types`);
+  const seen = new Set(); for (let i = 0; i < 3000; i++) seen.add(makeItem(rng, i % 2 ? "weapon" : "armor", "rare", 5, "jester").type);
+  check(seen.size === CLASS_GEAR.jester.weapon.length + CLASS_GEAR.jester.armor.length, `every jester type drops (${seen.size})`);
   check(!CLASS_GEAR.mage.weapon.some((t) => ["longsword", "greatsword", "katana", "daggers", "runeblade", "twinblades"].includes(t)), "no blades for the mage");
   const mage = newCharacter("mage");
   const sword = { id: "x1", slot: "weapon", rarity: "rare", name: "Ashen Blade", stats: { atk: 5 }, value: 1, floor: 1 };

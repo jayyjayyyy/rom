@@ -26,15 +26,22 @@ export const GEAR_TYPES = {
   lamellar: "Lamellar", mail: "Mail", plate: "Plate", cuirass: "Cuirass",
   robes: "Robes", vestments: "Vestments", cloak: "Cloak",
   leathers: "Leathers", coat: "Coat", jerkin: "Jerkin", hide: "Hide Armor", motley: "Motley",
+  wakizashi: "Wakizashi", tachi: "Tachi", yari: "Yari", domaru: "Do-maru", haori: "Haori", kusari: "Kusari Mail",
+  rod: "Rod", grimoire: "Grimoire", crystal: "Focus Crystal", mantle: "Mantle", gown: "Spellwoven Gown", shroud: "Shroud",
+  halberd: "Halberd", flail: "Flail", bastardsword: "Bastard Sword", brigandine: "Brigandine", fullplate: "Full Plate", scalemail: "Scale Mail",
+  shortbow: "Shortbow", recurve: "Recurve Bow", composite: "Composite Bow", studded: "Studded Leather", gambeson: "Gambeson", duster: "Duster",
+  clubs: "Juggling Clubs", warfans: "War Fans", stiletto: "Stiletto", harlequin: "Harlequin Suit", doublet: "Doublet", patchwork: "Patchwork Vest",
+  boneaxe: "Bone Axe", morningstar: "Morningstar", glaive: "Glaive", boneplate: "Bone Plate", dreadplate: "Dread Plate", gravemail: "Grave Mail",
+  sickles: "Twin Sickles", spear: "Hunting Spear", machete: "Machete", furcloak: "Fur Cloak", scout: "Scout Leathers", bark: "Barkskin Armor",
 };
 export const CLASS_GEAR = {
-  samurai: { weapon: ["katana", "odachi", "naginata"], armor: ["lamellar", "mail", "leathers"] },
-  mage: { weapon: ["staff", "wand", "orb", "tome"], armor: ["robes", "vestments", "cloak"] },
-  knight: { weapon: ["greatsword", "longsword", "warhammer", "mace"], armor: ["plate", "mail", "cuirass"] },
-  archer: { weapon: ["bow", "longbow", "crossbow"], armor: ["leathers", "coat", "jerkin"] },
-  jester: { weapon: ["daggers", "knives", "scepter"], armor: ["motley", "leathers", "coat"] },
-  deathknight: { weapon: ["runeblade", "greatsword", "scythe", "cleaver"], armor: ["plate", "mail", "cuirass"] },
-  ranger: { weapon: ["twinblades", "hatchets", "huntingknife"], armor: ["leathers", "hide", "jerkin"] },
+  samurai: { weapon: ["katana", "odachi", "naginata", "wakizashi", "tachi", "yari"], armor: ["lamellar", "mail", "leathers", "domaru", "haori", "kusari"] },
+  mage: { weapon: ["staff", "wand", "orb", "tome", "rod", "grimoire", "crystal"], armor: ["robes", "vestments", "cloak", "mantle", "gown", "shroud"] },
+  knight: { weapon: ["greatsword", "longsword", "warhammer", "mace", "halberd", "flail", "bastardsword"], armor: ["plate", "mail", "cuirass", "brigandine", "fullplate", "scalemail"] },
+  archer: { weapon: ["bow", "longbow", "crossbow", "shortbow", "recurve", "composite"], armor: ["leathers", "coat", "jerkin", "studded", "gambeson", "duster"] },
+  jester: { weapon: ["daggers", "knives", "scepter", "clubs", "warfans", "stiletto"], armor: ["motley", "leathers", "coat", "harlequin", "doublet", "patchwork"] },
+  deathknight: { weapon: ["runeblade", "greatsword", "scythe", "cleaver", "boneaxe", "morningstar", "glaive"], armor: ["plate", "mail", "cuirass", "boneplate", "dreadplate", "gravemail"] },
+  ranger: { weapon: ["twinblades", "hatchets", "huntingknife", "sickles", "spear", "machete"], armor: ["leathers", "hide", "jerkin", "furcloak", "scout", "bark"] },
 };
 const ALL_TYPES = { weapon: [...new Set(Object.values(CLASS_GEAR).flatMap((c) => c.weapon))], armor: [...new Set(Object.values(CLASS_GEAR).flatMap((c) => c.armor))] };
 // Items from before types existed: work the type out from the name.
