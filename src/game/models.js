@@ -951,6 +951,43 @@ const TINTS = {
   shady: { color: 0x5a4a6a, glow: 0xc08aff, emissive: 0x2a0a3a, ei: 0.4 },
 };
 
+// A few hovering creatures carry an invisible GroundAnchor marker. Its vertices
+// sit below the body (the node origin does not). Height, floor placement and
+// gallery framing all ignore that marker and anything parented under it.
+const GROUND_ANCHOR = "GroundAnchor";
+
+function detachNamed(root, name) {
+  const taken = [];
+  const nodes = [];
+  root.traverse((o) => { if (o.name === name) nodes.push(o); });
+  for (const node of nodes) {
+    let p = node.parent, nested = false;
+    while (p) { if (p.name === name) { nested = true; break; } p = p.parent; }
+    if (nested || !node.parent) continue;
+    taken.push({ node, parent: node.parent });
+    node.parent.remove(node);
+  }
+  return taken;
+}
+
+// Same Box3.setFromObject the fitter and the gallery already use, minus GroundAnchor.
+export function modelBounds(object, precise = false) {
+  const taken = detachNamed(object, GROUND_ANCHOR);
+  const bb = new THREE.Box3().setFromObject(object, precise);
+  for (const { node, parent } of taken) parent.add(node);
+  return bb;
+}
+
+// World Y of the anchor marker. The helper is a point stored in the mesh, so the
+// node origin is not the floor.
+function anchorFloorY(model) {
+  const anchor = model.getObjectByName(GROUND_ANCHOR);
+  if (!anchor) return undefined;
+  const bb = new THREE.Box3().setFromObject(anchor, true);
+  if (bb.isEmpty()) return undefined;
+  return (bb.min.y + bb.max.y) * 0.5;
+}
+
 export class Avatar {
   constructor(key, height, { golden = false, tint = null } = {}) {
     this.key = key;
@@ -1005,7 +1042,11 @@ export class Avatar {
   useGlb(gltf) {
     const model = SkeletonUtils.clone(gltf.scene);
     // A skinned mesh's bounds come from its rest pose, which can be off; don't let culling hide it.
-    model.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
+    // GroundAnchor stays in the scene (it marks the floor) but must not draw.
+    model.traverse((o) => {
+      if (o.isSkinnedMesh) o.frustumCulled = false;
+      if (o.name === GROUND_ANCHOR) o.visible = false;
+    });
     this.body = model; this.root.add(model);
     this.mixer = new THREE.AnimationMixer(model);
     const find = (...names) => gltf.animations.find((c) => names.some((n) => c.name.toLowerCase().includes(n)));
@@ -1036,14 +1077,24 @@ export class Avatar {
     if (!gltf.userData.fit) {
       this.mixer.update(0);
       model.updateMatrixWorld(true);
-      const bb = new THREE.Box3().setFromObject(model, true);
-      gltf.userData.fit = { h: bb.max.y - bb.min.y || 1, minY: bb.min.y };
+      // Read the marker before modelBounds detaches it. Its point is the floor.
+      const anchorY = anchorFloorY(model);
+      const bb = modelBounds(model, true);
+      const fit = { h: bb.max.y - bb.min.y || 1, minY: bb.min.y };
+      if (anchorY !== undefined) fit.anchorY = anchorY;
+      gltf.userData.fit = fit;
     }
-    const { h, minY } = gltf.userData.fit;
-    model.scale.setScalar(this.height / h);
-    // The dragon GLB sits on its tail. Lift it so the hover reads, then bob around that.
-    this._floorY = -minY * (this.height / h);
-    this.hover = this.key === "dragon" ? 0.38 : 0;
+    const { h, minY, anchorY } = gltf.userData.fit;
+    const s = this.height / h;
+    model.scale.setScalar(s);
+    if (anchorY !== undefined) {
+      this._floorY = -anchorY * s;
+      this.hover = 0;
+    } else {
+      // The dragon GLB sits on its tail. Lift it so the hover reads, then bob around that.
+      this._floorY = -minY * s;
+      this.hover = this.key === "dragon" ? 0.38 : 0;
+    }
     model.position.y = this._floorY + this.height * this.hover;
     this.attachGlbWeapons(model);
   }
