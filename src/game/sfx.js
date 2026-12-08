@@ -1,8 +1,11 @@
-// Sound effects. Every sound is synthesized on the fly with the Web Audio API,
-// so there are no audio files to download and it all works offline in the APK.
+// Sound effects. Most sounds are synthesized with the Web Audio API, so the game
+// still has audio offline. Attack clips in public/audio/sfx/ (<type>_<n>.ogg) are
+// preloaded with fetch + decodeAudioData and played through the same positional
+// and reverb path. If a file is missing, the synth recipe plays instead.
 //
 //   sfx.play("goblin_attack", enemy.pos)   // positional: quieter far away, panned, more echo
 //   sfx.play("bow")                         // non-positional (the player's own sounds)
+//   sfx.variation("sword_slash", pos, { fallback: "swing" })
 //
 // The engine runs at 48 kHz with stereo noise sources and a stone-room reverb, and builds
 // sounds from physically-inspired parts rather than plain beeps:
@@ -45,6 +48,53 @@ export const IMPACT_SFX = {
   fireball: "explosion", explosive_arrow: "explosion", meteor: "explosion_big", grand_finale: "explosion_big", earthsplitter: "quake",
   rain_of_arrows: "arrow_thunk", jack_in_the_box: "jack_box", snare_trap: "snare",
 };
+
+// Recorded attack clips: public/audio/sfx/<type>_1.ogg and _2.ogg.
+const SAMPLE_TYPES = ["sword_slash", "heavy_chop", "fist_smash", "bow_shot", "spell_cast", "fire_breath", "bite", "claw", "stab", "wing_buffet", "magic_nova", "shield_bash", "hit_impact", "whoosh"];
+// These two measure about 6 dB quieter because their peaks already hit the cap.
+const SAMPLE_GAIN = { claw_1: 10 ** (6 / 20), wing_buffet_2: 10 ** (6 / 20) };
+
+// Character → clip, from the weapon it holds in public/models/manifest.json.
+// Blades slash or stab, axes and hammers chop, fists smash, bows shoot, casters
+// cast. Creatures with no prop use bite, breath, wings or a shield.
+const ATTACK_CLIP = {
+  samurai: "sword_slash", knight: "sword_slash", deathknight: "sword_slash", ranger: "sword_slash",
+  skeleton: "sword_slash", fallen: "sword_slash", revenant: "sword_slash", spectralblade: "sword_slash",
+  jester: "stab", gaoler: "stab", spider: "stab", spiderqueen: "stab",
+  warden: "heavy_chop", goblinking: "heavy_chop", brute: "heavy_chop", warchief: "heavy_chop", ogre: "heavy_chop", goblin: "heavy_chop",
+  zombie: "fist_smash", ghoul: "fist_smash", colossus: "fist_smash",
+  stalker: "claw", ashhunter: "claw",
+  archer: "bow_shot",
+  mage: "spell_cast", lich: "spell_cast", lichlord: "spell_cast", plaguemother: "spell_cast", frostsprite: "spell_cast", miretoad: "spell_cast",
+  dragon: "fire_breath", drake: "fire_breath",
+  wolf: "bite", bonehound: "bite", cerberus: "bite", kingcobra: "bite",
+  gravemoth: "wing_buffet", matriarch: "wing_buffet",
+  emberwisp: "magic_nova",
+  sentinel: "shield_bash",
+};
+const CLIP_RATE = { gravemoth: 0.65, matriarch: 0.65 };
+// Abilities that aren't the class's usual weapon. "" keeps the synth.
+const ABILITY_CLIP = {
+  shield_bash: "shield_bash",
+  frost_nova: "magic_nova", meteor: "magic_nova",
+  wind_blade: "whoosh", juggernaut_charge: "whoosh",
+  ground_slam: "heavy_chop", earthsplitter: "heavy_chop",
+  hunters_volley: "bow_shot",
+  death_coil: "spell_cast", death_grip: "spell_cast", blood_boil: "spell_cast",
+  confetti_cannon: "", grand_finale: "",
+};
+const ATTACK_EFFECTS = new Set(["melee", "proj", "aoe", "chain"]);
+
+// Clip for a character, or for one of its abilities. Null means use the synth.
+export function clipFor(who, abilityId, effectType) {
+  if (abilityId && Object.prototype.hasOwnProperty.call(ABILITY_CLIP, abilityId)) {
+    const type = ABILITY_CLIP[abilityId];
+    return type ? { type, rate: CLIP_RATE[who] } : null;
+  }
+  if (effectType && !ATTACK_EFFECTS.has(effectType)) return null;
+  const type = ATTACK_CLIP[who];
+  return type ? { type, rate: CLIP_RATE[who] } : null;
+}
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pickOf = (a) => a[Math.floor(Math.random() * a.length)];
@@ -397,6 +447,9 @@ export class Sfx {
     this.voices = 0;
     this.lx = 0; this.lz = 0;
     this.plucks = new Map();
+    this.samples = new Map();
+    this.pendingSamples = [];
+    this.fetchSamples();
     // Browsers only allow sound to start after the player touches the screen or presses a key.
     const unlock = () => this.unlock();
     for (const ev of ["pointerdown", "touchend", "keydown", "click"]) window.addEventListener(ev, unlock, { capture: true, passive: true });
@@ -455,6 +508,32 @@ export class Sfx {
     this.reverb = c.createGain(); this.reverb.gain.value = 1;
     const wetHp = c.createBiquadFilter(); wetHp.type = "highpass"; wetHp.frequency.value = 180;
     this.reverb.connect(wetHp); wetHp.connect(conv); conv.connect(this.master);
+    const pending = this.pendingSamples;
+    this.pendingSamples = [];
+    for (const p of pending) this.decodeSample(p.type, p.id, p.raw);
+  }
+
+  // Start downloading every attack clip immediately. Decode once the audio context exists.
+  fetchSamples() {
+    const base = import.meta.env?.BASE_URL || "./";
+    for (const type of SAMPLE_TYPES) {
+      this.samples.set(type, []);
+      for (let n = 1; n <= 2; n++) {
+        const id = `${type}_${n}`;
+        fetch(`${base}audio/sfx/${id}.ogg`)
+          .then((res) => { if (!res.ok) throw new Error(String(res.status)); return res.arrayBuffer(); })
+          .then((raw) => this.decodeSample(type, id, raw))
+          .catch(() => {});
+      }
+    }
+  }
+
+  decodeSample(type, id, raw) {
+    if (!this.ctx) { this.pendingSamples.push({ type, id, raw }); return; }
+    this.ctx.decodeAudioData(raw.slice(0)).then((buf) => {
+      const list = this.samples.get(type);
+      if (list && !list.some((s) => s.id === id)) list.push({ id, buf, gain: SAMPLE_GAIN[id] || 1 });
+    }).catch(() => {});
   }
 
   pluckBuffer(f, dur) {
@@ -484,19 +563,18 @@ export class Sfx {
   // so world x is screen x.
   listen(pos) { this.lx = pos.x; this.lz = pos.z; }
 
-  play(name, pos = null, o = {}) {
-    const recipe = R[name];
-    if (!recipe || this.vol <= 0 || !this.ctx || this.ctx.state !== "running") return;
+  // Dry gain, distance lowpass, pan and reverb send. Null when the sound should not play.
+  openBus(name, pos, o = {}) {
     const now = this.ctx.currentTime;
     const suffix = name.slice(name.lastIndexOf("_") + 1);
     const gap = o.gap ?? GAP[name] ?? VOICE_GAP[suffix] ?? 0.03;
-    if (now - (this.last.get(name) ?? -9) < gap) return;
-    if (this.voices >= MAX_VOICES) return;
-    let vol = (o.vol ?? 1) * (LEVEL[name] ?? 1), pan = 0, wet = REVERB;
+    if (now - (this.last.get(name) ?? -9) < gap) return null;
+    if (this.voices >= MAX_VOICES) return null;
+    let vol = (o.vol ?? 1) * (o.gain ?? 1) * (LEVEL[name] ?? 1), pan = 0, wet = REVERB;
     if (pos) {
       const dx = pos.x - this.lx, dz = pos.z - this.lz, d = Math.hypot(dx, dz);
       if (d > NEAR) vol *= Math.max(0, 1 - (d - NEAR) / (FAR - NEAR));
-      if (vol < 0.04) return;
+      if (vol < 0.04) return null;
       pan = Math.max(-0.75, Math.min(0.75, dx / 14));
       wet = REVERB + Math.min(0.45, d / 40); // distant sounds are mostly echo
     }
@@ -510,10 +588,44 @@ export class Sfx {
     if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; tail.connect(p); dry = p; }
     dry.connect(this.master);
     const send = c.createGain(); send.gain.value = wet; tail.connect(send); send.connect(this.reverb);
-    const v = new Voice(this, out, now + 0.01, o.pitch ?? rand(0.95, 1.05));
-    try { recipe(v); } catch (e) { if (this.debug) console.error(name, e); /* a bad recipe shouldn't break the game */ }
+    return { out, dry, send, now };
+  }
+
+  hold(bus, end) {
     this.voices++;
-    setTimeout(() => { this.voices--; try { dry.disconnect(); send.disconnect(); } catch { /* already gone */ } }, (v.end - now) * 1000 + 250);
+    setTimeout(() => { this.voices--; try { bus.dry.disconnect(); bus.send.disconnect(); } catch { /* already gone */ } }, (end - bus.now) * 1000 + 250);
+  }
+
+  play(name, pos = null, o = {}) {
+    const recipe = R[name];
+    if (!recipe || this.vol <= 0 || !this.ctx || this.ctx.state !== "running") return;
+    const bus = this.openBus(name, pos, o);
+    if (!bus) return;
+    const v = new Voice(this, bus.out, bus.now + 0.01, o.pitch ?? rand(0.95, 1.05));
+    try { recipe(v); } catch (e) { if (this.debug) console.error(name, e); /* a bad recipe shouldn't break the game */ }
+    this.hold(bus, v.end);
+  }
+
+  // Random recorded take of `type`. Falls back to a synth name, or a function, when no file loaded.
+  variation(type, pos = null, o = {}) {
+    const list = type && this.samples?.get(type);
+    if (list?.length && this.vol > 0 && this.ctx && this.ctx.state === "running") {
+      const pick = list[(Math.random() * list.length) | 0];
+      const bus = this.openBus(type, pos, { ...o, gain: (o.gain ?? 1) * pick.gain });
+      if (!bus) return true;
+      const src = this.ctx.createBufferSource();
+      src.buffer = pick.buf;
+      src.playbackRate.value = Math.max(0.25, o.rate ?? o.pitch ?? rand(0.98, 1.02));
+      src.connect(bus.out);
+      const start = bus.now + 0.01;
+      src.start(start);
+      this.hold(bus, start + pick.buf.duration / src.playbackRate.value);
+      return true;
+    }
+    if (list?.length) return false;
+    if (typeof o.fallback === "function") o.fallback();
+    else if (o.fallback) this.play(o.fallback, pos, o);
+    return false;
   }
 
   // Monster voice: "<type>_<what>", falling back to a generic sound.

@@ -21,7 +21,7 @@ import { setTextureSharpness } from "./textures.js";
 import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
 import { makeRng, randInt, pick } from "./rng.js";
-import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX } from "./sfx.js";
+import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX, clipFor } from "./sfx.js";
 import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, shadyStock, emberDeal, dailySeed, recordDaily } from "./runmods.js";
 
 const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
@@ -700,7 +700,13 @@ export class Game {
     const atk = () => this.stats.atk * dmgMul;
     // One sound per use (melee plays it on every swing of a multi-hit attack).
     let cast = false;
-    const castSound = (type) => { if (cast) return; cast = true; sfx.play(ABILITY_SFX[id] || DEFAULT_SFX[type] || "cast"); };
+    const castSound = (type) => {
+      if (cast) return;
+      cast = true;
+      const synth = ABILITY_SFX[id] || DEFAULT_SFX[type] || "cast";
+      const clip = clipFor(this.char.classId, id, type);
+      sfx.variation(clip?.type, null, { fallback: synth, rate: clip?.rate });
+    };
     const impact = IMPACT_SFX[id];
     for (const e of effects) {
       if (e.type !== "melee" && e.type !== "random") castSound(e.type);
@@ -710,7 +716,10 @@ export class Game {
           for (let h = 0; h < hits; h++) {
             this.later(h * (e.interval || 0.1), () => {
               if (p.dead) return;
-              cast = true; sfx.play(ABILITY_SFX[id] || "swing", null, { gap: 0.02 });
+              cast = true;
+              const synth = ABILITY_SFX[id] || "swing";
+              const clip = clipFor(this.char.classId, id, "melee");
+              sfx.variation(clip?.type, null, { fallback: synth, gap: 0.02, rate: clip?.rate });
               this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range, e.arc, e.color || 0xffffff);
               for (const en of this.enemies) {
                 if (en.dying || en.asleep) continue;
@@ -1066,7 +1075,7 @@ export class Game {
     e.hp -= dmg;
     e.aggro = true; e.asleep = false;
     e.avatar.flash(crit ? 0xffe060 : 0xffffff);
-    sfx.play(crit ? "crit" : "hit", e.pos, { pitch: (e.kind === "mob" ? 1 : 0.8) * (0.9 + Math.random() * 0.2) });
+    sfx.variation("hit_impact", e.pos, { pitch: (e.kind === "mob" ? 1 : 0.8) * (0.9 + Math.random() * 0.2), gap: crit ? 0.06 : 0.05, fallback: crit ? "crit" : "hit" });
     this.ui.floater(e.pos, Math.round(dmg) + (crit ? "!" : ""), crit ? "crit" : "dmg", e.def.height);
     const resist = e.kind === "boss" ? 0.3 : e.kind === "mini" ? 0.5 : 1;
     if (o.stun) e.stun = Math.max(e.stun, o.stun * resist);
@@ -1447,9 +1456,9 @@ export class Game {
         e.avatar.root.rotation.y = Math.atan2(dx, dz);
         return true;
       }
-      if (ally) { if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack("attack", 0.35); sfx.mob(e.type, "attack", e.pos, "swing"); } return false; }
+      if (ally) { if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack("attack", 0.35); mobSwing(e, "attack", "swing"); } return false; }
       if (d > def.range + e.r) return this.chase(e, dt, speed, d);
-      if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack("attack", 0.35); sfx.mob(e.type, "attack", e.pos, "swing"); }
+      if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack("attack", 0.35); mobSwing(e, "attack", "swing"); }
       return false;
     }
     if (def.ai === "bomber") {
@@ -1483,7 +1492,7 @@ export class Game {
         this.level.move(e.pos, (dx / d) * speed * dt, (dz / d) * speed * dt, e.r);
       }
       if (e.cd <= 0) {
-        e.cd = def.cd; e.avatar.attack("attack", 0.2); sfx.mob(e.type, "cast", e.pos, "arcane");
+        e.cd = def.cd; e.avatar.attack("attack", 0.2); mobSwing(e, "cast", "arcane");
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z;
         this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: dx / d, dz: dz / d, speed: 10, range: 14, dmg: e.atk, size: 0.35, color: 0x6aff8a });
       }
@@ -1493,7 +1502,7 @@ export class Game {
       // Keeps its distance, then shows a red line and fires one fast arrow down it. Step aside.
       if (e.state === "aim") {
         e.t -= dt;
-        if (e.t <= 0) { e.state = "idle"; sfx.mob(e.type, "shoot", e.pos, "bow"); this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: e.adir.x, dz: e.adir.z, speed: 17, range: 15, dmg: e.atk, size: 0.22, color: 0xf0d890 }); }
+        if (e.t <= 0) { e.state = "idle"; mobSwing(e, "shoot", "bow"); this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: e.adir.x, dz: e.adir.z, speed: 17, range: 15, dmg: e.atk, size: 0.22, color: 0xf0d890 }); }
         return false;
       }
       const los = this.level.lineOfSight(e.pos, p.pos);
@@ -1504,7 +1513,7 @@ export class Game {
         moved = true;
       }
       if (e.cd <= 0) {
-        e.cd = def.cd; e.state = "aim"; e.t = def.aim; sfx.mob(e.type, "attack", e.pos);
+        e.cd = def.cd; e.state = "aim"; e.t = def.aim; mobSwing(e, "attack");
         e.adir = { x: (p.pos.x - e.pos.x) / d, z: (p.pos.z - e.pos.z) / d };
         this.fx.lineTelegraph(e.pos, e.adir.x, e.adir.z, 13, 0.45, def.aim, 0xffd070);
         e.avatar.attack("attack", def.aim);
@@ -1527,7 +1536,7 @@ export class Game {
       const allyNear = this.allies.some((a) => dist2(a.pos, e.pos) < def.range - 0.3);
       if (e.cd <= 0 && (d < def.range - 0.3 || allyNear)) {
         e.state = "windup"; e.t = def.windup; e.cd = def.cd;
-        sfx.mob(e.type, "attack", e.pos, "slam_wind");
+        mobSwing(e, "attack", "slam_wind");
         this.fx.telegraph(e.pos, def.range, def.windup);
         e.avatar.attack("attack", def.windup, "slam");
         return false;
@@ -1561,7 +1570,7 @@ export class Game {
       }
       if (d > def.range + e.r) return this.chase(e, dt, speed, d);
       e.swing = (e.swing ?? 0) - dt;
-      if (e.swing <= 0) { e.state = "windup"; e.t = 0.3; e.swing = 1.1; e.avatar.attack("attack", 0.3); sfx.mob(e.type, "attack", e.pos, "swing"); }
+      if (e.swing <= 0) { e.state = "windup"; e.t = 0.3; e.swing = 1.1; e.avatar.attack("attack", 0.3); mobSwing(e, "attack", "swing"); }
       return false;
     }
     return false;
@@ -1981,6 +1990,7 @@ export class Game {
       if (target && w.bite && w.biteCd <= 0 && d < target.r + 1.6) {
         // King cobra: lunging bite that stuns, then back to spitting.
         w.biteCd = w.bite.cd; w.cd = Math.max(w.cd, 0.5); w.avatar.attack();
+        mobSwing(w, "attack", "swing");
         w.avatar.root.rotation.y = Math.atan2(target.pos.x - w.pos.x, target.pos.z - w.pos.z);
         this.hitEnemy(target, st.atk * w.dmg * w.bite.mult, { ally: true, stun: w.bite.stun, poison: 3 });
         this.fx.sparks(V(target.pos.x, target.pos.z), w.color, 6, 4);
@@ -1995,7 +2005,7 @@ export class Game {
         const from = mouth || w.pos;
         this.fx.arc(from, Math.atan2(-fz, fx), b.range, b.arc, 0xff7a1a, mouth ? mouth.y : 0.9);
         this.fx.sparks(mouth || V(w.pos.x + fx * 1.5, w.pos.z + fz * 1.5), 0xffa040, 10, 7);
-        sfx.play("fire_breath", w.pos, { pitch: 1.25, vol: 0.6 });
+        sfx.variation("fire_breath", w.pos, { pitch: 1.25, vol: 0.6, fallback: "fire_breath" });
         for (const e of this.enemies) {
           if (e.dying || e.asleep) continue;
           const ex = e.pos.x - w.pos.x, ez = e.pos.z - w.pos.z, l = Math.hypot(ex, ez);
@@ -2009,11 +2019,13 @@ export class Game {
         w.avatar.root.rotation.y = Math.atan2(dx, dz); moving = true;
       } else if (target && w.cd <= 0 && shoot) {
         w.cd = w.shootCd; w.avatar.attack();
+        if (clipFor(w.kind)?.type !== "bite") mobSwing(w, "attack", "shot");
         const dx = target.pos.x - w.pos.x, dz = target.pos.z - w.pos.z, l = Math.hypot(dx, dz) || 1;
         const mouth = w.avatar.mouth();
         this.spawnProjectile({ owner: "player", ally: true, pos: mouth || w.pos, y: mouth?.y, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: w.shot || {} });
       } else if (target && w.cd <= 0) {
         w.cd = w.atkCd || 0.7; w.avatar.attack();
+        mobSwing(w, "attack", "swing");
         this.hitEnemy(target, st.atk * w.dmg, { ally: true });
         if (w.kind === "wolf") this.markEnemy(target);
         if (w.cleave) {
@@ -2112,7 +2124,38 @@ export class Game {
 
 // Bigger bosses sound deeper.
 function bossPitch(e) { return Math.max(0.8, Math.min(1.4, 1.65 - e.def.height * 0.16)) * (e.enraged ? 1.06 : 1); }
-const bossSound = (name, e, o = {}) => sfx.play(name, e.pos, { pitch: bossPitch(e) * (0.97 + Math.random() * 0.06), ...o });
+
+// Recorded clip for a boss attack, or null to keep the synth (roars, windups, chains).
+function bossSample(e, name) {
+  const clip = clipFor(e.type);
+  if (name === "boss_swing" || name === "swing_heavy" || name === "slam") return clip;
+  if (name === "fire_breath") return { type: "fire_breath" };
+  if (name === "nova" || name === "frost_nova" || name === "meteor_call") return clip?.type === "wing_buffet" ? clip : { type: "magic_nova" };
+  if (name === "volley" || name === "spit") {
+    if (clip && (clip.type === "wing_buffet" || clip.type === "fire_breath" || clip.type === "stab" || clip.type === "fist_smash")) return clip;
+    return clip?.type === "spell_cast" || clip?.type === "magic_nova" ? clip : { type: "spell_cast" };
+  }
+  if (name === "boss_hit" || name === "thud") return { type: "hit_impact" };
+  if (name === "charge_rush") return { type: "whoosh" };
+  return null;
+}
+
+const bossSound = (name, e, o = {}) => {
+  const opts = { pitch: bossPitch(e) * (0.97 + Math.random() * 0.06), ...o };
+  const clip = bossSample(e, name);
+  if (!clip) { sfx.play(name, e.pos, opts); return; }
+  sfx.variation(clip.type, e.pos, { ...opts, rate: clip.rate, fallback: name });
+};
+
+// Enemy and ally attacks. A bow's release is the shot, so the aim wind-up keeps the draw synth.
+function mobSwing(e, what, fallback) {
+  const id = e.type || e.kind;
+  const clip = clipFor(id);
+  const use = clip && !(clip.type === "bow_shot" && what === "attack");
+  const fb = () => (e.type ? sfx.mob(e.type, what, e.pos, fallback) : sfx.play(fallback, e.pos, { gap: 0.09 }));
+  if (!use) { fb(); return; }
+  sfx.variation(clip.type, e.pos, { rate: clip.rate, gap: 0.09, fallback: fb });
+}
 
 function loadQuality() {
   try { return localStorage.getItem("ashen-depths-gfx") || "high"; } catch { return "high"; }
