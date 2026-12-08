@@ -1088,7 +1088,8 @@ function prepareClips(gltf, model) {
   };
   if (attack) anim.alias[attack.name.toLowerCase()] = "attack";
   if (skill) anim.alias[skill.name.toLowerCase()] = "skill";
-  const named = rest.filter((c) => c !== attack);
+  // Attack_old is the previous attack, kept in the file for reference only.
+  const named = rest.filter((c) => c !== attack && c.name.toLowerCase() !== "attack_old");
   for (const [kind, clip] of [["attack", attack], ["skill", skill], ...named.map((c) => [c.name.toLowerCase(), c])]) {
     if (!clip) continue;
     const full = fillMissing(root ? inPlace(clip, root.name, up) : clip, anim.idle || anim.walk);
@@ -1256,7 +1257,10 @@ export class Avatar {
     hitIn = Math.max(0.05, hitIn);
     const A = this.anim?.attacks;
     const named = A && (A[move] ? move : A[this.anim.alias[move]] ? this.anim.alias[move] : null);
-    const clip = !A ? null : named || (A[kind] ? kind : A.attack ? "attack" : A.skill ? "skill" : null);
+    let clip = !A ? null : named || (A[kind] ? kind : A.attack ? "attack" : A.skill ? "skill" : null);
+    // GLBs with a second basic attack (Attack_Alt): pick one of the two at random so repeated
+    // swings don't all look the same. Named moves (slam, lunge, ...) are left alone.
+    if (clip === "attack" && A.attack_alt && Math.random() < 0.5) clip = "attack_alt";
     if (!clip) {
       // Built-in models and rigs without an attack clip: start the 0.3s swing so its strike
       // (about 0.12s in) lands on the hit.
