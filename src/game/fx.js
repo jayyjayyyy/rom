@@ -34,6 +34,43 @@ export class Fx {
     this.add(disc, life, (it, k) => { disc.material.opacity = 0.35 * k; });
   }
 
+  // Arcane ward: rings and a shell that follow the caster until the buff ends.
+  wardAura(target, life, color = 0xa98bff) {
+    const g = new THREE.Group();
+    const mat = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const foot = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 40), mat(color, 0.85));
+    foot.rotation.x = -Math.PI / 2; foot.position.y = 0.12;
+    const outer = new THREE.Mesh(new THREE.RingGeometry(1.25, 1.42, 40), mat(0xe7dcff, 0.5));
+    outer.rotation.x = -Math.PI / 2; outer.position.y = 0.14;
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.85, 20, 14), mat(color, 0.22));
+    shell.position.y = 1.05;
+    g.add(foot, outer, shell);
+    this.add(g, life, (it, k) => {
+      const p = target.pos;
+      if (!p) return;
+      g.position.set(p.x, 0, p.z);
+      const pulse = 1 + Math.sin((it.max - it.life) * 7) * 0.07;
+      foot.scale.setScalar(1.15 * pulse);
+      outer.scale.setScalar(1.35 / pulse);
+      outer.rotation.z += 0.02;
+      shell.scale.setScalar(1 + Math.sin((it.max - it.life) * 5) * 0.05);
+      const fade = Math.min(1, k * 5);
+      foot.material.opacity = 0.75 * fade;
+      outer.material.opacity = 0.42 * fade;
+      shell.material.opacity = 0.22 * fade;
+    });
+  }
+
+  // Burning ground left by a meteor crater.
+  scorch(pos, radius, color, life) {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 28), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
+    disc.rotation.x = -Math.PI / 2; disc.position.set(pos.x, 0.08, pos.z); disc.scale.setScalar(radius);
+    this.add(disc, life, (it, k) => { disc.material.opacity = 0.38 * k; });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 36), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(pos.x, 0.1, pos.z); ring.scale.setScalar(radius);
+    this.add(ring, life, (it, k) => { ring.material.opacity = 0.65 * k; });
+  }
+
   // Red (or colored) warning circle that fills up until the hit lands.
   telegraph(pos, radius, duration, color = 0xff3020) {
     const g = new THREE.Group();

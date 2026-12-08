@@ -5,7 +5,8 @@
 //   proj   { speed, mult, count, spread, pierce, range, radius (explodes), size, color, stun, slow, poison }
 //   aoe    { at: "self" | "target", radius, mult, delay, ticks, interval, stun, slow, root, poison, pull, drain, color }
 //   dash   { dist, back, mult (hits along the path), invuln, teleport, stun }
-//   buff   { duration, mods: { crit, def, atkMul, speed }, invisible }
+//   buff   { duration, mods: { crit, def, atkMul, speed, hpRegen }, invisible, aura }
+//          hpRegen is a fraction of max health each second. aura is a color: a ward that follows the caster.
 //   heal   { pct }
 //   summon { kind: "wolf" | "ghoul", count, duration }
 //   trap   { radius, mult, arm, life, root, stun }
@@ -40,12 +41,17 @@ export const ABILITIES = {
     effects: [{ type: "aoe", at: "self", radius: 4.5, mult: 1.1, slow: 3, color: 0x8fdcff }] },
   blink: { name: "Blink", icon: "⇢", cd: 5, mp: 15, desc: "Teleport forward.",
     effects: [{ type: "dash", dist: 7, teleport: true, invuln: true }] },
-  chain_lightning: { name: "Chain Lightning", icon: "ϟ", cd: 6, mp: 26, desc: "A bolt of lightning that leaps between up to five enemies.",
-    effects: [{ type: "chain", mult: 2.0, jumps: 4, range: 13, jump: 6.5, falloff: 0.85, stun: 0.25, color: 0x9ad8ff }] },
-  meteor: { name: "Meteor", icon: "☄", cd: 12, mp: 40, desc: "Call down a meteor on your target after 1s.",
-    effects: [{ type: "aoe", at: "target", radius: 3.8, mult: 4.0, delay: 1.0, stun: 0.8, color: 0xff5a1a }] },
+  chain_lightning: { name: "Chain Lightning", icon: "ϟ", cd: 6, mp: 28, desc: "A heavy bolt that leaps between up to five enemies and stuns each one.",
+    effects: [{ type: "chain", mult: 2.75, jumps: 4, range: 14, jump: 7.5, falloff: 0.88, stun: 0.5, color: 0xb7e6ff }] },
+  meteor: { name: "Meteor", icon: "☄", cd: 12, mp: 42, desc: "Call down a meteor after 1s. The blast stuns, then the crater burns.",
+    effects: [
+      { type: "aoe", at: "target", radius: 4.4, mult: 4.6, delay: 1.0, stun: 1.1, crater: true, color: 0xff4a12 },
+      { type: "aoe", at: "target", radius: 3.4, mult: 0.35, delay: 1.15, ticks: 3, interval: 0.4, linger: true, noImpact: true, color: 0xff7a2a },
+    ] },
   arcane_shield: { name: "Arcane Shield", icon: "⛨", cd: 14, mp: 28, desc: "+25 defense for 6s and heal 15%.",
     effects: [{ type: "buff", duration: 6, mods: { def: 25 } }, { type: "heal", pct: 0.15 }] },
+  astral_aegis: { name: "Astral Aegis", icon: "💠", cd: 24, mp: 34, desc: "For 7s, an arcane ward grants +36 defense and regenerates 3.2% of your health each second.",
+    effects: [{ type: "buff", duration: 7, mods: { def: 36, hpRegen: 0.032 }, aura: 0xa98bff }] },
 
   // ---------------- Heavy Knight ----------------
   greatsword_cleave: { name: "Greatsword Cleave", icon: "⚔", cd: 0.75, mp: 0,

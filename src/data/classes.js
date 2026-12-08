@@ -148,6 +148,7 @@ const TALENT_NAMES = {
 // Tier 1: stat (3 ranks) · Tier 2: empower a starting ability (2 ranks)
 // Tier 3: stat (3 ranks) · Tier 4: unlock a new attack · Tier 5: capstone (big stat + 10% attack)
 // Tier 6: talent (2 ranks, scales with the class's base stat) · Tier 7: keystone talent
+// Mage only: tier 8 of Arcana unlocks Astral Aegis.
 const treeCache = {};
 export function skillTree(classId) {
   return (treeCache[classId] ||= buildTree(classId));
@@ -172,6 +173,15 @@ function buildTree(classId) {
     add(6, { name: n6, maxRank: 2, stats: {}, talent: { key: T.t6.key, value: per }, desc: `Talent: ${T.t6.desc(per)}.` });
     add(7, { name: n7, maxRank: 1, stats: {}, talent: { key: T.t7.key, value: T.t7.value }, desc: `Keystone: ${T.t7.desc()}.` });
   });
+  // Late Arcana spell. Other classes stay at seven tiers.
+  if (classId === "mage") {
+    const step = STAT_STEP.mp;
+    const a = ABILITIES.astral_aegis;
+    nodes.push({
+      id: "2-8", branch: 2, tier: 8, name: a.name, maxRank: 1, stats: { mp: step }, unlock: "astral_aegis",
+      desc: `New attack: ${a.desc} Equip it in an ability slot. +${fmt("mp", step)} MP`,
+    });
+  }
   return nodes;
 }
 
