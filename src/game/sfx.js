@@ -35,7 +35,7 @@ export const VOLUME_LEVELS = [["Off", 0], ["Low", 0.35], ["Medium", 0.7], ["High
 // Sound each ability makes when used. Anything not listed falls back to its effect type.
 export const ABILITY_SFX = {
   katana_slash: "slash", riposte: "stance", whirlwind_cut: "slash", focus_stance: "focus", wind_blade: "wind_blade", thousand_cuts: "slash_quick", crescent_moon: "slash_big",
-  arcane_bolt: "arcane", fireball: "fire_cast", frost_nova: "frost_nova", blink: "blink", chain_lightning: "lightning", meteor: "meteor_call", arcane_shield: "shield",
+  arcane_bolt: "arcane", fireball: "fire_cast", frost_nova: "frost_nova", blink: "blink", chain_lightning: "lightning", meteor: "meteor_call", arcane_shield: "shield", astral_aegis: "chime",
   greatsword_cleave: "swing_heavy", shield_bash: "shield_bash", iron_wall: "iron_wall", ground_slam: "ground_slam", juggernaut_charge: "charge_rush", war_cry: "war_cry", earthsplitter: "earth_cast",
   arrow_shot: "bow", multishot: "bow_multi", rain_of_arrows: "bow_volley", evasive_roll: "roll", piercing_shot: "bow_heavy", explosive_arrow: "bow", eagle_eye: "focus",
   juggled_dagger: "throw", knife_fan: "throw_fan", smoke_and_mirrors: "smoke", jack_in_the_box: "trap_set", wild_card: "card_flip", confetti_cannon: "confetti", grand_finale: "fuse_long",

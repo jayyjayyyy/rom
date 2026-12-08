@@ -79,6 +79,7 @@ export function simulate(st, loadout) {
     if (e.type === "buff") {
       buffs.push({ mods: e.mods, left: e.duration });
       if (e.mods.def) { defBuffT = e.duration; defBuffAmt = e.mods.def; }
+      if (e.mods.hpRegen) heal += base.hp * e.mods.hpRegen * e.duration;
       if (e.invisible) invuln += e.duration * 0.6;
       return;
     }
@@ -133,10 +134,11 @@ function buildAt(classId, level, deep = [0, 1]) {
   let pts = level - 1;
   const tree = skillTree(classId);
   const order = [];
-  for (const b of deep) for (let tier = 1; tier <= 7; tier++) order.push([b, tier]);
-  for (let b = 0; b < 3; b++) if (!deep.includes(b)) for (let tier = 1; tier <= 7; tier++) order.push([b, tier]);
+  for (const b of deep) for (let tier = 1; tier <= 8; tier++) order.push([b, tier]);
+  for (let b = 0; b < 3; b++) if (!deep.includes(b)) for (let tier = 1; tier <= 8; tier++) order.push([b, tier]);
   for (const [b, tier] of order) {
     const n = tree.find((x) => x.branch === b && x.tier === tier);
+    if (!n) continue;
     while (pts > 0 && (st.ranks[n.id] || 0) < n.maxRank) { st.ranks[n.id] = (st.ranks[n.id] || 0) + 1; pts--; if (n.unlock) st.unlocked.push(n.unlock); }
   }
   return st;

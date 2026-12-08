@@ -427,9 +427,11 @@ export class Game {
       this.updateClassPassives(dt);
       const tl = st.talents || {};
       ch.mp = Math.min(st.mp, ch.mp + (1 + st.mp * 0.01) * (CLASSES[ch.classId].mpRegen ?? 1) * (1 + (tl.mpRegen || 0)) * dt);
-      // Talent: health regeneration.
+      // Talent regen, plus spells that grant hpRegen (a fraction of max health each second).
       const regenOk = !this.curseDef.noRegen; // Bloodless curse: no natural healing
-      if (tl.regen && !p.dead && regenOk) ch.hp = Math.min(st.hp, ch.hp + st.hp * tl.regen * dt);
+      let regen = tl.regen || 0;
+      for (const b of p.buffs) if (b.mods?.hpRegen) regen += b.mods.hpRegen;
+      if (regen && regenOk) ch.hp = Math.min(st.hp, ch.hp + st.hp * regen * dt);
       if (p.bulwarkCd > 0) p.bulwarkCd -= dt;
       if (p.hurtT > 6 && regenOk) ch.hp = Math.min(st.hp, ch.hp + st.hp * 0.006 * dt);
       ch.hp = Math.min(ch.hp, st.hp);
@@ -750,7 +752,7 @@ export class Game {
         case "aoe": {
           let pos = p.pos.clone();
           if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
-          this.spawnZone({ owner: "player", pos, radius: e.radius, delay: e.delay || 0, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: e, color: e.color || 0xffffff, sfx: impact });
+          this.spawnZone({ owner: "player", pos, radius: e.radius, delay: e.delay || 0, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: e, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger });
           break;
         }
         case "dash": {
@@ -769,7 +771,10 @@ export class Game {
         case "buff":
           p.buffs.push({ mods: e.mods, t: e.duration });
           if (e.invisible) { p.invisible = e.duration; for (const en of this.enemies) if (en.kind === "mob") en.aggro = false; }
-          this.fx.ring(p.pos, 2, 0xffe08a, 0.5);
+          if (e.aura) {
+            this.fx.wardAura(p, e.duration, e.aura);
+            this.ui.floater(p.pos, ABILITIES[id].name, "heal", 1.4);
+          } else this.fx.ring(p.pos, 2, 0xffe08a, 0.5);
           break;
         case "counter": {
           // Samurai Riposte: a guard window. hurtPlayer() checks it and strikes back.
@@ -2088,6 +2093,10 @@ export class Game {
     if (z.delay > 0) this.fx.telegraph(z.pos, z.radius, z.delay, z.owner === "player" ? z.color : 0xff3020);
     // Lingering enemy hazards (poison pools) stay visible on the ground while they hurt.
     if (z.owner === "enemy" && (z.ticks || 1) > 1) this.later(z.delay || 0, () => this.fx.telegraph(z.pos, z.radius, z.ticks * (z.interval || 0.3), z.color));
+    if (z.linger) {
+      const dur = (z.ticks || 1) * (z.interval || 0.3);
+      this.later(z.delay || 0, () => { if (this.level) this.fx.scorch(z.pos, z.radius, z.color, dur); });
+    }
     this.zones.push({ ...z, t: z.delay, left: z.ticks });
   }
 
@@ -2097,6 +2106,7 @@ export class Game {
       z.t -= dt;
       if (z.t > 0) continue;
       this.fx.ring(z.pos, z.radius, z.color, 0.35);
+      if (z.status?.crater) { this.fx.sparks(V(z.pos.x, z.pos.z), z.color, 18, 9); this.shake = Math.max(this.shake || 0, 0.28); }
       if (z.sfx) sfx.play(z.sfx, z.pos);
       if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
       if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg); this.hurtAlliesNear(z.pos, z.radius, z.dmg); }

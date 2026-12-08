@@ -13,8 +13,8 @@ for (const id of CLASS_ORDER) {
   const st = newCharacter(id);
   check(st.slots.length === 3 && st.slots.every((a) => ABILITIES[a]), `${id}: 3 valid starting abilities`);
   const tree = skillTree(id);
-  check(tree.length === 21, `${id}: tree has 21 nodes (3 branches x 7 tiers)`);
-  for (const n of tree.filter((x) => x.tier >= 6)) check(n.talent && n.talent.value > 0 && n.desc && n.name, `${id}: talent ${n.id} is defined`);
+  check(tree.length === (id === "mage" ? 22 : 21), `${id}: tree node count`);
+  for (const n of tree.filter((x) => x.tier === 6 || x.tier === 7)) check(n.talent && n.talent.value > 0 && n.desc && n.name, `${id}: talent ${n.id} is defined`);
   for (const n of tree) {
     if (n.unlock) check(!!ABILITIES[n.unlock], `${id}: unlock ${n.unlock} exists`);
     if (n.upgrade) check(!!ABILITIES[n.upgrade], `${id}: upgrade ${n.upgrade} exists`);
@@ -46,6 +46,23 @@ for (const id of CLASS_ORDER) {
   for (const nid of ["0-5", "0-6", "0-6", "0-7"]) check(learn(st, nid), `${id}: learn ${nid}`);
   const tl = computeStats(st).talents, t6 = tree.find((n) => n.id === "0-6").talent, t7 = tree.find((n) => n.id === "0-7").talent;
   check(Math.abs(tl[t6.key] - t6.value * 2) < 1e-9 && tl[t7.key] === t7.value, `${id}: talents add up (${JSON.stringify(tl)})`);
+}
+// Mage Arcana capstone: Astral Aegis comes after the keystone and equips like any other unlock.
+{
+  const tree = skillTree("mage");
+  const node = tree.find((n) => n.unlock === "astral_aegis");
+  check(node && node.id === "2-8" && node.tier === 8 && node.branch === 2, "mage: Astral Aegis sits at the bottom of Arcana");
+  const st = newCharacter("mage");
+  st.skillPoints = 30;
+  check(!learn(st, "2-8"), "mage: can't learn Astral Aegis before the keystone");
+  for (const n of tree.filter((x) => x.branch === 2 && x.tier < 8)) for (let r = 0; r < n.maxRank; r++) check(learn(st, n.id), `mage: learn ${n.id}`);
+  check(learn(st, "2-8") && availableAbilities(st).includes("astral_aegis"), "mage: Astral Aegis unlocks");
+  check(equipAbility(st, 2, "astral_aegis") && st.slots[2] === "astral_aegis", "mage: Astral Aegis equips");
+  const buff = ABILITIES.astral_aegis.effects.find((e) => e.type === "buff");
+  check(buff && buff.duration >= 5 && buff.duration <= 8 && buff.mods.def >= 30 && buff.mods.hpRegen > 0 && buff.aura && ABILITIES.astral_aegis.cd >= buff.duration * 2.5, "Astral Aegis is a short ward with defense, regen, and downtime");
+  const meteorMult = ABILITIES.meteor.effects.reduce((s, e) => s + e.mult * (e.ticks || 1), 0);
+  check(meteorMult >= 4 * 1.3 && meteorMult <= 4 * 1.5, `meteor effective damage is +30-50% (${meteorMult})`);
+  check(ABILITIES.chain_lightning.effects[0].mult >= 2 * 1.3 && ABILITIES.chain_lightning.effects[0].mult <= 2 * 1.5, "chain lightning primary hit is +30-50%");
 }
 // Talent strength follows the class's base stat: a higher base crit gives a stronger crit talent.
 {
