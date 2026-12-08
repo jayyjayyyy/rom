@@ -60,9 +60,12 @@
     "skeleton_sword": "weapons/skeleton_sword.glb",
     "skeleton_shield": "weapons/skeleton_shield.glb",
     "sentinel_towershield": "weapons/sentinel_towershield.glb",
-    "trader_lantern": "weapons/trader_lantern.glb"
+    "trader_lantern": "weapons/trader_lantern.glb",
+    "knight_sword": "weapons/knight_sword.glb",
+    "knight_shield": "weapons/knight_shield.glb"
   },
   "held": {
+    "player_knight": [{ "bone": "RightHand", "weapon": "knight_sword", "rot": [1.5707963267948966, 0, 0] }, { "bone": "LeftHand", "weapon": "knight_shield", "rot": [-1.5707963267948966, 0, 0] }],
     "player_samurai": [{ "bone": "RightHand", "weapon": "katana", "rot": [1.5707963267948966, 0, 0] }],
     "player_mage": [{ "bone": "RightHand", "weapon": "arcane_staff", "rot": [1.5707963267948966, 0, 0] }],
     "player_archer": [{ "bone": "LeftHand", "weapon": "longbow", "rot": [1.5707963267948966, 0, 0] }],
