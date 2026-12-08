@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { SHARED, disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
+import { MOVES, pickMove, movePhase, applyMove } from "./moves.js";
 import { mat, metal, cloth, leather, glow, twoSided, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, pauldron } from "./modelkit.js";
 
 // Characters are built-in stand-in models until a real model is listed in
@@ -652,7 +653,9 @@ function prepareClips(gltf, model) {
     legsRun: run && legs.size ? split(run, true, `${run.name}_legs`) : null,
     attacks: {},
   };
-  for (const [kind, clip] of [["attack", attack], ["skill", skill]]) {
+  // Any other clip can be asked for by name (e.g. a clip called "slam" or "whirlwind_cut").
+  const named = all.filter((c) => c !== run && c !== anim.idle && c !== anim.walk && c !== attack && c !== skill && !/walk|run|idle/i.test(c.name));
+  for (const [kind, clip] of [["attack", attack], ["skill", skill], ...named.map((c) => [c.name.toLowerCase(), c])]) {
     if (!clip) continue;
     const full = hips ? inPlace(clip, hips) : clip;
     anim.attacks[kind] = { full, upper: legs.size ? split(full, false, `${clip.name}_upper`) : null, strike: strikeTime(full) };
@@ -668,7 +671,8 @@ export class Avatar {
     // Drawn a bit larger than their hitbox so characters read clearly on a phone screen.
     height *= VISUAL_SCALE;
     this.height = height;
-    this.swingT = 0; this.swingDur = 0.3; this.swingHit = 0.15;
+    this.key = key;
+    this.swingT = 0; this.swingDur = 0.3; this.swingHit = 0.15; this.moveRest = new Map();
     this.flashT = 0; this.time = Math.random() * 10; this.walk = 0;
     this.materials = [];
     const gltf = glbCache[key];
@@ -752,14 +756,19 @@ export class Avatar {
   }
 
   // Swing at something. `kind` is "attack" (basic hit) or "skill" (a big move; falls back to the
-  // attack clip), and the blow visibly lands `hitIn` seconds from now, so wind-ups line up
-  // with the game's telegraphs and the moment damage happens.
-  attack(kind = "attack", hitIn = 0.15) {
+  // attack clip); `move` names the ability or boss attack (e.g. "whirlwind_cut", "slam") so each
+  // one can have its own animation. The blow visibly lands `hitIn` seconds from now, so wind-ups
+  // line up with the game's telegraphs and the moment damage happens.
+  attack(kind = "attack", hitIn = 0.15, move = kind) {
     hitIn = Math.max(0.05, hitIn);
-    const clip = this.anim?.attacks[kind] ? kind : this.anim?.attacks.attack ? "attack" : this.anim?.attacks.skill ? "skill" : null;
+    const A = this.anim?.attacks;
+    const clip = !A ? null : A[move] ? move : A[kind] ? kind : A.attack ? "attack" : A.skill ? "skill" : null;
     if (!clip) {
-      // Stand-ins (and GLBs without an attack clip): wind up for `hitIn`, strike, recover.
-      this.swingHit = hitIn; this.swingDur = hitIn + 0.15; this.swingT = this.swingDur;
+      // Built-in models (and GLBs without an attack clip): wind up for `hitIn`, strike, recover.
+      this.move = this.parts ? MOVES[pickMove(this.key, kind, move)] : null;
+      this.swingHit = hitIn;
+      this.swingDur = hitIn + (this.move?.recover ?? (kind === "attack" ? 0.28 : 0.42));
+      this.swingT = this.swingDur;
       return;
     }
     const { full, strike } = this.anim.attacks[clip];
@@ -810,12 +819,8 @@ export class Avatar {
   update(dt, moving) {
     this.time += dt;
     const t = this.time;
-    // Wind-up then strike: 0 → 1 while winding up, back to 0 quickly after the blow lands.
-    let swing = 0, swinging = this.swingT > 0;
-    if (swinging) {
-      const e = this.swingDur - this.swingT;
-      swing = e < this.swingHit ? Math.sin((e / this.swingHit) * PI / 2) : Math.max(0, 1 - (e - this.swingHit) / (this.swingDur - this.swingHit));
-    }
+    // Where we are in an attack: wind-up weight `w`, strike weight `h`.
+    const k = this.swingT > 0 ? movePhase(this.swingDur - this.swingT, this.swingHit, this.swingDur) : null;
     if (this.mixer) {
       this.blend(dt, moving);
       this.mixer.update(dt);
@@ -824,35 +829,33 @@ export class Avatar {
         for (const w of this.wiggle) { w.b.rotation.x = w.x + Math.sin(t * sp + w.ph) * amp; w.b.rotation.z = w.z + Math.cos(t * sp + w.ph) * amp * 0.5; }
       }
       // No attack clip: rear back while winding up, then lunge forward on the strike.
-      if (!this.anim.attacks.attack && !this.anim.attacks.skill) {
-        const e = this.swingDur - this.swingT;
-        this.body.rotation.x = !swinging ? 0 : e < this.swingHit ? -0.15 * swing : 0.35 * swing;
-      }
+      if (!Object.keys(this.anim.attacks).length) this.body.rotation.x = k ? -0.15 * k.w + 0.35 * k.h : 0;
     } else if (this.parts) {
       const p = this.parts;
       this.walk += ((moving ? 1 : 0) - this.walk) * Math.min(1, dt * 10);
       const w = this.walk, cyc = t * (p.stride || 11);
+      // While attacking, the arms stop swinging with the walk and follow the move instead.
+      const free = this.move && k ? 1 - Math.max(k.w, k.h) : 1;
       // body: walking bounce or idle breathing, plus hovering for floaters
       if (p.body) {
         p.body.position.y = Math.abs(Math.sin(cyc)) * 0.05 * w + Math.sin(t * 2.1) * 0.012 + (p.float ? p.float + Math.sin(t * 2.4) * 0.07 : 0);
         p.body.rotation.z = Math.sin(cyc) * 0.035 * w;
       }
-      if (p.torso) p.torso.rotation.y = swing * -0.4;
+      if (p.torso) p.torso.rotation.y = 0;
       // legs
       if (p.legs) p.legs.forEach((l, i) => { l.rotation.x = Math.sin(cyc + (l.userData.phase ?? (i % 2 ? PI : 0))) * 0.65 * w; });
-      // arms: swing opposite the legs; the weapon arm chops when attacking
-      if (p.hand && p.hand !== p.head) p.hand.rotation.x = swinging ? -2.3 * swing : Math.sin(cyc + PI) * 0.45 * w + Math.sin(t * 2.1) * 0.03;
-      if (p.offHand) p.offHand.rotation.x = Math.sin(cyc) * 0.45 * w + (swinging ? -0.4 * swing : 0);
+      // arms swing opposite the legs
+      if (p.hand && p.hand !== p.head) p.hand.rotation.x = (Math.sin(cyc + PI) * 0.45 * w + Math.sin(t * 2.1) * 0.03) * free;
+      if (p.offHand) p.offHand.rotation.x = Math.sin(cyc) * 0.45 * w * free;
       if (p.head && p.head !== p.body && p.legs && !p.spiderLegs) p.head.rotation.y = Math.sin(t * 0.7) * 0.08;
       // creature parts
       if (p.wings) p.wings.forEach((wg, i) => { const s = i ? 1 : -1; wg.rotation.z = s * (Math.sin(t * (p.wingFlap ? 4 : 14)) * (p.wingFlap || 0.5) + (p.wingFlap ? 0.15 : 0)); });
       if (p.tail) p.tail.rotation.y = Math.sin(t * 3) * 0.3;
-      if (p.jaw) p.jaw.rotation.x = swinging ? 0.5 * swing : Math.max(0, Math.sin(t * 1.3)) * 0.08;
+      if (p.jaw) p.jaw.rotation.x = Math.max(0, Math.sin(t * 1.3)) * 0.08;
       if (p.orbit) p.orbit.rotation.y += dt * 1.6;
       if (p.spiderLegs) p.spiderLegs.forEach((l) => { const ph = l.userData.phase; l.rotation.y = l.userData.base + Math.sin(cyc * 1.4 + ph) * 0.3 * w; l.rotation.z = Math.max(0, Math.sin(cyc * 1.4 + ph + PI / 2)) * 0.25 * w; });
-      if (p.spiderLegs && swinging) p.body.rotation.x = -0.35 * swing;
-      else if (p.spiderLegs) p.body.rotation.x = 0;
-      if (p.wings && !p.legs && p.body) p.body.rotation.x = swinging ? 0.4 * swing : 0; // imp lunge
+      // the attack itself
+      applyMove(p, k && this.move, k, this.moveRest);
     }
     if (this.swingT > 0) this.swingT -= dt;
     if (this.flashT > 0) {
