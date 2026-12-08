@@ -18,7 +18,7 @@
 // Dev tool: `npm run dev`, then open /gallery.html to see every model turning.
 // Add ?walk to see the walk cycle, ?attack to see attacks, ?only=key1,key2 to filter.
 import * as THREE from "three";
-import { Avatar, loadModels, MODEL_KEYS } from "./src/game/models.js";
+import { Avatar, loadModels, MODEL_KEYS, modelBounds } from "./src/game/models.js";
 import { textures } from "./src/game/textures.js";
 
 await loadModels();
@@ -46,7 +46,7 @@ const cells = keys.map((key) => {
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
   const h = H[key] || 1.85;
   const av = new Avatar(key, h); scene.add(av.root);
-  const bb = new THREE.Box3().setFromObject(av.body);
+  const bb = modelBounds(av.body);
   const size = bb.getSize(new THREE.Vector3());
   const centerY = (bb.max.y + Math.max(0, bb.min.y)) * 0.5;
   // Fit the widest part too, so spiders, moths and toads aren't cropped.
