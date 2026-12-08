@@ -633,9 +633,10 @@ function prepareClips(gltf, model) {
   if (gltf.userData.anim) return gltf.userData.anim;
   const all = gltf.animations;
   const find = (pool, ...names) => pool.find((c) => names.some((n) => c.name.toLowerCase().includes(n)));
-  const skill = find(all, "skill", "heavy", "slam", "spin", "special", "power");
+  const exact = (n) => all.find((c) => c.name.toLowerCase() === n);
+  const skill = exact("skill") || find(all, "skill", "heavy", "slam", "spin", "special", "power");
   const rest = all.filter((c) => c !== skill);
-  const attack = find(rest, "attack", "slash", "punch", "hit", "cast", "spell", "swing", "strike", "shoot", "stab", "chop");
+  const attack = exact("attack") || find(rest, "attack", "slash", "punch", "hit", "cast", "spell", "swing", "strike", "shoot", "stab", "chop");
   const run = find(all, "run", "walk");
   // Legs = the hips and everything under the thighs.
   const legs = new Set();
@@ -653,7 +654,10 @@ function prepareClips(gltf, model) {
     walk: find(all, "walk") || run,
     legsRun: run && legs.size ? split(run, true, `${run.name}_legs`) : null,
     attacks: {},
+    alias: {}, // a clip's own name → "attack"/"skill" when it is also one of those
   };
+  if (attack) anim.alias[attack.name.toLowerCase()] = "attack";
+  if (skill) anim.alias[skill.name.toLowerCase()] = "skill";
   // Any other clip can be asked for by name (e.g. a clip called "slam" or "whirlwind_cut").
   const named = all.filter((c) => c !== run && c !== anim.idle && c !== anim.walk && c !== attack && c !== skill && !/walk|run|idle/i.test(c.name));
   for (const [kind, clip] of [["attack", attack], ["skill", skill], ...named.map((c) => [c.name.toLowerCase(), c])]) {
@@ -764,7 +768,8 @@ export class Avatar {
     hitIn = Math.max(0.05, hitIn);
     attackSound(this.key, kind, move, hitIn, this.root.position, this.height / VISUAL_SCALE);
     const A = this.anim?.attacks;
-    const clip = !A ? null : A[move] ? move : A[kind] ? kind : A.attack ? "attack" : A.skill ? "skill" : null;
+    const named = A && (A[move] ? move : A[this.anim.alias[move]] ? this.anim.alias[move] : null);
+    const clip = !A ? null : named || (A[kind] ? kind : A.attack ? "attack" : A.skill ? "skill" : null);
     if (!clip) {
       // Built-in models (and GLBs without an attack clip): wind up for `hitIn`, strike, recover.
       this.move = this.parts ? MOVES[pickMove(this.key, kind, move)] : null;

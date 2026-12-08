@@ -1072,7 +1072,7 @@ export class Game {
         e.summonT = def.summonEvery;
         const mine = this.enemies.filter((x) => x.summoner === e).length;
         const spot = e.pos.clone().add(V(rand(-1.5, 1.5), rand(-1.5, 1.5)));
-        if (mine < 2 && !this.level.isWall(spot.x, spot.z)) { const s = this.spawnMob("skeleton", spot, { summoned: true }); s.summoner = e; this.fx.ring(s.pos, 1.2, 0x6aff8a, 0.5); }
+        if (mine < 2 && !this.level.isWall(spot.x, spot.z)) { const s = this.spawnMob("skeleton", spot, { summoned: true }); s.summoner = e; this.fx.ring(s.pos, 1.2, 0x6aff8a, 0.5); e.avatar.attack("skill", 0.3, "summon"); }
       }
       if (d > def.range || !los) return this.chase(e, dt, speed, d);
       if (d < def.keep - 1.5) {
