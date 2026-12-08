@@ -1,0 +1,143 @@
+# Builds the iOS app on a GitHub-hosted Mac on every push to main.
+#
+# Always: compiles the app for the iOS Simulator (checks the build), and builds
+# an unsigned AshenDepths.ipa that pushes to main post as the
+# "Latest iOS build" release, next to the Android APK. Sideload it with
+# AltStore or Sideloadly, which sign it with your own Apple ID.
+#
+# With the four secrets below: also signs the app and uploads it to
+# TestFlight, so it installs on your iPhone through Apple's TestFlight app.
+#   APPLE_TEAM_ID                10-character Team ID (developer.apple.com → Membership)
+#   APP_STORE_CONNECT_KEY_ID     Key ID of an App Store Connect API key (Admin role)
+#   APP_STORE_CONNECT_ISSUER_ID  Issuer ID shown above the keys list
+#   APP_STORE_CONNECT_KEY        Full text of the downloaded AuthKey_XXXX.p8 file
+# See "Get the iPhone app" in README.md for the one-time setup.
+name: iOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install and test
+        run: |
+          npm ci
+          npm test
+
+      - name: Build game and copy into the iOS project
+        run: |
+          npm run build
+          npx cap sync ios
+
+      - name: Compile for the iOS Simulator (checks the build)
+        run: |
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/sim" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build unsigned IPA for sideloading
+        run: |
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/device" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/device/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/AshenDepths.ipa" Payload)
+          ls -lh AshenDepths.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AshenDepths-ipa
+          path: AshenDepths.ipa
+
+      - name: Publish as the "Latest iOS build" release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-latest --yes --cleanup-tag || true
+          gh release create ios-latest AshenDepths.ipa \
+            --title "Latest iOS build" \
+            --notes "Built from ${GITHUB_SHA::7} (build ${{ github.run_number }}). Unsigned: install it on your iPhone with AltStore or Sideloadly using your Apple ID (free accounts must re-install every 7 days). See README → Get the iPhone app." \
+            --latest=false
+
+      - name: Sign and upload to TestFlight
+        if: github.event_name != 'pull_request' && env.APPLE_TEAM_ID != '' && env.ASC_KEY_ID != '' && env.ASC_ISSUER_ID != '' && env.ASC_KEY != ''
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s' "$ASC_KEY" > "$KEY_PATH"
+          AUTH=(-allowProvisioningUpdates
+                -authenticationKeyPath "$KEY_PATH"
+                -authenticationKeyID "$ASC_KEY_ID"
+                -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/AshenDepths.xcarchive" \
+            "${AUTH[@]}" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/AshenDepths.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            "${AUTH[@]}"
+
+          rm -f "$KEY_PATH"
+          echo "Uploaded build ${{ github.run_number }} to TestFlight. It shows up in the TestFlight app after Apple finishes processing (usually 10–30 minutes)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Note when TestFlight upload is skipped
+        if: github.event_name != 'pull_request' && (env.APPLE_TEAM_ID == '' || env.ASC_KEY_ID == '' || env.ASC_ISSUER_ID == '' || env.ASC_KEY == '')
+        run: echo "iOS build compiled. TestFlight upload skipped because the Apple secrets aren't set yet (see README → Get the iPhone app)." >> "$GITHUB_STEP_SUMMARY"

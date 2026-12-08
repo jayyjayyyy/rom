@@ -2,5 +2,6 @@
   "appId": "com.jayyjayyyy.ashendepths",
   "appName": "Ashen Depths",
   "webDir": "dist",
-  "android": { "backgroundColor": "#0b0908" }
+  "android": { "backgroundColor": "#0b0908" },
+  "ios": { "backgroundColor": "#0b0908", "contentInset": "never", "scrollEnabled": false }
 }
