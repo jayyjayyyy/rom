@@ -139,11 +139,14 @@ export function makeItem(rng, slot, rarity, floor, classId = null) {
 // ---------------- Loot by depth ----------------
 // Rarity odds for each kind of drop, shallow (floor 1) and deep (floor 25 and below).
 // Floors in between blend the two, so every floor down is a little richer than the last.
+// Legendary is 75% of the previous weight. The removed weight was added to epic, so a
+// drop is still just as likely and only the top tier is thinner. Common and rare are unchanged.
+// Previous legendary — mob 0.5/8, chest 4/28, mini 3/23, boss 10/40 (shallow/deep).
 const LOOT_TABLES = {
-  mob:   { shallow: { common: 70, rare: 26, epic: 3.5, legendary: 0.5 }, deep: { common: 22, rare: 44, epic: 26, legendary: 8 } },
-  chest: { shallow: { common: 15, rare: 60, epic: 21, legendary: 4 },    deep: { common: 0, rare: 22, epic: 50, legendary: 28 } },
-  mini:  { shallow: { common: 0, rare: 75, epic: 22, legendary: 3 },     deep: { common: 0, rare: 25, epic: 52, legendary: 23 } },
-  boss:  { shallow: { common: 0, rare: 50, epic: 40, legendary: 10 },    deep: { common: 0, rare: 8, epic: 52, legendary: 40 } },
+  mob:   { shallow: { common: 70, rare: 26, epic: 3.625, legendary: 0.375 }, deep: { common: 22, rare: 44, epic: 28, legendary: 6 } },
+  chest: { shallow: { common: 15, rare: 60, epic: 22, legendary: 3 },        deep: { common: 0, rare: 22, epic: 57, legendary: 21 } },
+  mini:  { shallow: { common: 0, rare: 75, epic: 22.75, legendary: 2.25 },   deep: { common: 0, rare: 25, epic: 57.75, legendary: 17.25 } },
+  boss:  { shallow: { common: 0, rare: 50, epic: 42.5, legendary: 7.5 },     deep: { common: 0, rare: 8, epic: 62, legendary: 30 } },
 };
 export const DEEPEST_LOOT_FLOOR = 25;
 
@@ -231,13 +234,34 @@ export function rollMythic(item, rng, floor = item.floor || 1) {
 // What the trader pays (in embers) for a mythic.
 export function mythicEmbers(item) { return Math.round(300 + (item.floor || 1) * 40); }
 
-// Chance a mythic drops: floor bosses, golden enemies and Ash Hunters.
-export function mythicChance(source, floor) {
+// Old bonus-drop rate (mythic or nothing) for floor bosses, golden enemies and Ash Hunters.
+function bonusDropChance(source, floor) {
   if (source === "boss") return Math.min(0.12, 0.03 + floor * 0.003);
   if (source === "golden") return 0.05;
   if (source === "hunter") return 0.08;
   return 0;
 }
+
+// Chance the bonus drop is a mythic: 75% of the old rate. The freed quarter is an epic
+// (see rollBonusRarity), so a bonus item still drops just as often.
+export function mythicChance(source, floor) { return bonusDropChance(source, floor) * 0.75; }
+
+// One roll for that bonus item: "mythic", "epic" (the cut share), or null.
+export function rollBonusRarity(rng, source, floor) {
+  const full = bonusDropChance(source, floor);
+  const roll = rng();
+  if (roll < full * 0.75) return "mythic";
+  if (roll < full) return "epic";
+  return null;
+}
+
+// When a golden enemy drops gear, chance it is legendary. The rest of that gear is epic.
+// 75% of the previous 30%; the freed share stays epic. (The kill is still 50% gear / 50% skill points.)
+export const GOLDEN_LEGENDARY_CHANCE = 0.3 * 0.75;
+
+// Each Ashmonger offer: chance it is legendary. The rest is epic.
+// 75% of the previous 35%; the freed share stays epic.
+export const SHADY_LEGENDARY_CHANCE = 0.35 * 0.75;
 
 // ---------------- Ember upgrades ----------------
 // Embers drop from enemies and are spent at the trader to reforge gear, one level at a time.
