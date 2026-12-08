@@ -131,7 +131,25 @@ Model keys: `player_samurai`, `player_mage`, `player_knight`, `player_deathknigh
 
 To see every model side by side, run `npm run dev` and open `/gallery.html` (add `?walk` to watch the walk cycle, or `?only=player_knight,boss_drake` to pick a few).
 
-Models are scaled to the right height automatically. Animation clips with **idle**, **run**/**walk** and **attack** in their names are played at the right times.
+Models are scaled to the right height automatically. Animation clips are picked by name:
+
+- **idle**: standing still (without one, the first frame of the walk is held)
+- **run** / **walk**: moving
+- **attack**: basic hits (also matches slash, cast, shoot, bite, pounce, breath and similar)
+- a clip named after an ability or boss attack (for example `whirlwind_cut`, `slam`, `charge`, `pull`) plays for that move; anything without its own clip uses the attack clip
+
+Attack clips are sped up or slowed down so the blow lands exactly when the hit happens in the game (or when a boss's red warning ends), and they play in place. Attacking while running plays the attack on the upper body and keeps the legs running.
+
+### Adding attack animations from Meshy
+
+Animate your rigged character in Meshy (Animation library or Text to Motion), download the GLB, then copy the clips into the game's model with:
+
+```bash
+node tools/merge-clips.mjs --base public/models/player_knight.glb --out public/models/player_knight.glb \
+  --keep Walking,Running --add "knight_anim.glb#0=Attack" --add "knight_slam.glb#0=ground_slam" --retarget
+```
+
+`#0` is the first clip in the file (or use its name). `--retarget` is for clips made on a different Meshy rig of the same character: it copies the bone rotations and keeps this model's mesh, textures and file size. `tools/meshy-motions.json` has a custom motion prompt for every ability and boss move of the characters that don't have attack clips yet. Check the result in `/gallery.html?attack` (add `&walk` to see attacks on the move, `&hit=1` for a slow wind-up).
 
 ## Where things are
 

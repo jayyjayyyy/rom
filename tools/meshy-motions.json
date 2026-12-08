@@ -1,0 +1,198 @@
+{
+  "_readme": "Custom Meshy motions for the Meshy models. Each clip is made with Meshy's Text to Motion, put on the character's rig with Animate, then copied into public/models/<model>.glb under its name with tools/merge-clips.mjs. The game plays a clip named after an ability or boss attack when that move is used, 'Attack' for basic hits, and falls back to 'Attack' for anything without its own clip. Durations are in seconds (Meshy allows 2 to 10).",
+  "style": "Stays in place on the spot, facing forward the whole time. Ends back in a relaxed ready stance.",
+  "models": {
+    "player_samurai": {
+      "who": "A samurai in heavy red armor holding a katana in his right hand",
+      "clips": {
+        "Attack": {
+          "duration": 2,
+          "prompt": "one fast diagonal katana slash from high on the right down across to the left hip, a short step forward with the cut"
+        },
+        "riposte": {
+          "duration": 2.5,
+          "prompt": "raises the katana horizontally across his body in a guard, braces, then snaps into a fast spinning counter-cut all around him"
+        },
+        "whirlwind_cut": {
+          "duration": 3,
+          "prompt": "spins around twice on the spot with the katana held straight out at shoulder height, cutting a full circle each turn"
+        },
+        "focus_stance": {
+          "duration": 3,
+          "prompt": "plants his feet wide, raises the katana vertically in front of his face with both hands and breathes in, focusing"
+        },
+        "wind_blade": {
+          "duration": 2,
+          "prompt": "a wide horizontal katana sweep from right to left that flings a blade of wind forward, finishing with the sword extended"
+        },
+        "thousand_cuts": {
+          "duration": 3,
+          "prompt": "a blur of six rapid alternating katana slashes in front of him, left and right, getting faster"
+        },
+        "crescent_moon": {
+          "duration": 3,
+          "prompt": "raises the katana high overhead with both hands, holds for a beat, then brings it down in a huge slow crescent-shaped cut to the ground"
+        }
+      }
+    },
+    "player_mage": {
+      "who": "An old wizard in long robes with a staff",
+      "clips": {
+        "Attack": {
+          "duration": 2,
+          "prompt": "thrusts his right palm forward to shoot a quick magic bolt, a small recoil of the arm"
+        },
+        "fireball": {
+          "duration": 2.5,
+          "prompt": "pulls his right hand back by his ear gathering a fireball, then hurls it forward overhand like a pitch"
+        },
+        "frost_nova": {
+          "duration": 2.5,
+          "prompt": "raises both hands above his head, then slams both palms down toward the ground, sending a freezing burst out in every direction"
+        },
+        "blink": {
+          "duration": 2,
+          "prompt": "crouches slightly, sweeps one arm across his body and lunges forward as if vanishing in a flash"
+        },
+        "chain_lightning": {
+          "duration": 2.5,
+          "prompt": "brings both hands together in front of his chest, then flings his arms apart in a wide fan as lightning sprays out"
+        },
+        "meteor": {
+          "duration": 3,
+          "prompt": "lifts the staff and his free hand to the sky, calling down a meteor, then points sharply forward at the target"
+        },
+        "arcane_shield": {
+          "duration": 2.5,
+          "prompt": "plants the staff, spreads both arms wide and draws a protective circle around himself with one hand"
+        }
+      }
+    },
+    "player_knight": {
+      "who": "A heavy knight in full plate armor with a sword in his right hand and a shield on his left arm",
+      "clips": {
+        "Attack": {
+          "duration": 2,
+          "prompt": "a heavy overhead sword chop straight down in front of him, leaning his weight into it"
+        },
+        "shield_bash": {
+          "duration": 2,
+          "prompt": "turns his shoulder and shoves the shield forward hard with a short step, a powerful shield bash"
+        },
+        "iron_wall": {
+          "duration": 2.5,
+          "prompt": "drops into a low wide stance and raises the shield in front of him, bracing for impact"
+        },
+        "ground_slam": {
+          "duration": 3,
+          "prompt": "jumps up with the sword raised high in both hands and slams it into the ground as he lands, crouching on impact"
+        },
+        "juggernaut_charge": {
+          "duration": 2.5,
+          "prompt": "lowers his head, raises the shield in front and charges forward a few heavy steps, then stops"
+        },
+        "war_cry": {
+          "duration": 3,
+          "prompt": "leans back and roars a war cry with both arms raised, sword pointed to the sky"
+        },
+        "earthsplitter": {
+          "duration": 3,
+          "prompt": "drags the sword back, then swings it up and down in a huge arc into the ground, splitting it"
+        }
+      }
+    },
+    "player_jester": {
+      "who": "A nimble court jester in a diamond-pattern costume",
+      "clips": {
+        "Attack": {
+          "duration": 2,
+          "prompt": "a quick flicking overhand throw of a small dagger with the right hand, playful and light"
+        },
+        "knife_fan": {
+          "duration": 2,
+          "prompt": "whips his arm across his body in a backhand fling, throwing a fan of knives, spinning slightly on one foot"
+        },
+        "smoke_and_mirrors": {
+          "duration": 2,
+          "prompt": "a theatrical bow, a flourish of the hand, then a quick crouched dash forward as if vanishing"
+        },
+        "jack_in_the_box": {
+          "duration": 2.5,
+          "prompt": "crouches down to set a box on the floor in front of him, then hops back with jazz hands"
+        },
+        "wild_card": {
+          "duration": 2.5,
+          "prompt": "flicks a playing card up with a flourish, twirls once on the spot and throws the card forward"
+        },
+        "confetti_cannon": {
+          "duration": 2,
+          "prompt": "holds both hands together like a cannon and bursts them apart forward with a little jump"
+        },
+        "grand_finale": {
+          "duration": 3,
+          "prompt": "spins around, throws both arms up high in a grand showman's finish and takes a deep bow"
+        }
+      }
+    },
+    "lich": {
+      "who": "A tall skeletal lich in tattered robes holding a staff topped with a glowing orb",
+      "clips": {
+        "Attack": {
+          "duration": 2,
+          "prompt": "points a bony hand forward and casts a dark bolt, a jolt of recoil through the body"
+        },
+        "summon": {
+          "duration": 3,
+          "prompt": "raises both arms slowly from the ground upward, palms up, as if lifting the dead out of the earth"
+        }
+      }
+    },
+    "ghoul": {
+      "who": "A hunched undead ghoul",
+      "clips": {
+        "Attack": {
+          "duration": 2,
+          "prompt": "lurches forward and rakes downward with both clawed hands, hunched and savage"
+        }
+      }
+    },
+    "stalker": {
+      "who": "A lean shadow assassin with a curved blade",
+      "clips": {
+        "Attack": {
+          "duration": 2,
+          "prompt": "a quick reverse-grip slash across the body, low and fast"
+        },
+        "lunge": {
+          "duration": 2.5,
+          "prompt": "coils low like a spring, then lunges far forward with a stabbing thrust of the blade, and recovers"
+        }
+      }
+    },
+    "boss_warden": {
+      "who": "A massive iron-armored warden bound in chains, slow and very heavy",
+      "clips": {
+        "Attack": {
+          "duration": 2.5,
+          "prompt": "a crushing heavy backhand swing of his right arm from right to left, his whole body turning with it"
+        },
+        "slam": {
+          "duration": 3,
+          "prompt": "raises both fists high above his head, holds, then smashes them down into the ground with a huge impact, knees bending"
+        },
+        "charge": {
+          "duration": 2.5,
+          "prompt": "hunches his shoulders, stamps one foot, and charges forward a few thundering steps with his shoulder leading"
+        },
+        "pull": {
+          "duration": 3,
+          "prompt": "throws a chain forward with his right arm, then grips it with both hands and yanks it back hard toward himself, leaning back"
+        },
+        "leap": {
+          "duration": 3,
+          "prompt": "crouches, leaps high into the air with both fists raised, and crashes down onto the ground in a huge landing slam"
+        }
+      }
+    }
+  }
+}

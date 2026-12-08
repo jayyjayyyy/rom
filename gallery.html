@@ -72,7 +72,7 @@ function frame() {
   cells.forEach((c, i) => {
     const x = (i % cols) * cw, y = Hh - (Math.floor(i / cols) + 1) * ch;
     c.av.root.rotation.y = q.has("front") ? 0.5 : t * 0.6;
-    if (q.has("attack") && (t % 1.2) < dt) c.av.attack();
+    if ((q.has("attack") || q.has("skill")) && (t % 1.6) < dt) c.av.attack(q.has("skill") ? "skill" : "attack", +(q.get("hit") || 0.35), q.get("move") || undefined);
     c.av.update(dt, q.has("walk"));
     c.cam.aspect = cw / ch; c.cam.updateProjectionMatrix();
     renderer.setViewport(x, y, cw, ch); renderer.setScissor(x, y, cw, ch);
