@@ -76,6 +76,10 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 
 Menu (☰) → **Character** → **Graphics**: **High** adds a glow effect to fire, magic and eyes; **Low** turns it off and renders at lower resolution, for smoother play on older phones.
 
+### Sound
+
+Every attack, ability and boss move has its own sound (sword whooshes, clangs, bow twangs, spells, roars), made in code so it adds nothing to the download. Distant fights are quieter and come from their side of the screen. Menu (☰) → **Character** → **Sound**: Off, Quiet, Normal or Loud. The recipes live in `src/game/sfx.js`.
+
 ## Run it on your computer
 
 Needs Node.js 20 or newer.

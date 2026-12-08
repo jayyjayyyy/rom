@@ -4,6 +4,7 @@ import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { SHARED, disposeObject } from "./dispose.js";
 import { textures } from "./textures.js";
 import { MOVES, pickMove, movePhase, applyMove } from "./moves.js";
+import { attackSound } from "./sfx.js";
 import { mat, metal, cloth, leather, glow, twoSided, G, put, pivot, spot, bake, skirt, humanoid, sword, katana, shield, staff, crown, tatters, pauldron } from "./modelkit.js";
 
 // Characters are built-in stand-in models until a real model is listed in
@@ -761,6 +762,7 @@ export class Avatar {
   // line up with the game's telegraphs and the moment damage happens.
   attack(kind = "attack", hitIn = 0.15, move = kind) {
     hitIn = Math.max(0.05, hitIn);
+    attackSound(this.key, kind, move, hitIn, this.root.position, this.height / VISUAL_SCALE);
     const A = this.anim?.attacks;
     const clip = !A ? null : A[move] ? move : A[kind] ? kind : A.attack ? "attack" : A.skill ? "skill" : null;
     if (!clip) {

@@ -14,6 +14,7 @@ import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } f
 import { recordFeat } from "./feats.js";
 import { Level, TILE } from "./world.js";
 import { Avatar } from "./models.js";
+import { sfx } from "./sfx.js";
 import { Fx } from "./fx.js";
 import { disposeObject } from "./dispose.js";
 import { makeRng, randInt, pick } from "./rng.js";
@@ -261,6 +262,9 @@ export class Game {
     this.frameNo = (this.frameNo || 0) + 1;
     if (this.level && this.char) this.ui.pollInput?.(); // read touches before moving, not a frame late
     if (!this.paused && this.level) this.update(dt);
+    // Sounds play only during play (not on menus), heard from where the player stands.
+    sfx.live = !this.paused && !!this.level;
+    if (this.player) { sfx.listener.x = this.player.pos.x; sfx.listener.z = this.player.pos.z; }
     this.watchFrameRate(dt);
     if (this.level) this.updateCamera(dt);
     if (this.quality === "high") this.composer.render(dt);
