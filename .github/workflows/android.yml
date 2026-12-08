@@ -63,5 +63,5 @@ jobs:
           gh release delete android-latest --yes --cleanup-tag || true
           gh release create android-latest AshenDepths.apk \
             --title "Latest Android build" \
-            --notes "Built from ${GITHUB_SHA::7} (build ${{ github.run_number }}). Open this page on your phone, tap AshenDepths.apk, then open the download to install. Allow 'install unknown apps' if Android asks." \
+            --notes "Built from ${GITHUB_SHA::7} (build ${{ github.run_number }}). Open this page on your phone, tap AshenDepths.apk, then open the download to install. Allow 'install unknown apps' if Android asks. On an iPhone? Open 'Latest iOS build' on the Releases page for the iPhone version and install steps." \
             --latest
