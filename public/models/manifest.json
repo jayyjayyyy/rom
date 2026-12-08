@@ -1,5 +1,5 @@
 {
-  "_readme": "Map a model key to a GLB in this folder. Missing keys use the built-in stand-in. weapons/ maps a weapon name to a GLB (grip at the origin, +Y toward the tip). held/ attaches those weapons to a hand bone: meshy rigs use RightHand/LeftHand with rot [pi/2, 0, 0]; mixamo rigs use mixamorigRightHand with rot [0, 0, -pi/2].",
+  "_readme": "Map a model key to a GLB in this folder. Missing keys use the built-in stand-in. weapons/ maps a weapon name to a GLB (grip at the origin, +Y toward the tip). held/ attaches those weapons to a hand bone: meshy rigs use RightHand/LeftHand with rot [pi/2, 0, 0]; mixamo rigs (none left after the attacks2 re-rig) used mixamorigRightHand with rot [0, 0, -pi/2].",
   "models": {
     "player_samurai": "player_samurai.glb",
     "player_mage": "player_mage.glb",
@@ -63,8 +63,8 @@
     "trader_lantern": "weapons/trader_lantern.glb"
   },
   "held": {
-    "player_samurai": [{ "bone": "mixamorigRightHand", "weapon": "katana", "rot": [0, 0, -1.5707963267948966] }],
-    "player_mage": [{ "bone": "mixamorigRightHand", "weapon": "arcane_staff", "rot": [0, 0, -1.5707963267948966] }],
+    "player_samurai": [{ "bone": "RightHand", "weapon": "katana", "rot": [1.5707963267948966, 0, 0] }],
+    "player_mage": [{ "bone": "RightHand", "weapon": "arcane_staff", "rot": [1.5707963267948966, 0, 0] }],
     "player_archer": [{ "bone": "LeftHand", "weapon": "longbow", "rot": [1.5707963267948966, 0, 0] }],
     "player_ranger": [
       { "bone": "RightHand", "weapon": "ranger_blade", "rot": [1.5707963267948966, 0, 0] },
@@ -75,7 +75,7 @@
     "boss_gaoler": [{ "bone": "RightHand", "weapon": "gaoler_hook", "rot": [1.5707963267948966, 0, 0] }],
     "boss_lichlord": [{ "bone": "RightHand", "weapon": "lich_staff", "rot": [1.5707963267948966, 0, 0] }],
     "boss_plaguemother": [{ "bone": "RightHand", "weapon": "plague_staff", "rot": [1.5707963267948966, 0, 0] }],
-    "boss_warden": [{ "bone": "mixamorigRightHand", "weapon": "warhammer", "rot": [0, 0, -1.5707963267948966] }],
+    "boss_warden": [{ "bone": "RightHand", "weapon": "warhammer", "rot": [1.5707963267948966, 0, 0] }],
     "boss_fallen": [{ "bone": "RightHand", "weapon": "fallen_blade", "rot": [1.5707963267948966, 0, 0] }],
     "boss_revenant": [{ "bone": "RightHand", "weapon": "revenant_blade", "rot": [1.5707963267948966, 0, 0] }],
     "miniboss_brute": [{ "bone": "RightHand", "weapon": "brute_hammer", "rot": [1.5707963267948966, 0, 0] }],
