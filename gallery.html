@@ -26,7 +26,8 @@ const q = new URLSearchParams(location.search);
 const keys = q.get("only") ? q.get("only").split(",") : MODEL_KEYS;
 const H = { boss_warden: 4, boss_lichlord: 3.6, boss_goblinking: 3.4, boss_drake: 3.6, boss_spiderqueen: 2.4, boss_fallen: 3.8, boss_colossus: 4.6,
   miniboss_brute: 3, miniboss_warchief: 2.3, miniboss_matriarch: 2.2, skeleton: 1.8, goblin: 1.2, imp: 1.0, lich: 2.0, spider: 0.8, wolf: 1.1, ghoul: 1.6, trader: 1.9,
-  boss_gaoler: 4, boss_plaguemother: 3.6,
+  boss_gaoler: 4, boss_plaguemother: 3.6, boss_revenant: 3.8,
+  archer: 1.75, ogre: 2.4, bonehound: 1.1, emberwisp: 1.0, sentinel: 1.6, gravemoth: 0.9,
   dragon: 1.8, cerberus: 1.5, kingcobra: 1.6 };
 const cols = Math.ceil(Math.sqrt(keys.length * 1.8)), rows = Math.ceil(keys.length / cols);
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("c"), antialias: true });

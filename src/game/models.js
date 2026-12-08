@@ -951,28 +951,6 @@ const TINTS = {
   shady: { color: 0x5a4a6a, glow: 0xc08aff, emissive: 0x2a0a3a, ei: 0.4 },
 };
 
-// Idle's root quaternion lays the quadruped down. Run and walk replace it with a
-// near-upright root, so compose them back onto that idle orientation. Once per file.
-function anchorQuadrupedGait(gltf) {
-  if (gltf.userData.gaitAnchored) return;
-  gltf.userData.gaitAnchored = true;
-  const idle = gltf.animations.find((c) => c.name.toLowerCase().includes("idle"));
-  const idleTrack = idle?.tracks.find((t) => t.name === "root.quaternion");
-  if (!idleTrack) return;
-  const qIdle = new THREE.Quaternion().fromArray(idleTrack.values, 0);
-  const q = new THREE.Quaternion();
-  for (const clip of gltf.animations) {
-    const name = clip.name.toLowerCase();
-    if (!name.includes("run") && !name.includes("walk")) continue;
-    const tr = clip.tracks.find((t) => t.name === "root.quaternion");
-    if (!tr) continue;
-    for (let i = 0; i < tr.values.length; i += 4) {
-      q.fromArray(tr.values, i).premultiply(qIdle);
-      q.toArray(tr.values, i);
-    }
-  }
-}
-
 export class Avatar {
   constructor(key, height, { golden = false, tint = null } = {}) {
     this.key = key;
@@ -1025,10 +1003,6 @@ export class Avatar {
   }
 
   useGlb(gltf) {
-    // Meshy's quadruped idle bakes a root rotation that lays the wolf down. Run and walk
-    // are authored around an upright root, which stands Cerberus on end. Fold that idle
-    // rotation back in so the gait stays on all fours. The pounce keeps its own root.
-    if (this.key === "cerberus") anchorQuadrupedGait(gltf);
     const model = SkeletonUtils.clone(gltf.scene);
     // A skinned mesh's bounds come from its rest pose, which can be off; don't let culling hide it.
     model.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });

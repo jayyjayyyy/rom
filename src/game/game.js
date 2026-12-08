@@ -1661,9 +1661,11 @@ export class Game {
         if (e.t <= 0) {
           const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
           const ang = Math.acos(Math.max(-1, Math.min(1, (dx * e.cdir.x + dz * e.cdir.z) / l)));
-          this.fx.arc(e.pos, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0xff7a1a);
+          const mouth = e.avatar.mouth?.();
+          const from = mouth || e.pos;
+          this.fx.arc(from, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0xff7a1a, mouth ? mouth.y : 0.9);
           bossSound("fire_breath", e);
-          this.fx.sparks(V(e.pos.x + e.cdir.x * 4, e.pos.z + e.cdir.z * 4), 0xff7a1a, 18, 8);
+          this.fx.sparks(mouth || V(e.pos.x + e.cdir.x * 4, e.pos.z + e.cdir.z * 4), 0xff7a1a, 18, 8);
           if (l < 10 + p.r && ang < THREE.MathUtils.degToRad(37)) this.hurtPlayer(e.atk * 1.5, e);
           this.hurtAlliesNear(V(e.pos.x + e.cdir.x * 5, e.pos.z + e.cdir.z * 5), 4.5, e.atk * 1.5);
           e.state = "chase"; e.actionCd = pace;
