@@ -3,7 +3,7 @@ import { newCharacter, computeStats } from "../src/game/progression.js";
 import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
 import { CLASS_ORDER } from "../src/data/classes.js";
-import { canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, upgradeCost, statText, rarityOdds } from "../src/data/items.js";
+import { canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
 import { bossDepth } from "../src/data/enemies.js";
 import { equipItem } from "../src/game/progression.js";
 import { makeRng } from "../src/game/rng.js";
@@ -104,8 +104,13 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   check(upgradeCost(it) === null, "mythic can't be reforged");
   check(mythicEmbers(it) > 300, "mythic sells for embers");
   check(statText({ atk: 5, def: -3 }).includes("−3 DEF"), "negative stats shown with a minus");
-  check(mythicChance("boss", 30) <= 0.12 && mythicChance("boss", 30) > mythicChance("boss", 1) && mythicChance("mob", 5) === 0, "mythic drop odds");
+  check(Math.abs(mythicChance("boss", 1) - 0.033 * 0.75) < 1e-12 && Math.abs(mythicChance("boss", 30) - 0.09) < 1e-12, "mythic boss odds are 75% of the old curve");
+  check(mythicChance("boss", 30) > mythicChance("boss", 1) && mythicChance("boss", 40) === mythicChance("boss", 30), "mythic boss odds still rise, then cap");
+  check(Math.abs(mythicChance("golden", 8) - 0.0375) < 1e-12 && Math.abs(mythicChance("hunter", 8) - 0.06) < 1e-12 && mythicChance("mob", 5) === 0, "golden and hunter mythic odds, none from mobs");
   check(!(rarityOdds(10, "boss").mythic > 0), "mythic never rolls from normal loot");
+  check(rollBonusRarity(() => 0.02, "boss", 1) === "mythic" && rollBonusRarity(() => 0.03, "boss", 1) === "epic" && rollBonusRarity(() => 0.04, "boss", 1) === null, "freed mythic share on floor 1 is an epic");
+  check(rollBonusRarity(() => 0.037, "golden", 1) === "mythic" && rollBonusRarity(() => 0.04, "golden", 1) === "epic" && rollBonusRarity(() => 0.05, "golden", 1) === null, "golden bonus: 3.75% mythic, then epic, else nothing");
+  check(rollBonusRarity(() => 0.059, "hunter", 1) === "mythic" && rollBonusRarity(() => 0.07, "hunter", 1) === "epic" && rollBonusRarity(() => 0, "mob", 5) === null, "hunter bonus splits the same way");
   // Huge drawbacks never break a character.
   for (const cls of CLASS_ORDER) {
     const ch = newCharacter(cls), m = makeMythic(makeRng(1), 1);
@@ -150,6 +155,36 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   const c = mk(makeRng(1), "weapon", "common", 3); for (let i = 0; i < 5; i++) upgradeItem(c);
   check(tryAscend({ embers: 1e6 }, c, () => 0.99).ok && c.rarity === "rare", "common → rare");
   check(!canAscend(makeMythic(makeRng(1), 3)), "mythic can't ascend");
+}
+
+// Legendary weight is 75% of the old loot tables; the cut was added to epic. Common and rare stay put.
+{
+  const OLD = {
+    mob:   { shallow: { common: 70, rare: 26, epic: 3.5, legendary: 0.5 }, deep: { common: 22, rare: 44, epic: 26, legendary: 8 } },
+    chest: { shallow: { common: 15, rare: 60, epic: 21, legendary: 4 },    deep: { common: 0, rare: 22, epic: 50, legendary: 28 } },
+    mini:  { shallow: { common: 0, rare: 75, epic: 22, legendary: 3 },     deep: { common: 0, rare: 25, epic: 52, legendary: 23 } },
+    boss:  { shallow: { common: 0, rare: 50, epic: 40, legendary: 10 },    deep: { common: 0, rare: 8, epic: 52, legendary: 40 } },
+  };
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  for (const source of Object.keys(OLD)) for (const floor of [1, 13, 25, 30]) {
+    const k = Math.max(0, Math.min(1, (floor - 1) / 24));
+    const t = OLD[source], o = rarityOdds(floor, source);
+    const blend = (r) => t.shallow[r] + (t.deep[r] - t.shallow[r]) * k;
+    const leg = blend("legendary") * 0.75;
+    check(near(o.common, blend("common")) && near(o.rare, blend("rare")), `${source} f${floor}: common and rare unchanged`);
+    check(near(o.legendary, leg) && near(o.epic, blend("epic") + blend("legendary") * 0.25), `${source} f${floor}: legendary cut 25%, added to epic`);
+    check(near(o.common + o.rare + o.epic + o.legendary, 100) && !(o.mythic > 0), `${source} f${floor}: weights still sum to 100`);
+  }
+  const rng = makeRng(3);
+  const counts = { common: 0, rare: 0, epic: 0, legendary: 0, mythic: 0 };
+  const N = 80000;
+  for (let i = 0; i < N; i++) counts[rollRarity(rng, 25, "boss")]++;
+  check(Math.abs(counts.legendary / N - 0.3) < 0.008 && counts.mythic === 0, `deep boss legendary ~30% (${(counts.legendary / N * 100).toFixed(2)}%)`);
+  check(Math.abs(GOLDEN_LEGENDARY_CHANCE - 0.225) < 1e-12 && Math.abs(SHADY_LEGENDARY_CHANCE - 0.2625) < 1e-12, "golden and Ashmonger legendary chances");
+  let leg = 0, epic = 0, shop = 0;
+  const shopRng = makeRng(4);
+  for (let i = 0; i < 4000; i++) for (const it of shadyStock(shopRng, 12, "knight")) { shop++; if (it.rarity === "legendary") leg++; else if (it.rarity === "epic") epic++; }
+  check(leg + epic === shop && Math.abs(leg / shop - SHADY_LEGENDARY_CHANCE) < 0.02, `Ashmonger legendary ~26.25% (${(leg / shop * 100).toFixed(2)}%)`);
 }
 
 console.log(fails ? `runmods: ${fails} failures` : "runmods: all checks passed");

@@ -7,7 +7,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob, bossDepth } from "../data/enemies.js";
-import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, mythicChance } from "../data/items.js";
+import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, rollBonusRarity, GOLDEN_LEGENDARY_CHANCE } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor, vaultFloors } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower, xpToNext } from "./progression.js";
@@ -587,9 +587,11 @@ export class Game {
     }
   }
 
-  // A mythic weapon drops (rarely) from bosses, golden enemies and Ash Hunters.
+  // A bonus drop from bosses, golden enemies and Ash Hunters: usually a mythic, sometimes an epic.
   tryMythic(source, pos) {
-    if (Math.random() >= mythicChance(source, this.floor)) return false;
+    const rolled = rollBonusRarity(Math.random, source, this.floor);
+    if (rolled === "epic") { this.dropItem(pos, "epic"); return true; }
+    if (rolled !== "mythic") return false;
     this.dropItem(pos, null, makeMythic(Math.random, this.floor));
     this.ui.banner("A MYTHIC weapon!", "Wild stats that surge every floor. Any class can use it.");
     this.fx.ring(pos, 4, 0xff3d6e, 1);
@@ -1287,7 +1289,7 @@ export class Game {
 
   goldenReward(e) {
     if (Math.random() < 0.5) {
-      const rarity = Math.random() < 0.3 ? "legendary" : "epic";
+      const rarity = Math.random() < GOLDEN_LEGENDARY_CHANCE ? "legendary" : "epic";
       this.dropItem(e.pos, rarity);
       this.ui.banner("Golden treasure!", `An ${rarity === "epic" ? "epic" : "legendary"} item dropped`);
     } else {

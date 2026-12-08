@@ -1,7 +1,7 @@
 // Run modifiers, kept free of 3D code so they can be tested:
 // floor curses, bonfire kindling, the ash meter, boss souls and their weapons,
 // the Ashmonger's stock, and the daily dungeon.
-import { makeItem, GEAR_TYPES, CLASS_GEAR } from "../data/items.js";
+import { makeItem, GEAR_TYPES, CLASS_GEAR, SHADY_LEGENDARY_CHANCE } from "../data/items.js";
 import { makeRng, pick } from "./rng.js";
 
 // ---------------- Floor curses ----------------
@@ -124,7 +124,7 @@ export function sigText(item) {
 export function shadyStock(rng, floor, classId) {
   const items = [];
   for (let i = 0; i < 4; i++) {
-    const it = makeItem(rng, ["weapon", "armor", "accessory", "weapon"][i], rng() < 0.35 ? "legendary" : "epic", floor, classId);
+    const it = makeItem(rng, ["weapon", "armor", "accessory", "weapon"][i], rng() < SHADY_LEGENDARY_CHANCE ? "legendary" : "epic", floor, classId);
     it.price = Math.round(it.value * 2.2);
     items.push(it);
   }
