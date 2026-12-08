@@ -1099,7 +1099,8 @@ export class Avatar {
     this.attachGlbWeapons(model);
   }
 
-  // Held weapon from manifest.held. Grip is the weapon origin; +Y points at the tip.
+  // Held weapons from manifest.held. A character can list more than one (sword and shield).
+  // Grip is the weapon origin; +Y points at the tip.
   // k undoes the armature scale so a 1 m weapon stays 1 m in the model's space.
   attachGlbWeapons(model) {
     const spec = heldByKey[this.key];
