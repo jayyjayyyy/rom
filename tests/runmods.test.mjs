@@ -4,7 +4,7 @@ import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
 import { CLASS_ORDER } from "../src/data/classes.js";
 import { canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
-import { bossDepth } from "../src/data/enemies.js";
+import { bossDepth, BOSS_HP_MULT } from "../src/data/enemies.js";
 import { equipItem } from "../src/game/progression.js";
 import { makeRng } from "../src/game/rng.js";
 
@@ -84,7 +84,7 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
 // Boss floors get harder with depth.
 {
   const a = bossDepth(1), b = bossDepth(10), c = bossDepth(40);
-  check(a.hp === 1 && a.atk === 1 && a.pace === 1 && a.enrageAt === 0.5, "floor 1 bosses unchanged");
+  check(a.hp === BOSS_HP_MULT && a.atk === 1 && a.pace === 1 && a.enrageAt === 0.5, "floor 1 bosses are +15% health, no extra depth");
   check(b.hp > a.hp && b.atk > a.atk && b.pace < a.pace && b.enrageAt > a.enrageAt, "floor 10 boss is harder");
   check(c.pace >= 0.7 && c.enrageAt <= 0.65 && c.hp > b.hp, "deep bosses capped sensibly");
 }

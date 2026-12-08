@@ -988,6 +988,117 @@ function anchorFloorY(model) {
   return (bb.min.y + bb.max.y) * 0.5;
 }
 
+// ---------- attack clips ----------
+const FADE = 0.12; // seconds to blend between clips
+const ATTACK_SPEED = [0.5, 2.2]; // how much an attack clip may be slowed down or sped up to land on time
+const MAX_RECOVER = 0.45; // seconds of follow-through shown after a blow lands
+const nodeOf = (track) => THREE.PropertyBinding.parseTrackName(track.name).nodeName;
+
+// When the blow lands in a clip: the moment the arms and spine (or the head and jaw, on
+// creatures) swing fastest.
+function strikeTime(clip) {
+  const pick = (re) => clip.tracks.filter((t) => t.name.endsWith(".quaternion") && re.test(nodeOf(t)) && !/Thumb|Index|Middle|Ring|Pinky|Finger/.test(nodeOf(t)));
+  let tracks = pick(/Arm|Hand|Spine/);
+  if (!tracks.length) tracks = pick(/head|neck|jaw|spine|chest/i);
+  if (!tracks.length) tracks = clip.tracks.filter((t) => t.name.endsWith(".quaternion"));
+  if (!tracks.length || clip.duration <= 0) return clip.duration * 0.4;
+  const N = 90, step = clip.duration / N, ints = tracks.map((t) => t.createInterpolant());
+  const q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion();
+  let best = clip.duration * 0.4, bestV = 0;
+  let prev = ints.map((it) => Array.from(it.evaluate(0)));
+  for (let i = 1; i <= N; i++) {
+    const t = i * step;
+    const cur = ints.map((it) => Array.from(it.evaluate(t)));
+    let v = 0;
+    for (let k = 0; k < cur.length; k++) { q0.fromArray(prev[k]); q1.fromArray(cur[k]); v += q0.angleTo(q1); }
+    // Ignore the very start and end, where clips often snap into or out of a pose.
+    if (t > clip.duration * 0.1 && t < clip.duration * 0.9 && v > bestV) { bestV = v; best = t - step / 2; }
+    prev = cur;
+  }
+  return best;
+}
+
+// Attack clips play in place: drop the root bone's drift along the floor (keeping any rise
+// and fall) so the character doesn't slide or leap off its spot and snap back when the clip
+// ends. `up` is the world's up direction in the root bone's own space (rigs can be rotated).
+function inPlace(clip, root, up) {
+  const tracks = clip.tracks.map((t) => {
+    if (nodeOf(t) !== root || !t.name.endsWith(".position")) return t;
+    const v = t.values.slice(), x0 = v[0], y0 = v[1], z0 = v[2];
+    for (let i = 0; i < v.length; i += 3) {
+      // keep only the part of the movement along `up`
+      const dx = v[i] - x0, dy = v[i + 1] - y0, dz = v[i + 2] - z0, k = dx * up.x + dy * up.y + dz * up.z;
+      v[i] = x0 + up.x * k; v[i + 1] = y0 + up.y * k; v[i + 2] = z0 + up.z * k;
+    }
+    return new THREE.VectorKeyframeTrack(t.name, t.times, v);
+  });
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+
+// Bones an attack clip doesn't move (a cape, hair, extra rig bones) would otherwise snap to their
+// rest pose while it plays; hold them where the idle/walk pose has them instead.
+function fillMissing(clip, ref) {
+  if (!ref) return clip;
+  const have = new Set(clip.tracks.map((t) => t.name));
+  const extra = ref.tracks.filter((t) => !have.has(t.name) && !t.name.endsWith(".scale")).map((t) => {
+    const n = t.getValueSize(), v = Array.from(t.values.slice(0, n));
+    return new t.constructor(t.name, [0], v);
+  });
+  return extra.length ? new THREE.AnimationClip(clip.name, clip.duration, [...clip.tracks, ...extra]) : clip;
+}
+
+// Sort a GLB's clips once per file. Attack clips get an upper-body copy (played over the
+// legs of the run cycle when attacking on the move) and a strike time. Any clip beyond
+// walk/run/idle can be asked for by its own name (e.g. "slam" or "whirlwind_cut").
+function prepareClips(gltf, model) {
+  if (gltf.userData.anim) return gltf.userData.anim;
+  const all = gltf.animations;
+  const find = (pool, ...names) => pool.find((c) => names.some((n) => c.name.toLowerCase().includes(n)));
+  const exact = (n) => all.find((c) => c.name.toLowerCase() === n);
+  const loco = (c) => /walk|run|idle|stand|breath/i.test(c.name);
+  const skill = exact("skill") || all.find((c) => /^skill/i.test(c.name));
+  const rest = all.filter((c) => c !== skill && !loco(c));
+  const attack = exact("attack") || find(rest, "attack", "slash", "punch", "hit", "cast", "spell", "swing", "strike", "shoot", "stab", "chop", "bite", "pounce", "breath", "flare", "nibble", "lunge", "volley");
+  const run = find(all, "run", "walk");
+  // Legs = the hips and everything under the thighs.
+  const legs = new Set();
+  let hips = null, root = null;
+  model.traverse((o) => {
+    if (!o.isBone) return;
+    if (!root && !o.parent?.isBone) root = o;
+    if (!hips && /hips|pelvis/i.test(o.name)) hips = o.name;
+    if (/upleg|thigh/i.test(o.name)) o.traverse((c) => legs.add(c.name));
+  });
+  // Which way is up for the root bone's movement (its parent may be rotated or scaled).
+  let up = null;
+  if (root) {
+    model.updateMatrixWorld(true);
+    const q = root.parent ? root.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    up = new THREE.Vector3(0, 1, 0).applyQuaternion(q.invert()).normalize();
+  }
+  if (hips && legs.size) legs.add(hips);
+  const split = (clip, keepLegs, name) => new THREE.AnimationClip(name, clip.duration, clip.tracks.filter((t) => legs.has(nodeOf(t)) === keepLegs));
+  const anim = {
+    idle: find(all, "idle", "stand", "breath"),
+    run,
+    walk: find(all, "walk") || run,
+    legsRun: run && legs.size ? split(run, true, `${run.name}_legs`) : null,
+    attacks: {},
+    alias: {}, // a clip's own name → "attack"/"skill" when it is also one of those
+  };
+  if (attack) anim.alias[attack.name.toLowerCase()] = "attack";
+  if (skill) anim.alias[skill.name.toLowerCase()] = "skill";
+  // Attack_old is the previous attack, kept in the file for reference only.
+  const named = rest.filter((c) => c !== attack && c.name.toLowerCase() !== "attack_old");
+  for (const [kind, clip] of [["attack", attack], ["skill", skill], ...named.map((c) => [c.name.toLowerCase(), c])]) {
+    if (!clip) continue;
+    const full = fillMissing(root ? inPlace(clip, root.name, up) : clip, anim.idle || anim.walk);
+    anim.attacks[kind] = { full, upper: legs.size ? split(full, false, `${clip.name}_upper`) : null, strike: strikeTime(full) };
+  }
+  gltf.userData.anim = anim;
+  return anim;
+}
+
 export class Avatar {
   constructor(key, height, { golden = false, tint = null } = {}) {
     this.key = key;
@@ -1049,29 +1160,33 @@ export class Avatar {
     });
     this.body = model; this.root.add(model);
     this.mixer = new THREE.AnimationMixer(model);
-    const find = (...names) => gltf.animations.find((c) => names.some((n) => c.name.toLowerCase().includes(n)));
-    this.clips = {
-      idle: find("idle", "stand", "breath"),
-      run: find("run", "walk"),
-      attack: find("attack", "slash", "punch", "hit", "cast", "spell", "swing", "strike", "shoot"),
+    const anim = prepareClips(gltf, model);
+    this.anim = anim;
+    // Every clip keeps running and is shown by its weight, so switching between them is a smooth blend.
+    this.acts = {};
+    const add = (name, clip, speed = 1) => {
+      if (!clip) return;
+      const a = this.mixer.clipAction(clip);
+      a.timeScale = speed; a.setEffectiveWeight(0); a.play();
+      this.acts[name] = a;
     };
-    this.actions = {};
-    for (const [k, c] of Object.entries(this.clips)) if (c) this.actions[k] = this.mixer.clipAction(c);
     // No idle clip (Meshy rigs only come with Walking/Running): hold the first frame of the walk.
-    const walk = find("walk") || this.clips.run;
-    if (!this.actions.idle && walk) {
-      const hold = this.mixer.clipAction(walk.clone());
-      hold.timeScale = 0;
-      this.actions.idle = hold;
+    add("idle", anim.idle || (anim.walk && anim.walk.clone()), anim.idle ? 1 : 0);
+    add("run", anim.run);
+    add("legs", anim.legsRun);
+    for (const [kind, a] of Object.entries(anim.attacks)) {
+      add(kind, a.full);
+      add(`${kind}_up`, a.upper);
+      for (const k of [kind, `${kind}_up`]) if (this.acts[k]) { this.acts[k].setLoop(THREE.LoopOnce); this.acts[k].clampWhenFinished = true; }
     }
-    if (this.actions.attack) { this.actions.attack.setLoop(THREE.LoopOnce); this.actions.attack.clampWhenFinished = false; }
+    this.weights = {};
+    for (const k in this.acts) this.weights[k] = 0;
+    this.atk = null;
     // No clips at all (e.g. Meshy's Smart Rig for spiders and other creatures): sway the bones in code.
     if (!gltf.animations.length) {
       this.wiggle = [];
       model.traverse((o) => { if (o.isBone && o.parent?.isBone) this.wiggle.push({ b: o, x: o.rotation.x, z: o.rotation.z, ph: this.wiggle.length * 0.9 }); });
     }
-    this.current = null;
-    this.play("idle");
     // Measure the posed, skinned model (not the raw mesh): Meshy rigs can sit under a 0.01-scaled
     // armature, and the rest pose can differ from the idle pose. Measured once per model file.
     if (!gltf.userData.fit) {
@@ -1084,6 +1199,8 @@ export class Avatar {
       if (anchorY !== undefined) fit.anchorY = anchorY;
       gltf.userData.fit = fit;
     }
+    // Measured above in the rest pose (every clip still at zero weight); now stand idle.
+    if (this.acts.idle) { this.weights.idle = 1; this.acts.idle.setEffectiveWeight(1); }
     const { h, minY, anchorY } = gltf.userData.fit;
     const s = this.height / h;
     model.scale.setScalar(s);
@@ -1132,30 +1249,62 @@ export class Avatar {
     return head.getWorldPosition(new THREE.Vector3());
   }
 
-  play(name) {
-    if (!this.actions || this.current === name || !this.actions[name]) return;
-    const next = this.actions[name];
-    next.reset().fadeIn(0.15).play();
-    if (this.current && this.actions[this.current]) this.actions[this.current].fadeOut(0.15);
-    this.current = name;
+  // Swing at something. `kind` is "attack" (basic hit) or "skill" (a big move; falls back to the
+  // attack clip); `move` names the ability or boss attack (e.g. "whirlwind_cut", "slam") so a clip
+  // with that name plays for it. The blow visibly lands `hitIn` seconds from now, so wind-ups line
+  // up with the game's warnings and the moment damage happens.
+  attack(kind = "attack", hitIn = 0.15, move = kind) {
+    hitIn = Math.max(0.05, hitIn);
+    const A = this.anim?.attacks;
+    const named = A && (A[move] ? move : A[this.anim.alias[move]] ? this.anim.alias[move] : null);
+    let clip = !A ? null : named || (A[kind] ? kind : A.attack ? "attack" : A.skill ? "skill" : null);
+    // GLBs with a second basic attack (Attack_Alt): pick one of the two at random so repeated
+    // swings don't all look the same. Named moves (slam, lunge, ...) are left alone.
+    if (clip === "attack" && A.attack_alt && Math.random() < 0.5) clip = "attack_alt";
+    if (!clip) {
+      // Built-in models and rigs without an attack clip: start the 0.3s swing so its strike
+      // (about 0.12s in) lands on the hit.
+      this.swingDelay = Math.max(0, hitIn - 0.12);
+      if (!this.swingDelay) this.swingT = 0.3;
+      return;
+    }
+    const { full, strike } = A[clip];
+    // Speed the clip up or slow it down so the strike lands on time. If it would need to go
+    // faster than that, skip into the wind-up; if slower, hold the opening pose for a moment.
+    const speed = THREE.MathUtils.clamp(strike / hitIn, ...ATTACK_SPEED);
+    const start = Math.max(0, strike - hitIn * speed);
+    const delay = Math.max(0, hitIn - (strike - start) / speed);
+    const recover = Math.min(MAX_RECOVER, (full.duration - strike) / speed);
+    for (const k of [clip, `${clip}_up`]) {
+      const a = this.acts[k];
+      if (!a) continue;
+      a.reset(); a.timeScale = speed; a.time = start; a.startAt(this.mixer.time + delay); a.play();
+    }
+    this.atk = { kind: clip, t: 0, end: hitIn + Math.max(0.15, recover) };
+    // Snap the blend in quickly for fast attacks so the strike still reads.
+    this.atkFade = Math.min(FADE, hitIn * 0.6);
   }
 
-  attack() {
-    this.swingT = 0.3;
-    const atk = this.actions?.attack;
-    if (!atk) return;
-    const fade = 0.12;
-    const from = this.glbAttack ? null : (this.current && this.actions[this.current]);
-    atk.reset();
-    atk.setLoop(THREE.LoopOnce, 1);
-    atk.clampWhenFinished = true;
-    atk.enabled = true;
-    atk.play();
-    if (from && from !== atk) from.crossFadeTo(atk, fade, false);
-    else atk.fadeIn(fade);
-    this.glbAttack = true;
-    // Hold through the clip, then crossfade back. The 0.3s lunge is only for rigs with no attack clip.
-    this.swingT = Math.max(0.35, atk.getClip().duration - fade);
+  // Blend clips by weight toward what the character is doing now.
+  blend(dt, moving) {
+    const A = this.acts, W = this.weights;
+    if (this.atk && (this.atk.t += dt) >= this.atk.end) this.atk = null;
+    const atk = this.atk && this.atk.t < this.atk.end - FADE ? this.atk.kind : null;
+    // Attacking on the move: legs keep running, the upper body swings.
+    const split = atk && moving && A.legs && A[`${atk}_up`];
+    const target = { idle: !moving && !atk ? 1 : 0, run: moving && !atk ? 1 : 0, legs: split ? 1 : 0 };
+    if (atk) { target[atk] = split ? 0 : 1; target[`${atk}_up`] = split ? 1 : 0; }
+    // Fall back to the walk/run when there's no idle, and keep something on screen when there's no run.
+    if (!A.idle && target.idle) target.run = 1;
+    if (!A.run && target.run) target.idle = 1;
+    const fade = atk && this.atk.t < this.atkFade ? this.atkFade : FADE;
+    for (const k in A) {
+      const goal = target[k] ?? 0, step = dt / fade;
+      W[k] = goal > W[k] ? Math.min(goal, W[k] + step) : Math.max(goal, W[k] - step);
+      A[k].setEffectiveWeight(W[k]);
+    }
+    // Keep the legs-only run in step with the full run.
+    if (A.legs && A.run) A.legs.time = A.run.time;
   }
 
   flash(color = 0xffffff, t = 0.12) { this.flashT = t; this.flashColor = color; }
@@ -1163,30 +1312,17 @@ export class Avatar {
   update(dt, moving) {
     this.time += dt;
     const t = this.time;
+    if (this.swingDelay > 0 && (this.swingDelay -= dt) <= 0) this.swingT = 0.3;
     if (this.mixer) {
+      this.blend(dt, moving);
       this.mixer.update(dt);
       if (this.hover) this.body.position.y = this._floorY + this.height * this.hover + Math.sin(t * 1.5) * this.height * 0.04;
-      if (this.glbAttack && this.swingT <= 0) {
-        this.glbAttack = false;
-        const atk = this.actions?.attack;
-        const name = moving ? "run" : "idle";
-        const next = this.actions?.[name];
-        const fade = 0.18;
-        if (next) {
-          next.enabled = true;
-          next.paused = false;
-          next.play();
-          if (atk && atk !== next) atk.crossFadeTo(next, fade, false);
-          else next.fadeIn(fade);
-          this.current = name;
-        } else if (atk) atk.fadeOut(fade);
-      } else if (!this.glbAttack && this.swingT <= 0) this.play(moving ? "run" : "idle");
       if (this.wiggle) {
         const amp = moving ? 0.22 : 0.05, sp = moving ? 13 : 2.5;
         for (const w of this.wiggle) { w.b.rotation.x = w.x + Math.sin(t * sp + w.ph) * amp; w.b.rotation.z = w.z + Math.cos(t * sp + w.ph) * amp * 0.5; }
       }
       // No attack clip: a quick forward lunge so attacks still read on screen.
-      if (!this.actions.attack) this.body.rotation.x = this.swingT > 0 ? Math.sin((1 - this.swingT / 0.3) * Math.PI) * 0.35 : 0;
+      if (!Object.keys(this.anim.attacks).length) this.body.rotation.x = this.swingT > 0 ? Math.sin((1 - this.swingT / 0.3) * Math.PI) * 0.35 : 0;
     } else if (this.parts) {
       const p = this.parts;
       this.walk += ((moving ? 1 : 0) - this.walk) * Math.min(1, dt * 8);
