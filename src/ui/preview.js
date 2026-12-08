@@ -53,7 +53,8 @@ export class HeroPreview {
     }
     if (this.drag === null && performance.now() - (this.lastDrag || 0) > 1500) this.spin += dt * 0.5;
     this.avatar.root.rotation.y = this.spin;
-    if ((this.attackT -= dt) <= 0) { this.avatar.attack(); this.attackT = 3; }
+    // Show off the basic attack and the big move in turn.
+    if ((this.attackT -= dt) <= 0) { this.avatar.attack((this.shown = !this.shown) ? "attack" : "skill", 0.35); this.attackT = 2.6; }
     this.avatar.update(dt, false);
     this.renderer.render(this.scene, this.camera);
     requestAnimationFrame(() => this.loop());

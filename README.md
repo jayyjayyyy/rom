@@ -123,7 +123,25 @@ Model keys: `player_samurai`, `player_mage`, `player_knight`, `player_deathknigh
 
 To see every model side by side, run `npm run dev` and open `/gallery.html` (add `?walk` to watch the walk cycle, or `?only=player_knight,boss_drake` to pick a few).
 
-Models are scaled to the right height automatically. Animation clips with **idle**, **run**/**walk** and **attack** in their names are played at the right times.
+Models are scaled to the right height automatically. Animation clips are picked by name:
+
+- **idle**: standing still (without one, the first frame of the walk is held)
+- **run** / **walk**: moving
+- **attack**: basic hits (also matches slash, punch, cast, shoot and similar)
+- **skill**: big moves such as slams, spells, charges and boss attacks (also matches heavy, slam, spin). Without one, the attack clip is used.
+
+Attack clips are sped up or slowed down so the blow lands exactly when the hit happens in the game (or when a boss's red warning ends). Attacking while running plays the attack on the upper body and keeps the legs running.
+
+### Adding attack animations from Meshy
+
+Meshy's Animation library has sword slashes, slams, spell casts and more. Animate your rigged character there, download the GLB, then copy the clips into the game's model with:
+
+```bash
+node tools/merge-clips.mjs --base public/models/player_knight.glb --out public/models/player_knight.glb \
+  --keep Walking,Running --add "knight_anim.glb#0=Attack" --add "knight_anim.glb#1=Skill" --retarget
+```
+
+`#0` is the first clip in the file (or use its name). `--retarget` is for clips made on a different Meshy rig of the same character: it copies the bone rotations and keeps this model's mesh, textures and file size. Then check it in `/gallery.html?attack` or `?skill`.
 
 ## Where things are
 

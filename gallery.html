@@ -16,7 +16,7 @@
 <div class="labels" id="labels"></div>
 <script type="module">
 // Dev tool: `npm run dev`, then open /gallery.html to see every model turning.
-// Add ?walk to see the walk cycle, ?attack to see attacks, ?only=key1,key2 to filter.
+// Add ?walk to see the walk cycle, ?attack or ?skill to see attacks (with ?walk: attacking on the move), ?only=key1,key2 to filter.
 import * as THREE from "three";
 import { Avatar, loadModels, MODEL_KEYS } from "./src/game/models.js";
 import { textures } from "./src/game/textures.js";
@@ -57,7 +57,7 @@ function frame() {
   cells.forEach((c, i) => {
     const x = (i % cols) * cw, y = Hh - (Math.floor(i / cols) + 1) * ch;
     c.av.root.rotation.y = q.has("front") ? 0.5 : t * 0.6;
-    if (q.has("attack") && (t % 1.2) < dt) c.av.attack();
+    if ((q.has("attack") || q.has("skill")) && (t % 1.6) < dt) c.av.attack(q.has("skill") ? "skill" : "attack", +(q.get("hit") || 0.35));
     c.av.update(dt, q.has("walk"));
     c.cam.aspect = cw / ch; c.cam.updateProjectionMatrix();
     renderer.setViewport(x, y, cw, ch); renderer.setScissor(x, y, cw, ch);

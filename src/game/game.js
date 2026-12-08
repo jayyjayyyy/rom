@@ -480,7 +480,7 @@ export class Game {
     // Face the target for a moment (not permanently), so running while attacking stays smooth.
     p.aim = dir; p.aimT = basic ? 0.22 : 0.35;
     if (!this.isMoving()) p.face = dir;
-    p.avatar.attack();
+    p.avatar.attack(basic ? "attack" : "skill", basic ? 0.18 : 0.25);
     let effects = a.effects;
     if (basic && ch.classId === "archer" && p.stillT >= STEADY_TIME) {
       // Steady Aim: stand still briefly and your next arrow is a heavy, piercing shot.
@@ -697,7 +697,7 @@ export class Game {
     e.avatar.root.rotation.y = Math.atan2(dx, dz);
     if (l > e.r + t.r + 0.6) { this.level.move(e.pos, (dx / l) * speed * dt, (dz / l) * speed * dt, e.r); return true; }
     if (e.cd <= 0) {
-      e.cd = 0.9; e.avatar.attack();
+      e.cd = 0.9; e.avatar.attack("attack", 0.2);
       t.hp -= e.atk * 1.5; t.aggro = true; t.avatar.flash(0xff6ad5, 0.12);
       this.ui.floater(t.pos, Math.round(e.atk * 1.5), "dmg", t.def.height);
       if (t.hp <= 0) this.killEnemy(t);
@@ -1040,9 +1040,9 @@ export class Game {
         e.avatar.root.rotation.y = Math.atan2(dx, dz);
         return true;
       }
-      if (ally) { if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack(); } return false; }
+      if (ally) { if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack("attack", 0.35); } return false; }
       if (d > def.range + e.r) return this.chase(e, dt, speed, d);
-      if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack(); }
+      if (e.cd <= 0) { e.state = "windup"; e.t = 0.35; e.cd = def.cd; e.avatar.attack("attack", 0.35); }
       return false;
     }
     if (def.ai === "bomber") {
@@ -1075,7 +1075,7 @@ export class Game {
         this.level.move(e.pos, (dx / d) * speed * dt, (dz / d) * speed * dt, e.r);
       }
       if (e.cd <= 0) {
-        e.cd = def.cd; e.avatar.attack();
+        e.cd = def.cd; e.avatar.attack("attack", 0.2);
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z;
         this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: dx / d, dz: dz / d, speed: 10, range: 14, dmg: e.atk, size: 0.35, color: 0x6aff8a });
       }
@@ -1099,7 +1099,7 @@ export class Game {
         e.cd = def.cd; e.state = "aim"; e.t = def.aim;
         e.adir = { x: (p.pos.x - e.pos.x) / d, z: (p.pos.z - e.pos.z) / d };
         this.fx.lineTelegraph(e.pos, e.adir.x, e.adir.z, 13, 0.45, def.aim, 0xffd070);
-        this.later(def.aim - 0.25, () => !e.dying && e.avatar.attack());
+        e.avatar.attack("attack", def.aim);
       }
       return moved;
     }
@@ -1119,7 +1119,7 @@ export class Game {
       if (e.cd <= 0 && (d < def.range - 0.3 || allyNear)) {
         e.state = "windup"; e.t = def.windup; e.cd = def.cd;
         this.fx.telegraph(e.pos, def.range, def.windup);
-        this.later(def.windup - 0.3, () => !e.dying && e.avatar.attack());
+        e.avatar.attack("attack", def.windup);
         return false;
       }
       if (d > def.range - 0.5) return this.chase(e, dt, speed, d);
@@ -1147,11 +1147,12 @@ export class Game {
         e.ldir = { x: (p.pos.x - e.pos.x) / d, z: (p.pos.z - e.pos.z) / d };
         this.fx.lineTelegraph(e.pos, e.ldir.x, e.ldir.z, 7, e.r * 2 + 0.4, 0.45, 0xb050ff);
         e.avatar.flash(0xb050ff, 0.45);
+        e.avatar.attack("skill", 0.55);
         return false;
       }
       if (d > def.range + e.r) return this.chase(e, dt, speed, d);
       e.swing = (e.swing ?? 0) - dt;
-      if (e.swing <= 0) { e.state = "windup"; e.t = 0.3; e.swing = 1.1; e.avatar.attack(); }
+      if (e.swing <= 0) { e.state = "windup"; e.t = 0.3; e.swing = 1.1; e.avatar.attack("attack", 0.3); }
       return false;
     }
     return false;
@@ -1189,7 +1190,7 @@ export class Game {
       }
       case "melee_chase": {
         e.t -= dt;
-        if (d < e.r + 2.2 || e.t <= 0) { e.state = "melee_wind"; e.t = 0.5; e.avatar.attack(); this.fx.telegraph(e.pos, e.r + 2.8, 0.5); }
+        if (d < e.r + 2.2 || e.t <= 0) { e.state = "melee_wind"; e.t = 0.5; e.avatar.attack("attack", 0.5); this.fx.telegraph(e.pos, e.r + 2.8, 0.5); }
         return this.chase(e, dt, speed * 1.1, d);
       }
       case "melee_wind": {
@@ -1272,7 +1273,7 @@ export class Game {
             for (let i = 0; i < 12; i++) this.level.move(p.pos, (tx - p.pos.x) / (12 - i), (tz - p.pos.z) / (12 - i), p.r);
             this.fx.beam(e.pos, p.pos, 0xd8c8b0);
             this.ui.toast("Hooked!");
-            e.state = "slam_wind"; e.t = 0.85; this.later(0.55, () => !e.dying && e.avatar.attack()); this.fx.telegraph(e.pos, 5, 0.85);
+            e.state = "slam_wind"; e.t = 0.85; e.avatar.attack("skill", 0.85); this.fx.telegraph(e.pos, 5, 0.85);
           } else { e.state = "chase"; e.actionCd = pace; }
         }
         return false;
@@ -1291,7 +1292,7 @@ export class Game {
           this.fx.beam(e.pos, p.pos, 0xd8e0f0); this.fx.sparks(V(p.pos.x, p.pos.z), 0xc0c8d8, 12, 6); this.shake = 0.3;
           this.hurtPlayer(e.atk * 0.5, e);
           this.ui.toast("Chained! The Warden drags you in.");
-          e.state = "slam_wind"; e.t = 0.9; this.later(0.6, () => !e.dying && e.avatar.attack()); this.fx.telegraph(e.pos, 5, 0.9);
+          e.state = "slam_wind"; e.t = 0.9; e.avatar.attack("skill", 0.9); this.fx.telegraph(e.pos, 5, 0.9);
         }
         return false;
       }
@@ -1331,7 +1332,7 @@ export class Game {
     const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
     switch (pat) {
       case "melee": e.state = "melee_chase"; e.t = 2; break;
-      case "slam": e.state = "slam_wind"; e.t = 1.05; e.avatar.attack(); this.fx.telegraph(e.pos, boss ? 5 : 4, 1.05); break;
+      case "slam": e.state = "slam_wind"; e.t = 1.05; e.avatar.attack("skill", 1.05); this.fx.telegraph(e.pos, boss ? 5 : 4, 1.05); break;
       case "charge": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
         e.cdir = { x: dx / l, z: dz / l };
@@ -1340,7 +1341,7 @@ export class Game {
         break;
       }
       case "volley": {
-        e.avatar.attack();
+        e.avatar.attack("skill", 0.2);
         const waves = boss ? 2 : 1;
         for (let w = 0; w < waves; w++) this.later(w * 0.45, () => {
           if (e.dying) return;
@@ -1355,14 +1356,14 @@ export class Game {
         e.state = "chase"; e.actionCd = pace + 0.4;
         break;
       }
-      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); break;
-      case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); break;
+      case "nova": e.frost = false; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3); this.fx.telegraph(e.pos, 7.5, 1.3, 0x8a5aff); break;
+      case "frost_nova": e.frost = true; e.state = "nova_wind"; e.t = 1.3; e.avatar.attack("skill", 1.3); this.fx.telegraph(e.pos, 7.5, 1.3, 0x9ae8ff); break;
       case "hook": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
         e.cdir = { x: dx / l, z: dz / l };
         e.state = "hook_wind"; e.t = 0.8;
         this.fx.lineTelegraph(e.pos, e.cdir.x, e.cdir.z, 12, 1.4, 0.8, 0xd8a060);
-        this.later(0.5, () => !e.dying && e.avatar.attack());
+        e.avatar.attack("skill", 0.8);
         break;
       }
       case "frost_lines": {
@@ -1373,7 +1374,7 @@ export class Game {
           e.lines.push(a);
           this.fx.lineTelegraph(e.pos, Math.cos(a), Math.sin(a), 13, 1.6, 1.0, 0x6ac8ff);
         }
-        e.state = "lines_wind"; e.t = 1.0; e.avatar.attack();
+        e.state = "lines_wind"; e.t = 1.0; e.avatar.attack("skill", 1.0);
         break;
       }
       case "poison_pools": {
@@ -1384,12 +1385,12 @@ export class Game {
           const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
           this.later(i * 0.2, () => this.spawnZone({ owner: "enemy", pos, radius: 2.1, delay: 1.0, ticks: 7, interval: 0.5, dmg: e.atk * 0.3, status: {}, color: 0x8aff3a }));
         }
-        e.avatar.attack();
+        e.avatar.attack("skill", 0.3);
         e.state = "chase"; e.actionCd = pace + 0.6;
         break;
       }
       case "spit": {
-        e.avatar.attack();
+        e.avatar.attack("attack", 0.2);
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx), k = e.enraged ? 4 : 3;
         for (let i = -k; i <= k; i++) { const a = base + i * 0.16; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 9, range: 16, dmg: e.atk * 0.6, size: 0.4, color: 0x9aff4a }); }
         e.state = "chase"; e.actionCd = pace;
@@ -1398,7 +1399,7 @@ export class Game {
       case "breath": {
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
         e.cdir = { x: dx / l, z: dz / l };
-        e.state = "breath_wind"; e.t = 0.9; e.avatar.attack();
+        e.state = "breath_wind"; e.t = 0.9; e.avatar.attack("skill", 0.9);
         this.fx.coneTelegraph(e.pos, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0.9);
         break;
       }
@@ -1410,7 +1411,7 @@ export class Game {
           const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
           this.later(i * 0.25, () => this.spawnZone({ owner: "enemy", pos, radius: 2.2, delay: 1.2, ticks: 1, dmg: e.atk * 1.3, status: {}, color: 0xff5a1a }));
         }
-        e.avatar.attack();
+        e.avatar.attack("skill", 0.4);
         e.state = "chase"; e.actionCd = pace + 0.8;
         break;
       }
@@ -1420,7 +1421,7 @@ export class Game {
         this.fx.ring(e.pos, 2, 0xff2a2a, 0.35); this.fx.sparks(V(e.pos.x, e.pos.z), 0x2a0a10, 14, 5);
         if (this.level.fits(bx, bz, e.r)) e.pos.set(bx, 0, bz);
         this.fx.ring(e.pos, 2, 0xff2a2a, 0.35);
-        e.state = "melee_wind"; e.t = 0.65; e.avatar.attack(); this.fx.telegraph(e.pos, e.r + 2.8, 0.65);
+        e.state = "melee_wind"; e.t = 0.65; e.avatar.attack("attack", 0.65); this.fx.telegraph(e.pos, e.r + 2.8, 0.65);
         break;
       }
       case "spin": e.state = "spin"; e.t = 1.8; e.tick = 0.3; break;
@@ -1428,11 +1429,11 @@ export class Game {
         e.state = "pull_wind"; e.t = 0.9; e.beamT = 0;
         e.avatar.flash(0x9aa4b8, 0.9);
         this.ui.toast("The Warden readies its chain. Dodge!");
-        this.later(0.55, () => !e.dying && e.avatar.attack());
+        e.avatar.attack("skill", 0.9);
         break;
       }
       case "web": {
-        e.avatar.attack();
+        e.avatar.attack("attack", 0.2);
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
         for (let i = -2; i <= 2; i++) { const a = base + i * 0.22; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 10, range: 16, dmg: e.atk * 0.5, size: 0.4, color: 0xe8e0f0, slowPlayer: 2.5 }); }
         e.state = "chase"; e.actionCd = pace;
@@ -1450,7 +1451,7 @@ export class Game {
           if (this.level.isWall(pos.x, pos.z)) continue;
           const s = this.spawnMob(type, pos, { summoned: true }); this.fx.ring(pos, 1.3, 0xb070ff, 0.5); s.aggro = true;
         }
-        e.avatar.attack();
+        e.avatar.attack("skill", 0.4);
         e.state = "chase"; e.actionCd = pace;
       }
     }
