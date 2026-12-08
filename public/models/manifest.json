@@ -50,7 +50,17 @@
     "gaoler_hook": "weapons/gaoler_hook.glb",
     "lich_staff": "weapons/lich_staff.glb",
     "plague_staff": "weapons/plague_staff.glb",
-    "warhammer": "weapons/warhammer.glb"
+    "warhammer": "weapons/warhammer.glb",
+    "fallen_blade": "weapons/fallen_blade.glb",
+    "revenant_blade": "weapons/revenant_blade.glb",
+    "brute_hammer": "weapons/brute_hammer.glb",
+    "ogre_weapon": "weapons/ogre_weapon.glb",
+    "warchief_axe": "weapons/warchief_axe.glb",
+    "goblin_club": "weapons/goblin_club.glb",
+    "skeleton_sword": "weapons/skeleton_sword.glb",
+    "skeleton_shield": "weapons/skeleton_shield.glb",
+    "sentinel_towershield": "weapons/sentinel_towershield.glb",
+    "trader_lantern": "weapons/trader_lantern.glb"
   },
   "held": {
     "player_samurai": [{ "bone": "mixamorigRightHand", "weapon": "katana", "rot": [0, 0, -1.5707963267948966] }],
@@ -65,6 +75,18 @@
     "boss_gaoler": [{ "bone": "RightHand", "weapon": "gaoler_hook", "rot": [1.5707963267948966, 0, 0] }],
     "boss_lichlord": [{ "bone": "RightHand", "weapon": "lich_staff", "rot": [1.5707963267948966, 0, 0] }],
     "boss_plaguemother": [{ "bone": "RightHand", "weapon": "plague_staff", "rot": [1.5707963267948966, 0, 0] }],
-    "boss_warden": [{ "bone": "mixamorigRightHand", "weapon": "warhammer", "rot": [0, 0, -1.5707963267948966] }]
+    "boss_warden": [{ "bone": "mixamorigRightHand", "weapon": "warhammer", "rot": [0, 0, -1.5707963267948966] }],
+    "boss_fallen": [{ "bone": "RightHand", "weapon": "fallen_blade", "rot": [1.5707963267948966, 0, 0] }],
+    "boss_revenant": [{ "bone": "RightHand", "weapon": "revenant_blade", "rot": [1.5707963267948966, 0, 0] }],
+    "miniboss_brute": [{ "bone": "RightHand", "weapon": "brute_hammer", "rot": [1.5707963267948966, 0, 0] }],
+    "ogre": [{ "bone": "RightHand", "weapon": "ogre_weapon", "rot": [1.5707963267948966, 0, 0] }],
+    "miniboss_warchief": [{ "bone": "RightHand", "weapon": "warchief_axe", "rot": [1.5707963267948966, 0, 0] }],
+    "goblin": [{ "bone": "RightHand", "weapon": "goblin_club", "rot": [1.5707963267948966, 0, 0] }],
+    "skeleton": [
+      { "bone": "RightHand", "weapon": "skeleton_sword", "rot": [1.5707963267948966, 0, 0] },
+      { "bone": "LeftHand", "weapon": "skeleton_shield", "rot": [1.5707963267948966, 0, 0] }
+    ],
+    "sentinel": [{ "bone": "LeftHand", "weapon": "sentinel_towershield", "rot": [-1.5707963267948966, 0, 0] }],
+    "trader": [{ "bone": "RightHand", "weapon": "trader_lantern", "rot": [1.5707963267948966, 0, 0] }]
   }
 }
