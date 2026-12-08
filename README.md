@@ -5,7 +5,7 @@ A 3D dungeon crawler for Android and iPhone. Pick a class, fight down through ra
 It runs three ways from the same code:
 
 - **Android app:** a standalone APK. Everything is built in, so it plays offline. Every push to `main` builds a fresh APK automatically.
-- **iPhone / iPad app:** the same game as a native iOS app, built on a GitHub-hosted Mac on every push to `main` and delivered through TestFlight once your Apple account is hooked up.
+- **iPhone / iPad app:** the same game as a native iOS app, built on a GitHub-hosted Mac on every push to `main`. Download the `.ipa` from Releases to sideload, or get it through TestFlight once your Apple account is hooked up.
 - **Web version:** plays in any browser on phone or computer, and can be installed to the home screen (it works offline after the first visit).
 
 Built with Three.js (3D), Vite (bundling) and Capacitor (Android and iOS apps).
@@ -20,11 +20,21 @@ New builds install over the old one and keep your save. The build takes about 5 
 
 ## Get the iPhone app
 
-Apple only installs apps that come through TestFlight or the App Store, so this needs a paid Apple Developer account. No Mac is needed: GitHub builds and signs the app on one of its Macs.
+Every push to `main` builds the iPhone app on one of GitHub's Macs (no Mac needed) and posts it on the same Releases page as the Android APK. There are two ways onto an iPhone:
 
-Until the setup below is done, every push still compiles the iOS app (the **iOS** workflow under **Actions**) to check it builds; it just isn't sent to your phone.
+**Option A: download and sideload (free)**
 
-**One-time setup**
+1. Open **github.com/jayyjayyyy/rom/releases**, open **Latest iOS build** and download **AshenDepths.ipa** (on a computer).
+2. Install it with **AltStore** (altstore.io) or **Sideloadly** (sideloadly.io): plug in your iPhone, drop in the `.ipa`, sign in with your Apple ID.
+3. On the iPhone, trust it under **Settings → General → VPN & Device Management**, and turn on **Developer Mode** if iOS asks (Settings → Privacy & Security).
+
+Apple doesn't let iPhones install a downloaded app directly the way Android does, so a sideloading tool has to sign it with your Apple ID. With a free Apple ID the install lasts 7 days, then you re-install (AltStore can refresh it automatically); saves are kept as long as you install over the old one.
+
+**Option B: TestFlight (paid Apple Developer account)**
+
+Installs from Apple's TestFlight app, updates automatically after each push, and lasts 90 days per build. Until the setup below is done, the TestFlight step is skipped.
+
+**One-time setup for TestFlight**
 
 1. **Join the Apple Developer Program** at developer.apple.com/programs (paid yearly). Then note your **Team ID** under **Account → Membership details**.
 2. **Create the app record.** In appstoreconnect.apple.com go to **Apps → + → New App**: platform iOS, name **Ashen Depths**, bundle ID **com.jayyjayyyy.ashendepths** (if it isn't in the list, add it under developer.apple.com → **Identifiers → +** first), any SKU such as `ashendepths`.
