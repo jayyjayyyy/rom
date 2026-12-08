@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "test": "node tests/dungeon.test.mjs && node tests/progression.test.mjs && node tests/hazards.test.mjs && node tests/balance.test.mjs && node tests/runmods.test.mjs",
-    "android": "vite build && npx cap sync android && npx cap open android"
+    "android": "vite build && npx cap sync android && npx cap open android",
+    "ios": "vite build && npx cap sync ios && npx cap open ios"
   },
   "dependencies": {
     "@capacitor/core": "7.4.4",
@@ -20,6 +21,7 @@
     "@capacitor/android": "7.4.4",
     "@capacitor/assets": "3.0.5",
     "@capacitor/cli": "7.4.4",
+    "@capacitor/ios": "^7.4.4",
     "@gltf-transform/core": "4.5.0",
     "@gltf-transform/extensions": "4.5.0",
     "vite": "8.4.1"

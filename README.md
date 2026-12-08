@@ -1,13 +1,14 @@
 # Ashen Depths
 
-A 3D dungeon crawler for Android. Pick a class, fight down through randomly built floors, level up, spend skill points, and rest at the bonfire every 5th floor.
+A 3D dungeon crawler for Android and iPhone. Pick a class, fight down through randomly built floors, level up, spend skill points, and rest at the bonfire every 5th floor.
 
-It runs two ways from the same code:
+It runs three ways from the same code:
 
 - **Android app:** a standalone APK. Everything is built in, so it plays offline. Every push to `main` builds a fresh APK automatically.
+- **iPhone / iPad app:** the same game as a native iOS app, built on a GitHub-hosted Mac on every push to `main` and delivered through TestFlight once your Apple account is hooked up.
 - **Web version:** plays in any browser on phone or computer, and can be installed to the home screen (it works offline after the first visit).
 
-Built with Three.js (3D), Vite (bundling) and Capacitor (Android app).
+Built with Three.js (3D), Vite (bundling) and Capacitor (Android and iOS apps).
 
 ## Get the Android app
 
@@ -16,6 +17,30 @@ Built with Three.js (3D), Vite (bundling) and Capacitor (Android app).
 3. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
 
 New builds install over the old one and keep your save. The build takes about 5 minutes after each push; you can watch it under the repo's **Actions** tab.
+
+## Get the iPhone app
+
+Apple only installs apps that come through TestFlight or the App Store, so this needs a paid Apple Developer account. No Mac is needed: GitHub builds and signs the app on one of its Macs.
+
+Until the setup below is done, every push still compiles the iOS app (the **iOS** workflow under **Actions**) to check it builds; it just isn't sent to your phone.
+
+**One-time setup**
+
+1. **Join the Apple Developer Program** at developer.apple.com/programs (paid yearly). Then note your **Team ID** under **Account → Membership details**.
+2. **Create the app record.** In appstoreconnect.apple.com go to **Apps → + → New App**: platform iOS, name **Ashen Depths**, bundle ID **com.jayyjayyyy.ashendepths** (if it isn't in the list, add it under developer.apple.com → **Identifiers → +** first), any SKU such as `ashendepths`.
+3. **Make an API key.** In App Store Connect open **Users and Access → Integrations → App Store Connect API**, create a key with the **Admin** role (it needs that to create the signing certificate), and download the `.p8` file. You can only download it once. Note the **Key ID** and the **Issuer ID** shown above the list.
+4. **Add four secrets** in the GitHub repo under **Settings → Secrets and variables → Actions → New repository secret**:
+   - `APPLE_TEAM_ID`: your Team ID
+   - `APP_STORE_CONNECT_KEY_ID`: the Key ID
+   - `APP_STORE_CONNECT_ISSUER_ID`: the Issuer ID
+   - `APP_STORE_CONNECT_KEY`: open the `.p8` file in a text editor and paste all of it, including the `BEGIN`/`END` lines
+5. Under **Actions**, open **iOS** and press **Run workflow** (or just push to `main`).
+
+**Installing on your iPhone**
+
+After a build uploads, Apple takes about 10–30 minutes to process it. Then in App Store Connect open the app → **TestFlight**, add yourself under **Internal Testing**, and install Apple's **TestFlight** app on your iPhone. Ashen Depths shows up there; tap **Install**. Every later push to `main` arrives as an update in TestFlight, and saves carry over. TestFlight builds expire after 90 days, so a fresh push now and then keeps it playable.
+
+To put it on the App Store later, pick a TestFlight build in App Store Connect, fill in the store listing (screenshots, description, privacy) and submit it for review.
 
 ## Play the web version
 
@@ -109,6 +134,17 @@ npm run android
 That builds the game, copies it into `android/` and opens Android Studio. Press **Run** with your phone plugged in (USB debugging on) or an emulator. The app runs full screen in landscape.
 
 For a file you can install or upload: **Build → Generate Signed App Bundle / APK** in Android Studio.
+
+## Build the iOS app yourself
+
+Only needed if you have a Mac and want to run it from Xcode (GitHub already builds it for you). Needs Xcode 16 or newer.
+
+```bash
+npm install
+npm run ios
+```
+
+That builds the game, copies it into `ios/` and opens Xcode. Pick your team under **Signing & Capabilities**, plug in your iPhone (or pick a simulator) and press **Run**. The app runs full screen in landscape.
 
 ## Adding your Meshy models
 
