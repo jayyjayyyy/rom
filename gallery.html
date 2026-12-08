@@ -25,7 +25,10 @@ await loadModels();
 const q = new URLSearchParams(location.search);
 const keys = q.get("only") ? q.get("only").split(",") : MODEL_KEYS;
 const H = { boss_warden: 4, boss_lichlord: 3.6, boss_goblinking: 3.4, boss_drake: 3.6, boss_spiderqueen: 2.4, boss_fallen: 3.8, boss_colossus: 4.6,
-  miniboss_brute: 3, miniboss_warchief: 2.3, miniboss_matriarch: 2.2, skeleton: 1.8, goblin: 1.2, imp: 1.0, lich: 2.0, spider: 0.8, wolf: 1.1, ghoul: 1.6, trader: 1.9 };
+  miniboss_brute: 3, miniboss_warchief: 2.3, miniboss_matriarch: 2.2, skeleton: 1.8, goblin: 1.2, imp: 1.0, lich: 2.0, spider: 0.8, wolf: 1.1, ghoul: 1.6, trader: 1.9,
+  boss_gaoler: 4, boss_plaguemother: 3.6, boss_revenant: 3.8,
+  archer: 1.75, ogre: 2.4, bonehound: 1.1, emberwisp: 1.0, sentinel: 1.6, gravemoth: 0.9,
+  dragon: 1.8, cerberus: 1.5, kingcobra: 1.6 };
 const cols = Math.ceil(Math.sqrt(keys.length * 1.8)), rows = Math.ceil(keys.length / cols);
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("c"), antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -43,9 +46,21 @@ const cells = keys.map((key) => {
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
   const h = H[key] || 1.85;
   const av = new Avatar(key, h); scene.add(av.root);
-  const cam = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
-  const d = h * 2.1 + 1; cam.position.set(0, h * 0.75 + 0.6, d); cam.lookAt(0, h * 0.5, 0);
+  const bb = new THREE.Box3().setFromObject(av.body);
+  const size = bb.getSize(new THREE.Vector3());
+  const centerY = (bb.max.y + Math.max(0, bb.min.y)) * 0.5;
+  // Fit the widest part too, so spiders, moths and toads aren't cropped.
+  const span = Math.max(size.y, size.x * 1.05, size.z * 0.75, 0.7);
+  const dist = span * 2.15;
+  const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 80);
+  cam.position.set(span * 0.04, centerY + span * 0.04, dist);
+  cam.lookAt(0, centerY * 0.96, 0);
   const lab = document.createElement("div"); lab.textContent = key; labels.appendChild(lab);
+  if (q.has("stats")) {
+    let tris = 0, draws = 0;
+    av.root.traverse((o) => { if (o.isMesh && o.geometry) { draws++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
+    lab.textContent = `${key} ${Math.round(tris)}t/${draws}d`;
+  }
   return { key, scene, av, cam };
 });
 const clock = new THREE.Clock();

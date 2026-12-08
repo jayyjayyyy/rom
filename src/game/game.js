@@ -1661,9 +1661,11 @@ export class Game {
         if (e.t <= 0) {
           const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, l = Math.hypot(dx, dz) || 1;
           const ang = Math.acos(Math.max(-1, Math.min(1, (dx * e.cdir.x + dz * e.cdir.z) / l)));
-          this.fx.arc(e.pos, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0xff7a1a);
+          const mouth = e.avatar.mouth?.();
+          const from = mouth || e.pos;
+          this.fx.arc(from, Math.atan2(-e.cdir.z, e.cdir.x), 10, 70, 0xff7a1a, mouth ? mouth.y : 0.9);
           bossSound("fire_breath", e);
-          this.fx.sparks(V(e.pos.x + e.cdir.x * 4, e.pos.z + e.cdir.z * 4), 0xff7a1a, 18, 8);
+          this.fx.sparks(mouth || V(e.pos.x + e.cdir.x * 4, e.pos.z + e.cdir.z * 4), 0xff7a1a, 18, 8);
           if (l < 10 + p.r && ang < THREE.MathUtils.degToRad(37)) this.hurtPlayer(e.atk * 1.5, e);
           this.hurtAlliesNear(V(e.pos.x + e.cdir.x * 5, e.pos.z + e.cdir.z * 5), 4.5, e.atk * 1.5);
           e.state = "chase"; e.actionCd = pace;
@@ -1989,8 +1991,10 @@ export class Game {
         const ang = Math.atan2(target.pos.x - w.pos.x, target.pos.z - w.pos.z);
         w.avatar.root.rotation.y = ang;
         const fx = Math.sin(ang), fz = Math.cos(ang), half = (b.arc / 2) * Math.PI / 180;
-        this.fx.arc(w.pos, Math.atan2(-fz, fx), b.range, b.arc, 0xff7a1a);
-        this.fx.sparks(V(w.pos.x + fx * 1.5, w.pos.z + fz * 1.5), 0xffa040, 10, 7);
+        const mouth = w.avatar.mouth();
+        const from = mouth || w.pos;
+        this.fx.arc(from, Math.atan2(-fz, fx), b.range, b.arc, 0xff7a1a, mouth ? mouth.y : 0.9);
+        this.fx.sparks(mouth || V(w.pos.x + fx * 1.5, w.pos.z + fz * 1.5), 0xffa040, 10, 7);
         sfx.play("fire_breath", w.pos, { pitch: 1.25, vol: 0.6 });
         for (const e of this.enemies) {
           if (e.dying || e.asleep) continue;
@@ -2006,7 +2010,8 @@ export class Game {
       } else if (target && w.cd <= 0 && shoot) {
         w.cd = w.shootCd; w.avatar.attack();
         const dx = target.pos.x - w.pos.x, dz = target.pos.z - w.pos.z, l = Math.hypot(dx, dz) || 1;
-        this.spawnProjectile({ owner: "player", ally: true, pos: w.pos, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: w.shot || {} });
+        const mouth = w.avatar.mouth();
+        this.spawnProjectile({ owner: "player", ally: true, pos: mouth || w.pos, y: mouth?.y, dx: dx / l, dz: dz / l, speed: 14, range: w.ranged + 4, dmg: st.atk * w.dmg, size: 0.25, color: w.color, status: w.shot || {} });
       } else if (target && w.cd <= 0) {
         w.cd = w.atkCd || 0.7; w.avatar.attack();
         this.hitEnemy(target, st.atk * w.dmg, { ally: true });
@@ -2027,8 +2032,9 @@ export class Game {
   spawnProjectile(o) {
     const mesh = this.fx.projectileMesh(o.color, o.size);
     const pos = V(o.pos.x + o.dx * 0.6, o.pos.z + o.dz * 0.6);
-    mesh.position.set(pos.x, 1.1, pos.z);
-    this.projectiles.push({ ...o, pos, mesh, left: o.range, hit: new Set() });
+    const y = o.y || 1.1;
+    mesh.position.set(pos.x, y, pos.z);
+    this.projectiles.push({ ...o, pos, y, mesh, left: o.range, hit: new Set() });
   }
 
   updateProjectiles(dt) {
@@ -2037,7 +2043,7 @@ export class Game {
       const pr = this.projectiles[i];
       const step = pr.speed * dt;
       pr.pos.x += pr.dx * step; pr.pos.z += pr.dz * step; pr.left -= step;
-      pr.mesh.position.set(pr.pos.x, 1.1, pr.pos.z);
+      pr.mesh.position.set(pr.pos.x, pr.y || 1.1, pr.pos.z);
       let done = pr.left <= 0 || this.level.isWall(pr.pos.x, pr.pos.z);
       if (!done && pr.owner === "player") {
         for (const e of this.enemies) {
