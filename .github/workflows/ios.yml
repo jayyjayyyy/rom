@@ -89,10 +89,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          { echo "Built from ${GITHUB_SHA::7} (build ${{ github.run_number }})."; echo; cat .github/release-notes/ios.md; } > "$RUNNER_TEMP/notes.md"
           gh release delete ios-latest --yes --cleanup-tag || true
           gh release create ios-latest AshenDepths.ipa \
             --title "Latest iOS build" \
-            --notes "Built from ${GITHUB_SHA::7} (build ${{ github.run_number }}). Unsigned: install it on your iPhone with AltStore or Sideloadly using your Apple ID (free accounts must re-install every 7 days). See README → Get the iPhone app." \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             --latest=false
 
       - name: Sign and upload to TestFlight
