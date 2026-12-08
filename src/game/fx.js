@@ -13,16 +13,92 @@ export class Fx {
 
   add(mesh, life, update) { this.scene.add(mesh); this.items.push({ mesh, life, max: life, update }); return mesh; }
 
-  arc(pos, angle, range, arcDeg, color, y = 0.9) {
+  arc(pos, angle, range, arcDeg, color, y = 0.9, life = 0.18, opacity = 0.55) {
     const arc = THREE.MathUtils.degToRad(Math.min(arcDeg, 359.9));
     const key = `${range}|${arcDeg}`;
     this.arcGeos ||= new Map();
     if (!this.arcGeos.has(key)) this.arcGeos.set(key, share(new THREE.RingGeometry(range * 0.35, range, 24, 1, -arc / 2, arc)));
     const geo = this.arcGeos.get(key);
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.rotation.x = -Math.PI / 2; m.rotation.z = angle; // angle measured from +x toward +z
     m.position.set(pos.x, y, pos.z);
-    this.add(m, 0.18, (it, k) => { m.material.opacity = 0.55 * k; m.scale.setScalar(1 + (1 - k) * 0.15); });
+    this.add(m, life, (it, k) => { m.material.opacity = opacity * k; m.scale.setScalar(1 + (1 - k) * 0.15); });
+  }
+
+  // A crescent stood up in front of the swing, tilted toward the overhead camera.
+  slash(pos, yaw, range, color, big = false) {
+    const arc = big ? Math.PI * 0.9 : Math.PI * 0.65;
+    const geo = new THREE.RingGeometry(range * (big ? 0.18 : 0.26), range * (big ? 1.08 : 0.92), 16, 1, -arc / 2, arc);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(pos.x, big ? 1.3 : 1.05, pos.z);
+    m.rotation.order = "YXZ";
+    m.rotation.y = yaw;
+    m.rotation.x = -0.95;
+    this.add(m, big ? 0.22 : 0.16, (it, k) => { mat.opacity = 0.72 * k; m.scale.setScalar(1 + (1 - k) * 0.2); });
+  }
+
+  // Bright disc where a blow lands, plus a white core. One shared disc, a material each.
+  impact(pos, color, big = false) {
+    this._impactGeo ||= share(new THREE.CircleGeometry(1, 16));
+    const burst = (c, size, life) => {
+      const mat = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      const m = new THREE.Mesh(this._impactGeo, mat);
+      m.position.set(pos.x, 1.15, pos.z);
+      m.rotation.x = -1.05;
+      this.add(m, life, (it, k) => { m.scale.setScalar(size * (0.3 + (1 - k) * 1.2)); mat.opacity = k; });
+    };
+    burst(0xfff6ea, big ? 0.72 : 0.48, 0.09);
+    burst(color, big ? 1.05 : 0.72, 0.14);
+  }
+
+  // Short ribbon behind each of this avatar's own weapons. A handful of segments, no lights.
+  weaponTrail(avatar, color, life, width = 0.11) {
+    const sockets = [];
+    avatar.body?.traverse((o) => { if (o.userData?.trail) sockets.push(o); });
+    if (!sockets.length) {
+      const hand = avatar.body?.getObjectByName("RightHand") || avatar.body?.getObjectByName("RightForeArm");
+      if (hand) sockets.push(hand);
+    }
+    for (const node of sockets.slice(0, 2)) this._ribbon(node, color, life, width);
+  }
+
+  _ribbon(node, color, life, width) {
+    const N = 7;
+    const pos = new Float32Array(N * 6);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const idx = [];
+    for (let i = 0; i < N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    geo.setIndex(idx);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    const hist = Array.from({ length: N }, () => new THREE.Vector3());
+    let count = 0;
+    const tip = new THREE.Vector3();
+    this.add(mesh, life, (it, k) => {
+      const len = node.userData.tip || (node.userData.trail ? 0.85 : 0.15);
+      tip.set(0, len, 0);
+      node.updateWorldMatrix(true, false);
+      node.localToWorld(tip);
+      hist[count % N].copy(tip);
+      count++;
+      const n = Math.min(count, N);
+      for (let i = 0; i < N; i++) {
+        const p = i < n ? hist[(count - n + i + N) % N] : tip;
+        const prev = i < n ? hist[(count - n + Math.max(0, i - 1) + N) % N] : p;
+        let dx = p.x - prev.x, dz = p.z - prev.z;
+        const l = Math.hypot(dx, dz) || 1;
+        dx /= l; dz /= l;
+        const w = width * (0.3 + 0.7 * (i / (N - 1))) * (i < n ? 1 : 0);
+        const o = i * 6;
+        pos[o] = p.x - dz * w; pos[o + 1] = p.y; pos[o + 2] = p.z + dx * w;
+        pos[o + 3] = p.x + dz * w; pos[o + 4] = p.y + width * 0.25; pos[o + 5] = p.z - dx * w;
+      }
+      geo.attributes.position.needsUpdate = true;
+      mat.opacity = 0.88 * Math.min(1, k * 1.5);
+    });
   }
 
   ring(pos, radius, color, life = 0.35) {

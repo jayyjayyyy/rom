@@ -4,6 +4,7 @@ import { CLASSES, JESTER_CARDS } from "../data/classes.js";
 import { RARITY, SUMMONS } from "../data/items.js";
 import { computeStats, xpToNext } from "../game/progression.js";
 import { CURSES, KINDLINGS, activeKindle } from "../game/runmods.js";
+import { abilitySvg } from "./icons.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -64,7 +65,7 @@ export class Hud {
     atk.addEventListener("pointerup", up); atk.addEventListener("pointercancel", up);
 
     document.querySelectorAll(".ability").forEach((b) => {
-      b.innerHTML = `<div class="cd"></div><span class="ic"></span><span class="nm"></span><span class="mpc"></span><div class="cdt"></div>`;
+      b.innerHTML = `<span class="face"><span class="rim"></span><span class="core"></span><span class="sweep"></span><span class="ic"></span><span class="flash"></span></span><span class="nm"></span><span class="mpc"></span><span class="cdt"></span>`;
       b.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         const id = g().char.slots[+b.dataset.slot];
@@ -164,19 +165,41 @@ export class Hud {
     const vig = this.el$("#vignette");
     this.put(vig, "low", ch.hp / st.hp < 0.3 && !game.player.dead, (on) => vig.classList.toggle("low", on));
 
-    this.abilityEls ||= [...document.querySelectorAll(".ability")].map((b) => ({ b, ic: b.querySelector(".ic"), nm: b.querySelector(".nm"), mpc: b.querySelector(".mpc"), cd: b.querySelector(".cd"), cdt: b.querySelector(".cdt") }));
+    const controls = this.el$("#controls");
+    const hero = CLASSES[ch.classId];
+    this.put(controls, "hero", ch.classId, () => {
+      controls.style.setProperty("--hero", "#" + hero.color.toString(16).padStart(6, "0"));
+      controls.style.setProperty("--accent", "#" + hero.accent.toString(16).padStart(6, "0"));
+    });
+    const sweep = (el, left, max) => {
+      const p = left > 0 && max > 0 ? Math.min(360, Math.ceil((left / max) * 36) * 10) : 0;
+      this.put(el, "p", p, (deg) => {
+        el.style.setProperty("--p", deg + "deg");
+        el.classList.toggle("cooling", deg > 0);
+      });
+      return p;
+    };
+    this.abilityEls ||= [...document.querySelectorAll(".ability")].map((b) => ({ b, ic: b.querySelector(".ic"), nm: b.querySelector(".nm"), mpc: b.querySelector(".mpc"), cdt: b.querySelector(".cdt") }));
     for (const a of this.abilityEls) {
       const s = game.abilityState(ch.slots[+a.b.dataset.slot]);
-      if (a.id !== s.id) { a.id = s.id; a.ic.textContent = s.icon; a.nm.textContent = s.name; a.mpc.textContent = s.mp ? `${s.mp} MP` : ""; }
-      const deg = s.cdLeft > 0 ? Math.ceil((s.cdLeft / s.cdMax) * 90) * 4 : 0; // 4° steps are plenty
-      if (a.deg !== deg) { a.deg = deg; a.cd.style.background = deg ? `conic-gradient(rgba(0,0,0,0.65) ${deg}deg, transparent 0)` : "none"; }
-      const secs = s.cdLeft > 0 ? Math.ceil(s.cdLeft) : "";
+      if (a.id !== s.id) { a.id = s.id; a.ic.innerHTML = abilitySvg(s.id); a.nm.textContent = s.name; a.mpc.textContent = s.mp ? `${s.mp} MP` : ""; }
+      sweep(a.b, s.cdLeft, s.cdMax);
+      const secs = s.cdLeft > 0.35 ? Math.ceil(s.cdLeft) : "";
       if (a.secs !== secs) { a.secs = secs; a.cdt.textContent = secs; }
       if (a.mpOk !== s.mpOk) { a.mpOk = s.mpOk; a.b.classList.toggle("nomp", !s.mpOk); }
+      this.put(a.b, "rdy", !!(s.mpOk && !(s.cdLeft > 0)), (on) => a.b.classList.toggle("ready", on));
     }
-    const basic = ABILITIES[CLASSES[ch.classId].basic];
+    const basicId = hero.basic;
+    const basic = ABILITIES[basicId];
     const atk = this.el$("#btn-attack");
-    if (atk.dataset.icon !== basic.icon) { atk.dataset.icon = basic.icon; atk.textContent = basic.icon; }
+    if (atk.dataset.ability !== basicId) {
+      atk.dataset.ability = basicId;
+      atk.querySelector(".ic").innerHTML = abilitySvg(basicId);
+      atk.setAttribute("aria-label", basic.name);
+    }
+    const bs = game.abilityState(basicId);
+    sweep(atk, bs.cdLeft, bs.cdMax);
+    this.put(atk, "rdy", !(bs.cdLeft > 0), (on) => atk.classList.toggle("ready", on));
     this.potionEls ||= [...document.querySelectorAll(".potion")].map((b) => ({ b, n: b.querySelector("b") }));
     for (const p of this.potionEls) {
       const n = ch.potions[p.b.dataset.potion];
