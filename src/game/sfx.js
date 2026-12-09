@@ -41,12 +41,13 @@ export const ABILITY_SFX = {
   juggled_dagger: "throw", knife_fan: "throw_fan", smoke_and_mirrors: "smoke", jack_in_the_box: "trap_set", wild_card: "card_flip", confetti_cannon: "confetti", grand_finale: "fuse_long",
   runeblade_strike: "rune_slash", death_grip: "chain", blood_boil: "blood_boil", bone_armor: "bone_armor", soul_reaper: "reaper", army_of_the_dead: "raise_dead", death_coil: "death_coil",
   twin_blades: "slash_quick", snare_trap: "trap_set", call_wolf: "howl", healing_herbs: "heal", venom_blades: "venom", hunters_volley: "bow_multi", alpha_pack: "howl",
+  heavenly_severance: "dash_slash", cataclysm: "meteor_call", titans_wrath: "ground_slam", starfall_barrage: "bow_volley", curtain_call: "fuse_long", lichs_dominion: "raise_dead", call_of_the_wild: "howl",
 };
 export const DEFAULT_SFX = { melee: "swing", proj: "shot", aoe: "cast", dash: "dash", buff: "buff", heal: "heal", summon: "summon", trap: "trap_set" };
 // Sound when an ability lands (explodes, a delayed area goes off, a trap springs).
 export const IMPACT_SFX = {
   fireball: "explosion", explosive_arrow: "explosion", meteor: "explosion_big", grand_finale: "explosion_big", earthsplitter: "quake",
-  rain_of_arrows: "arrow_thunk", jack_in_the_box: "jack_box", snare_trap: "snare",
+  rain_of_arrows: "arrow_thunk", cataclysm: "explosion_big", curtain_call: "explosion_big", titans_wrath: "quake", jack_in_the_box: "jack_box", snare_trap: "snare",
 };
 
 // Recorded attack clips: public/audio/sfx/<type>_1.ogg and _2.ogg.

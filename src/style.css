@@ -200,6 +200,11 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .node.talent.learned { border-color: #4aa8a0; } .node.talent.max { border-color: #6ae0d0; }
 .node.attack { background: linear-gradient(90deg, #2a1e30, var(--panel-2)); }
 .node.sel { outline: 2px solid var(--ember); }
+.node.legendary { margin-top: 4px; text-align: center; font-family: var(--serif); font-size: 14px; background: linear-gradient(90deg, #3a2608, #2a1a08 50%, #3a2608); border-color: #a8742a; color: #ffd27a; }
+.node.legendary::after { display: none; }
+.node.legendary small { color: #c8964a; font-family: var(--sans); font-size: 11px; }
+.node.legendary.open { box-shadow: 0 0 12px #ffae2b55, inset 0 0 0 1px #ffae2b88; }
+.node.legendary.learned { border-color: var(--gold); box-shadow: 0 0 14px #ffae2b77; }
 .detail { position: sticky; bottom: 0; margin-top: 8px; background: #241a16; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; gap: 12px; align-items: center; font-size: 13px; }
 .detail .grow { flex: 1; }
 .detail b { font-family: var(--serif); font-size: 14px; }
