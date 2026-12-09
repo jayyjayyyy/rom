@@ -50,6 +50,9 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .mods { display: flex; gap: 6px; font-size: 9.5px; margin-top: 2px; color: #d8b0ff; white-space: nowrap; overflow: hidden; }
 .mods .kindle { color: #ff8a3a; }
 .item .sig { color: #c8b8ff; }
+.item .boon, .s.boon { color: #ffd27a; }
+.s.boon { font-size: 12.5px; padding: 2px 0; }
+.soul-btns { display: flex; flex-direction: column; gap: 6px; }
 .item .mythic { color: #ff7a98; }
 .item.soul { cursor: default; }
 .item.kindle:disabled { opacity: 0.6; }

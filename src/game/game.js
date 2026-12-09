@@ -22,7 +22,7 @@ import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
 import { makeRng, randInt, pick } from "./rng.js";
 import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX, clipFor } from "./sfx.js";
-import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, shadyStock, emberDeal, dailySeed, recordDaily } from "./runmods.js";
+import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, SOUL_BOONS, grantTriumph, boonText, TRIUMPH_STACKS, shadyStock, emberDeal, dailySeed, recordDaily } from "./runmods.js";
 
 const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -1314,7 +1314,7 @@ export class Game {
     const ch = this.char;
     this.char.kills++;
     const plunder = ch.equipment.weapon?.sig === "goblinking" ? 1.6 : 1; // Kingsplunder weapon
-    const gold = Math.round(randInt(Math.random, e.gold[0], e.gold[1]) * plunder);
+    const gold = Math.round(randInt(Math.random, e.gold[0], e.gold[1]) * plunder * (this.stats.goldMul || 1));
     ch.gold += gold;
     this.ui.floater(e.pos, `+${gold}g`, "gold", 0.6);
     const embers = this.emberDrop(e);
@@ -1408,7 +1408,12 @@ export class Game {
     // Its soul: trade it (plus embers) at the trader for the boss's own weapon.
     if (SOUL_WEAPONS[e.type]) {
       addSoul(this.char, e.type);
-      this.later(2.8, () => this.ui.toast(`+1 soul of ${e.name}. Forge its weapon at the trader (Souls tab).`, "#c8b8ff"));
+      this.later(2.8, () => this.ui.toast(`+1 soul of ${e.name}. Forge its weapon or absorb its boon at the trader (Souls tab).`, "#c8b8ff"));
+    }
+    // Triumph: the boss's boon at full strength through the next floor.
+    if (grantTriumph(this.char, e.type, this.floor)) {
+      const B = SOUL_BOONS[e.type];
+      this.later(5.2, () => this.ui.toast(`Triumph! ${B.icon} ${B.name}: ${boonText(e.type, TRIUMPH_STACKS)} through the next floor.`, "#ffd27a"));
     }
     this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
     // Clear out leftover summons.

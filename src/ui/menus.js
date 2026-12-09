@@ -5,7 +5,7 @@ import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipA
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
 import { HeroPreview } from "./preview.js";
-import { CURSES, curseText, KINDLINGS, KINDLE_ORDER, kindleCost, activeKindle, kindle, SOUL_WEAPONS, soulForgeCost, forgeSoulWeapon, sigText, dailyKey, dailyBest, dailyScore, recordDaily } from "../game/runmods.js";
+import { CURSES, curseText, KINDLINGS, KINDLE_ORDER, kindleCost, activeKindle, kindle, SOUL_WEAPONS, soulForgeCost, forgeSoulWeapon, sigText, SOUL_BOONS, MAX_BOON_STACKS, TRIUMPH_STACKS, boonText, absorbSoul, activeTriumph, breakdownSouls, breakDown, bindLostSouls, LOST_PER_SOUL, dailyKey, dailyBest, dailyScore, recordDaily } from "../game/runmods.js";
 import { BOSSES } from "../data/enemies.js";
 import { sfx, VOLUME_LEVELS } from "../game/sfx.js";
 
@@ -158,7 +158,9 @@ export class Menus {
       ["Gold", ch.gold], ["Embers", ch.embers || 0], ["Floor", this.game.floor], ["Enemies defeated", ch.kills],
       ["Floor curse", CURSES[this.game.curse] ? `${CURSES[this.game.curse].icon} ${CURSES[this.game.curse].name}` : "None"],
       ["Bonfire kindling", activeKindle(ch) ? `${KINDLINGS[ch.kindle.id].icon} ${KINDLINGS[ch.kindle.id].name} (until floor ${ch.kindle.until})` : "None"],
-      ["Boss souls", Object.values(ch.souls || {}).reduce((a, b) => a + b, 0)]];
+      ["Boss souls", Object.values(ch.souls || {}).reduce((a, b) => a + b, 0)], ["Lost souls", ch.lostSouls || 0],
+      ["Triumph", activeTriumph(ch) ? `${SOUL_BOONS[ch.triumph.id].icon} ${SOUL_BOONS[ch.triumph.id].name} (until floor ${ch.triumph.until})` : "None"],
+      ["Soul boons", Object.entries(ch.boons || {}).filter(([, n]) => n > 0).map(([id, n]) => `${SOUL_BOONS[id].icon}${n}`).join(" ") || "None"]];
     const q = this.game.quality;
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
       <div class="slot-label">Graphics</div>
@@ -232,6 +234,7 @@ export class Menus {
     const sel = ch.inventory.find((i) => i.id === this.selItem);
     const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(itemName(sel))}</b><br>${statText(sel.stats)}<br>${sel.summon ? `<span class="trait">✦ ${esc(traitText(sel))}</span><br>` : ""}<small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
       ${trading ? `<button class="btn small" data-act="sell">Sell ${sel.mythic ? `${mythicEmbers(sel)} ✹` : `${sellPrice(sel)}g`}</button>` : `<button class="btn small" data-act="drop">Drop</button>`}
+      ${trading && breakdownSouls(sel) ? `<button class="btn small" data-act="breakdown">Break down · ${breakdownSouls(sel)} ◈</button>` : ""}
       <button class="btn primary small" data-act="equip" ${canEquip(ch.classId, sel) ? "" : "disabled"}>${canEquip(ch.classId, sel) ? "Equip" : "Can’t use"}</button></div>` : "";
     const stats = ["hp", "mp", "atk", "def", "crit", "speed"].map((k) => `<span>${STAT_LABEL[k]}</span><span>${k === "crit" ? st[k].toFixed(1) + "%" : k === "speed" ? st[k].toFixed(2) : Math.round(st[k])}</span>`).join("");
     return `<div class="gear-grid"><div><div class="slot-label" style="margin-top:0">Equipped</div>${eq}<div class="slot-label">Stats</div><div class="stats-list">${stats}</div></div>
@@ -243,6 +246,11 @@ export class Menus {
     this.on("[data-item]", (el) => { this.selItem = el.dataset.item; reopen(); });
     this.on("[data-act=equip]", () => { equipItem(ch, this.selItem); this.selItem = null; reopen(); });
     this.on("[data-act=drop]", () => { ch.inventory = ch.inventory.filter((i) => i.id !== this.selItem); this.selItem = null; reopen(); });
+    this.on("[data-act=breakdown]", () => {
+      const n = breakDown(ch, this.selItem);
+      if (n) this.hud.toast(`+${n} lost soul${n > 1 ? "s" : ""} ◈ (${ch.lostSouls}). Bind them in the Souls tab.`, "#c8b8ff");
+      this.selItem = null; reopen();
+    });
     this.on("[data-act=sell]", () => {
       const it = ch.inventory.find((i) => i.id === this.selItem);
       // Mythics sell for embers, everything else for gold.
@@ -288,25 +296,45 @@ export class Menus {
   }
 
   // ---------------- boss souls ----------------
+  // Each soul can forge its boss's weapon, or be absorbed for a permanent stack of its boon.
+  // Lost souls (from breaking down legendaries) bind three at a time into a random boss soul.
   soulsHtml() {
     const ch = this.game.char, souls = Object.entries(ch.souls || {}).filter(([, n]) => n > 0);
-    const cost = soulForgeCost(this.game.floor);
-    const intro = `<div class="empty-note" style="margin-top:0">Every floor boss drops its soul. Trade a soul and ${cost} ✹ for that boss's own legendary weapon, made for your class, with a special effect. Reforge it like any other gear.</div>`;
-    if (!souls.length) return intro + `<div class="empty-note">You have no souls yet. Beat a floor boss.</div>`;
+    const cost = soulForgeCost(this.game.floor), boons = ch.boons || {}, lost = ch.lostSouls || 0;
+    const intro = `<div class="empty-note" style="margin-top:0">Every floor boss drops its soul. <b>Forge</b>: a soul and ${cost} ✹ make that boss's own legendary weapon for your class. <b>Absorb</b>: take in the soul for a permanent boon (up to ${MAX_BOON_STACKS} stacks per boss).</div>`;
     const full = ch.inventory.length >= 30;
     const list = souls.map(([id, n]) => {
-      const S = SOUL_WEAPONS[id];
+      const S = SOUL_WEAPONS[id], B = SOUL_BOONS[id], have = boons[id] || 0, maxed = have >= MAX_BOON_STACKS;
       return `<div class="item soul"><div class="grow"><div class="n">${esc(BOSSES[id]?.name || id)} <small style="color:var(--muted)">×${n}</small></div>
-        <div class="s">Forges a <b>${esc(S.title)}</b> weapon</div><div class="s sig">⚔ ${esc(S.sig)}: ${esc(S.desc)}</div></div>
-        <button class="btn primary small" data-soul="${id}" ${full || (ch.embers || 0) < cost ? "disabled" : ""}>${full ? "Bag full" : (ch.embers || 0) < cost ? `Need ${cost} ✹` : `Forge · ${cost} ✹`}</button></div>`;
+        <div class="s">Forges a <b>${esc(S.title)}</b> weapon</div><div class="s sig">⚔ ${esc(S.sig)}: ${esc(S.desc)}</div>
+        <div class="s boon">${B.icon} Absorb: ${esc(B.name)}, ${esc(boonText(id))} per stack (${have}/${MAX_BOON_STACKS})</div></div>
+        <div class="soul-btns"><button class="btn primary small" data-soul="${id}" ${full || (ch.embers || 0) < cost ? "disabled" : ""}>${full ? "Bag full" : (ch.embers || 0) < cost ? `Need ${cost} ✹` : `Forge · ${cost} ✹`}</button>
+        <button class="btn small" data-absorb="${id}" ${maxed ? "disabled" : ""}>${maxed ? "Boon maxed" : "Absorb"}</button></div></div>`;
     }).join("");
-    return intro + `<div class="items">${list}</div>`;
+    const lostRow = `<div class="item soul"><div class="grow"><div class="n">Lost souls ◈ ${lost}</div><div class="s">Break down legendary gear in Sell &amp; equip to free them. ${LOST_PER_SOUL} bind into a random boss soul.</div></div>
+      <button class="btn small" data-bind ${lost < LOST_PER_SOUL ? "disabled" : ""}>Bind · ${LOST_PER_SOUL} ◈</button></div>`;
+    const owned = Object.entries(boons).filter(([, n]) => n > 0);
+    const t = activeTriumph(ch);
+    const boonList = (t ? `<div class="s boon">★ Triumph: ${SOUL_BOONS[t.id].icon} ${esc(SOUL_BOONS[t.id].name)}, ${esc(boonText(t.id, TRIUMPH_STACKS))} (until floor ${t.until})</div>` : "")
+      + owned.map(([id, n]) => `<div class="s boon">${SOUL_BOONS[id].icon} ${esc(SOUL_BOONS[id].name)} ×${n}: ${esc(boonText(id, n))}</div>`).join("");
+    return intro + `<div class="items">${list || `<div class="empty-note">You have no boss souls yet. Beat a floor boss.</div>`}${lostRow}</div>`
+      + `<div class="slot-label">Your boons</div>${boonList || `<div class="empty-note">None yet.</div>`}`;
   }
 
   bindSouls(game) {
     this.on("[data-soul]", (el) => {
       const it = forgeSoulWeapon(game.char, el.dataset.soul, game.floor);
       if (it) { game.char.inventory.push(it); this.hud.banner(`${it.name} forged!`, "It's in your bag. Equip it from Sell & equip."); }
+      this.openTrader(game, "souls");
+    });
+    this.on("[data-absorb]", (el) => {
+      const id = el.dataset.absorb;
+      if (absorbSoul(game.char, id)) this.hud.toast(`${SOUL_BOONS[id].icon} ${SOUL_BOONS[id].name} absorbed: ${boonText(id, game.char.boons[id])}`, "#c8b8ff");
+      this.openTrader(game, "souls");
+    });
+    this.on("[data-bind]", () => {
+      const id = bindLostSouls(game.char);
+      if (id) this.hud.toast(`The lost souls bind into a soul of ${BOSSES[id]?.name || id}.`, "#c8b8ff");
       this.openTrader(game, "souls");
     });
   }

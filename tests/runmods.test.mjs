@@ -1,4 +1,4 @@
-import { CURSES, rollCurse, KINDLINGS, kindle, kindleCost, activeKindle, ashLimit, SOUL_WEAPONS, addSoul, forgeSoulWeapon, makeSoulWeapon, sigText, shadyStock, dailyKey, dailySeed, dailyScore, recordDaily, dailyBest } from "../src/game/runmods.js";
+import { SOUL_BOONS, absorbSoul, grantTriumph, activeTriumph, breakdownSouls, breakDown, bindLostSouls, boonText, MAX_BOON_STACKS, CURSES, rollCurse, KINDLINGS, kindle, kindleCost, activeKindle, ashLimit, SOUL_WEAPONS, addSoul, forgeSoulWeapon, makeSoulWeapon, sigText, shadyStock, dailyKey, dailySeed, dailyScore, recordDaily, dailyBest } from "../src/game/runmods.js";
 import { newCharacter, computeStats } from "../src/game/progression.js";
 import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
@@ -186,6 +186,33 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   const shopRng = makeRng(4);
   for (let i = 0; i < 4000; i++) for (const it of shadyStock(shopRng, 12, "knight")) { shop++; if (it.rarity === "legendary") leg++; else if (it.rarity === "epic") epic++; }
   check(leg + epic === shop && Math.abs(leg / shop - SHADY_LEGENDARY_CHANCE) < 0.02, `Ashmonger legendary ~26.25% (${(leg / shop * 100).toFixed(2)}%)`);
+}
+
+// ---------------- soul boons, Triumph, lost souls ----------------
+{
+  check(Object.keys(SOUL_WEAPONS).every((id) => SOUL_BOONS[id]), "every soul-weapon boss has a boon");
+  const ch = newCharacter("knight"); ch.floor = 5;
+  const base = computeStats(ch);
+  addSoul(ch, "warden"); addSoul(ch, "warden");
+  check(absorbSoul(ch, "warden") && ch.boons.warden === 1 && ch.souls.warden === 1, "absorbing spends one soul for one stack");
+  check(Math.abs(computeStats(ch).def / base.def - 1.06) < 0.01, "Iron Hide x1 is +6% defense");
+  for (let i = 0; i < 5; i++) { addSoul(ch, "warden"); absorbSoul(ch, "warden"); }
+  check(ch.boons.warden === MAX_BOON_STACKS && !absorbSoul(ch, "warden"), "boons cap at 3 stacks");
+  check(!absorbSoul(ch, "drake"), "can't absorb a soul you don't have");
+  const before = computeStats(ch).atk;
+  grantTriumph(ch, "drake", 5);
+  check(activeTriumph(ch) && Math.abs(computeStats(ch).atk / before - 1.12) < 0.01, "Triumph is 3 stacks of the boss's boon");
+  ch.floor = 6; check(activeTriumph(ch), "Triumph lasts through the next floor");
+  ch.floor = 7; check(!activeTriumph(ch) && Math.abs(computeStats(ch).atk - before) < 1e-9, "and ends after it");
+  check(computeStats(ch).goldMul === 1 && (() => { const c2 = newCharacter("knight"); c2.boons = { goblinking: 2 }; return Math.abs(computeStats(c2).goldMul - 1.2) < 1e-9; })(), "Hoarder's Greed raises gold");
+  check(boonText("warden", 3) === "+18% defense", "boon text");
+  const leg = mk(makeRng(1), "weapon", "legendary", 10, "knight"), epic = mk(makeRng(2), "weapon", "epic", 10, "knight");
+  check(breakdownSouls(leg) === 1 && breakdownSouls(epic) === 0 && breakdownSouls({ ...leg, plus: 4, sig: "warden" }) === 3, "legendaries break down into 1-3 lost souls, nothing else does");
+  ch.inventory = [leg, epic];
+  check(breakDown(ch, leg.id) === 1 && ch.lostSouls === 1 && ch.inventory.length === 1 && breakDown(ch, epic.id) === 0, "breaking down removes the legendary and adds lost souls");
+  check(bindLostSouls(ch) === null, "need 3 lost souls to bind");
+  ch.lostSouls = 4; const id = bindLostSouls(ch, makeRng(9));
+  check(id && SOUL_WEAPONS[id] && ch.lostSouls === 1 && ch.souls[id] >= 1, "3 lost souls bind into a boss soul");
 }
 
 console.log(fails ? `runmods: ${fails} failures` : "runmods: all checks passed");
