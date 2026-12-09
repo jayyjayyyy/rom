@@ -166,6 +166,7 @@ export class Game {
     // Portrait screens see less sideways, so pull the camera back a bit.
     const k = w < h ? 1.5 : 1;
     this.camOffset.set(0, 14 * k, 9.5 * k);
+    this.applyDark(!!this.dark); // the fog band follows the camera distance
     this.camera.updateProjectionMatrix();
   }
 
@@ -629,10 +630,16 @@ export class Game {
   }
 
   // Pitch Dark curse: fog closes in and your light shrinks.
+  // Fog is measured from the camera, which sits ~17 units back (~25 on portrait phones),
+  // so the fog band is placed relative to that distance. That keeps your hero and a few
+  // steps around them visible even in the dark, with everything beyond fading to black.
   applyDark(on) {
-    this.scene.fog.near = on ? 5 : 18; this.scene.fog.far = on ? 15 : 38;
-    this.playerLight.distance = on ? 11 : 20;
-    this.playerLight.intensity = on ? 22 : 30;
+    this.dark = on;
+    const d = this.camOffset.length();
+    this.scene.fog.near = on ? d - 2 : d + 1;
+    this.scene.fog.far = on ? d + 8 : d + 21;
+    this.playerLight.distance = on ? 15 : 20;
+    this.playerLight.intensity = on ? 26 : 30;
   }
 
   updateAsh(dt) {
