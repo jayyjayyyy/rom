@@ -86,6 +86,28 @@ export function paintDial(canvas, { hero = "#b8312f", accent = "#e8e2d0", sweep 
   ctx.fillStyle = core;
   ctx.fill();
 
+  // Faint engraved dial behind the icon: rings and ticks, not a hard texture.
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, inner * 0.78, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.strokeStyle = rgba(accentC, dim ? 0.08 : 0.16);
+  ctx.lineWidth = Math.max(0.6, css * 0.01);
+  for (let i = 1; i <= 3; i++) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, inner * (0.18 + i * 0.16), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const innerR = inner * (i % 2 ? 0.34 : 0.42);
+    ctx.moveTo(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
+    ctx.lineTo(cx + Math.cos(a) * inner * 0.66, cy + Math.sin(a) * inner * 0.66);
+  }
+  ctx.stroke();
+  ctx.restore();
+
   ctx.beginPath();
   ctx.ellipse(cx - inner * 0.08, cy - inner * 0.42, inner * 0.42, inner * 0.24, -0.2, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(255,248,240,0.16)";
