@@ -107,7 +107,10 @@ export class Level {
     const { tx, ty } = this.tileAt(pos.x, pos.z), m = this.map;
     // The secret vault stays off the minimap until its seal opens.
     if (m.secret && !this.secretMask) this.secretMask = new Set(m.secret.tiles);
-    const hidden = (i) => this.secretMask && !m.secret.open && this.secretMask.has(i);
+    // Mythic Sanctum chambers stay hidden until their seals open.
+    const sc = m.sanctum;
+    if (sc && !this.sancA) { this.sancA = new Set(sc.outer.tiles); this.sancB = new Set(sc.inner.tiles); }
+    const hidden = (i) => (this.secretMask && !m.secret.open && this.secretMask.has(i)) || (sc && ((!sc.outer.open && this.sancA.has(i)) || (!sc.inner.open && this.sancB.has(i))));
     for (let y = ty - radius; y <= ty + radius; y++) for (let x = tx - radius; x <= tx + radius; x++) {
       if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
       if ((x - tx) ** 2 + (y - ty) ** 2 <= radius * radius && !this.seen[y * m.w + x] && !hidden(y * m.w + x)) { this.seen[y * m.w + x] = 1; this.seenCount = (this.seenCount || 0) + 1; }

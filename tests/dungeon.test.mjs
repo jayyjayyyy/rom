@@ -1,4 +1,4 @@
-import { generateFloor, reachable, FLOOR, vaultFloors, isRestFloor, SECRET_SYMBOLS } from "../src/world/dungeon.js";
+import { generateFloor, reachable, FLOOR, vaultFloors, sanctumFloors, isRestFloor, SECRET_SYMBOLS } from "../src/world/dungeon.js";
 
 let fails = 0, secrets = 0, eligible = 0;
 const check = (ok, msg) => { if (!ok) { fails++; if (fails < 20) console.error("FAIL", msg); } };
@@ -61,5 +61,41 @@ check(secrets / eligible > 0.85, `vault placement failed too often: ${secrets}/$
   const per = total / runs; // ~7.5 floors per candidate, half used -> ~6.7 vaults per 100 floors
   check(per > 4.5 && per < 9, `vault frequency off: ${per.toFixed(1)} per 100 floors`);
 }
+// Mythic Sanctum: two chambers behind two seals, both cut off until opened, pillars reachable.
+let sanctums = 0, sanctumTries = 0;
+for (let floor = 6; floor <= 30; floor++) {
+  if (isRestFloor(floor)) continue;
+  for (let seed = 1; seed <= 80; seed++) {
+    sanctumTries++;
+    const m = generateFloor(floor, seed * 104729 + floor, { sanctum: true, secret: true });
+    const tag = `sanctum floor ${floor} seed ${seed}`;
+    check(!m.secret, `${tag}: no vault on a sanctum floor`);
+    const sc = m.sanctum;
+    if (!sc) continue;
+    sanctums++;
+    const w = m.w, idx = (t) => t.y * w + t.x, s1 = new Set(sc.outer.seal.map(idx)), s2 = new Set(sc.inner.seal.map(idx));
+    const all = reachable(m, m.start.cx, m.start.cy);
+    let floorTiles = 0, reached = 0;
+    for (let i = 0; i < m.tiles.length; i++) if (m.tiles[i] === FLOOR) { floorTiles++; if (all[i]) reached++; }
+    check(floorTiles === reached, `${tag}: ${floorTiles - reached} tiles unreachable with seals open`);
+    const A = sc.outer.room, B = sc.inner.room;
+    const closed = reachable(m, m.start.cx, m.start.cy, new Set([...s1, ...s2]));
+    check(!closed[A.cy * w + A.cx] && !closed[B.cy * w + B.cx], `${tag}: chambers reachable with seals shut`);
+    const half = reachable(m, m.start.cx, m.start.cy, s2);
+    check(half[A.cy * w + A.cx] && !half[B.cy * w + B.cx], `${tag}: outer seal alone should open only the antechamber`);
+    for (const r of m.rooms) check(closed[r.cy * w + r.cx], `${tag}: seals cut off room ${r.index}`);
+    check(sc.pillars.length === 4 && new Set(sc.pillars.map((p) => p.room)).size === 4 && sc.pillars.every((p) => p.room !== sc.host && p.room !== m.bossRoom.index && closed[idx(p)]), `${tag}: 4 reachable pillars in 4 other rooms`);
+    check(sc.plates.every((p) => m.tiles[idx(p)] === FLOOR && m.roomOf[idx(p)] === -3), `${tag}: plates inside the antechamber`);
+    check([...sc.order].sort().join() === "0,1,2,3" && sc.sequence.length === 5, `${tag}: puzzle data`);
+  }
+}
+check(sanctums / sanctumTries > 0.8, `sanctum placement failed too often: ${sanctums}/${sanctumTries}`);
+{
+  for (let s = 1; s <= 200; s++) {
+    const f = [...sanctumFloors(s, 100)].sort((a, b) => a - b);
+    check(f.length >= 4 && f[0] >= 6 && f[0] <= 15 && f.every((x) => !isRestFloor(x) && x > 5), `run ${s}: sanctum floors ${f}`);
+  }
+}
+console.log(`sanctum: placed on ${sanctums}/${sanctumTries} floors`);
 console.log(fails ? `dungeon: ${fails} failures` : `dungeon: all checks passed (24 floors x 150 seeds, ${secrets} secret vaults on ${eligible} eligible floors)`);
 process.exit(fails ? 1 : 0);
