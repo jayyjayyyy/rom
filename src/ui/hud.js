@@ -4,7 +4,8 @@ import { CLASSES, JESTER_CARDS } from "../data/classes.js";
 import { RARITY, SUMMONS } from "../data/items.js";
 import { computeStats, xpToNext } from "../game/progression.js";
 import { CURSES, KINDLINGS, activeKindle } from "../game/runmods.js";
-import { abilitySvg } from "./icons.js";
+import { abilitySvg, potionSvg } from "./icons.js";
+import { paintDial } from "./dials.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -59,20 +60,26 @@ export class Hud {
 
   bindButtons() {
     const g = () => this.game;
+    const face = `<span class="glow"></span><span class="face"><canvas class="dial" width="128" height="128" aria-hidden="true"></canvas><span class="ic"></span><span class="flash"></span><span class="cdt"></span></span>`;
     const atk = $("#btn-attack");
+    atk.innerHTML = face;
     atk.addEventListener("pointerdown", (e) => { e.preventDefault(); atk.setPointerCapture(e.pointerId); this.attackTouch = true; g().queueBasic(); atk.classList.add("held"); });
     const up = () => { this.attackTouch = false; atk.classList.remove("held"); };
     atk.addEventListener("pointerup", up); atk.addEventListener("pointercancel", up);
 
     document.querySelectorAll(".ability").forEach((b) => {
-      b.innerHTML = `<span class="face"><span class="rim"></span><span class="core"></span><span class="sweep"></span><span class="ic"></span><span class="flash"></span></span><span class="nm"></span><span class="mpc"></span><span class="cdt"></span>`;
+      b.innerHTML = `${face}<span class="plate"><span class="nm"></span><span class="mpc"></span></span>`;
       b.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         const id = g().char.slots[+b.dataset.slot];
         if (!g().queueAbility(id)) { b.classList.remove("denied"); void b.offsetWidth; b.classList.add("denied"); }
       });
     });
-    document.querySelectorAll(".potion").forEach((b) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); g().usePotion(b.dataset.potion); }));
+    document.querySelectorAll(".potion").forEach((b) => {
+      b.innerHTML = `<span class="glow"></span><span class="face"><canvas class="dial" width="96" height="96" aria-hidden="true"></canvas><span class="ic"></span></span><b></b>`;
+      b.querySelector(".ic").innerHTML = potionSvg(b.dataset.potion);
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); g().usePotion(b.dataset.potion); });
+    });
     $("#btn-interact").addEventListener("pointerdown", (e) => { e.preventDefault(); g().interact(); });
     const card = $("#btn-card");
     card.addEventListener("pointerdown", (e) => { e.preventDefault(); if (!g().playCard()) { card.classList.remove("denied"); void card.offsetWidth; card.classList.add("denied"); } });
@@ -167,43 +174,75 @@ export class Hud {
 
     const controls = this.el$("#controls");
     const hero = CLASSES[ch.classId];
+    const heroHex = "#" + hero.color.toString(16).padStart(6, "0");
+    const accentHex = "#" + hero.accent.toString(16).padStart(6, "0");
     this.put(controls, "hero", ch.classId, () => {
-      controls.style.setProperty("--hero", "#" + hero.color.toString(16).padStart(6, "0"));
-      controls.style.setProperty("--accent", "#" + hero.accent.toString(16).padStart(6, "0"));
+      controls.style.setProperty("--hero", heroHex);
+      controls.style.setProperty("--accent", accentHex);
     });
-    const sweep = (el, left, max) => {
-      const p = left > 0 && max > 0 ? Math.min(360, Math.ceil((left / max) * 36) * 10) : 0;
-      this.put(el, "p", p, (deg) => {
-        el.style.setProperty("--p", deg + "deg");
-        el.classList.toggle("cooling", deg > 0);
-      });
-      return p;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    // Cooldown start eases in. Once the clock is running it tracks the real
+    // remaining time, so the edge stays continuous instead of stepping.
+    const easeCd = (rec, target) => {
+      if (rec.shown == null || !Number.isFinite(rec.shown)) rec.shown = target;
+      if (target > rec.shown) {
+        const k = 1 - Math.exp(-Math.min(0.05, dt) * 14);
+        rec.shown += (target - rec.shown) * k;
+        if (target - rec.shown < 0.008) rec.shown = target;
+      } else rec.shown = target;
+      return rec.shown;
     };
-    this.abilityEls ||= [...document.querySelectorAll(".ability")].map((b) => ({ b, ic: b.querySelector(".ic"), nm: b.querySelector(".nm"), mpc: b.querySelector(".mpc"), cdt: b.querySelector(".cdt") }));
+    const paint = (rec, heroC, accentC, shown, dim) => {
+      const sig = `${heroC}|${accentC}|${shown.toFixed(3)}|${dim ? 1 : 0}|${dpr}|${rec.dial.clientWidth}`;
+      if (rec.paint === sig) return;
+      rec.paint = sig;
+      paintDial(rec.dial, { hero: heroC, accent: accentC, sweep: shown, dim });
+    };
+    this.abilityEls ||= [...document.querySelectorAll(".ability")].map((b) => ({
+      b, ic: b.querySelector(".ic"), nm: b.querySelector(".nm"), mpc: b.querySelector(".mpc"),
+      cdt: b.querySelector(".cdt"), dial: b.querySelector(".dial"),
+    }));
     for (const a of this.abilityEls) {
       const s = game.abilityState(ch.slots[+a.b.dataset.slot]);
-      if (a.id !== s.id) { a.id = s.id; a.ic.innerHTML = abilitySvg(s.id); a.nm.textContent = s.name; a.mpc.textContent = s.mp ? `${s.mp} MP` : ""; }
-      sweep(a.b, s.cdLeft, s.cdMax);
-      const secs = s.cdLeft > 0.35 ? Math.ceil(s.cdLeft) : "";
+      if (a.id !== s.id) {
+        a.id = s.id;
+        a.ic.innerHTML = abilitySvg(s.id);
+        a.nm.textContent = s.name;
+        a.mpc.textContent = s.mp ? `${s.mp} MP` : "";
+        a.b.setAttribute("aria-label", s.mp ? `${s.name}, ${s.mp} MP` : s.name);
+      }
+      const shown = easeCd(a, s.cdLeft > 0 && s.cdMax > 0 ? Math.min(1, s.cdLeft / s.cdMax) : 0);
+      const cooling = shown > 0.01;
+      if (a.cooling !== cooling) { a.cooling = cooling; a.b.classList.toggle("cooling", cooling); }
+      const secs = s.cdLeft > 0.35 ? String(Math.ceil(s.cdLeft)) : "";
       if (a.secs !== secs) { a.secs = secs; a.cdt.textContent = secs; }
       if (a.mpOk !== s.mpOk) { a.mpOk = s.mpOk; a.b.classList.toggle("nomp", !s.mpOk); }
-      this.put(a.b, "rdy", !!(s.mpOk && !(s.cdLeft > 0)), (on) => a.b.classList.toggle("ready", on));
+      this.put(a.b, "rdy", !!(s.mpOk && !(s.cdLeft > 0) && shown < 0.02), (on) => a.b.classList.toggle("ready", on));
+      paint(a, heroHex, accentHex, shown, !s.mpOk);
     }
     const basicId = hero.basic;
     const basic = ABILITIES[basicId];
     const atk = this.el$("#btn-attack");
+    this.atkParts ||= { ic: atk.querySelector(".ic"), dial: atk.querySelector(".dial"), cdt: atk.querySelector(".cdt") };
     if (atk.dataset.ability !== basicId) {
       atk.dataset.ability = basicId;
-      atk.querySelector(".ic").innerHTML = abilitySvg(basicId);
+      this.atkParts.ic.innerHTML = abilitySvg(basicId);
       atk.setAttribute("aria-label", basic.name);
     }
     const bs = game.abilityState(basicId);
-    sweep(atk, bs.cdLeft, bs.cdMax);
-    this.put(atk, "rdy", !(bs.cdLeft > 0), (on) => atk.classList.toggle("ready", on));
-    this.potionEls ||= [...document.querySelectorAll(".potion")].map((b) => ({ b, n: b.querySelector("b") }));
+    const bShown = easeCd(this.atkParts, bs.cdLeft > 0 && bs.cdMax > 0 ? Math.min(1, bs.cdLeft / bs.cdMax) : 0);
+    const bCool = bShown > 0.01;
+    if (this.atkParts.cooling !== bCool) { this.atkParts.cooling = bCool; atk.classList.toggle("cooling", bCool); }
+    const bSecs = bs.cdLeft > 0.35 ? String(Math.ceil(bs.cdLeft)) : "";
+    if (this.atkParts.secs !== bSecs) { this.atkParts.secs = bSecs; this.atkParts.cdt.textContent = bSecs; }
+    this.put(atk, "rdy", !(bs.cdLeft > 0) && bShown < 0.02, (on) => atk.classList.toggle("ready", on));
+    paint(this.atkParts, heroHex, accentHex, bShown, false);
+    this.potionEls ||= [...document.querySelectorAll(".potion")].map((b) => ({ b, n: b.querySelector("b"), dial: b.querySelector(".dial") }));
     for (const p of this.potionEls) {
       const n = ch.potions[p.b.dataset.potion];
       if (p.count !== n) { p.count = n; p.n.textContent = n; p.b.classList.toggle("empty", !n); }
+      const vial = p.b.dataset.potion === "mp" ? ["#3a7cff", "#d7e6ff"] : ["#e23b32", "#ffd4cc"];
+      paint(p, vial[0], vial[1], 0, !n);
     }
     if (game.boss && this.bossShown) this.bar("#boss-hp", game.boss.hp / game.boss.maxHp);
 

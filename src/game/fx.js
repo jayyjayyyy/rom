@@ -6,8 +6,7 @@ export class Fx {
   constructor(scene) {
     this.scene = scene;
     this.items = [];
-    this.sparkGeo = share(new THREE.BoxGeometry(0.12, 0.12, 0.12));
-    this.projGeo = share(new THREE.SphereGeometry(1, 10, 8));
+    this.projGeo = share(new THREE.SphereGeometry(1, 12, 10));
     this.embers = this.makeEmbers();
   }
 
@@ -17,7 +16,7 @@ export class Fx {
     const arc = THREE.MathUtils.degToRad(Math.min(arcDeg, 359.9));
     const key = `${range}|${arcDeg}`;
     this.arcGeos ||= new Map();
-    if (!this.arcGeos.has(key)) this.arcGeos.set(key, share(new THREE.RingGeometry(range * 0.35, range, 24, 1, -arc / 2, arc)));
+    if (!this.arcGeos.has(key)) this.arcGeos.set(key, share(new THREE.RingGeometry(range * 0.35, range, 48, 1, -arc / 2, arc)));
     const geo = this.arcGeos.get(key);
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.rotation.x = -Math.PI / 2; m.rotation.z = angle; // angle measured from +x toward +z
@@ -26,21 +25,47 @@ export class Fx {
   }
 
   // A crescent stood up in front of the swing, tilted toward the overhead camera.
+  // A soft ribbon (not a low-segment ring) so the edge doesn't stair-step.
   slash(pos, yaw, range, color, big = false) {
-    const arc = big ? Math.PI * 0.9 : Math.PI * 0.65;
-    const geo = new THREE.RingGeometry(range * (big ? 0.18 : 0.26), range * (big ? 1.08 : 0.92), 16, 1, -arc / 2, arc);
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const arc = big ? Math.PI * 0.98 : Math.PI * 0.72;
+    const segs = 42;
+    const N = segs + 1;
+    const mid = range * (big ? 0.64 : 0.6);
+    const thick = range * (big ? 0.4 : 0.28);
+    const posA = new Float32Array(N * 6);
+    const uvA = new Float32Array(N * 4);
+    const idx = [];
+    for (let i = 0; i < N; i++) {
+      const t = i / segs;
+      const a = -arc / 2 + arc * t;
+      const c = Math.cos(a), s = Math.sin(a);
+      const half = thick * Math.pow(Math.sin(Math.PI * t), 0.85);
+      const o = i * 6;
+      posA[o] = c * (mid - half); posA[o + 1] = s * (mid - half); posA[o + 2] = 0;
+      posA[o + 3] = c * (mid + half); posA[o + 4] = s * (mid + half); posA[o + 5] = 0;
+      uvA[i * 4] = t; uvA[i * 4 + 1] = 0;
+      uvA[i * 4 + 2] = t; uvA[i * 4 + 3] = 1;
+      if (i) { const v = i * 2; idx.push(v - 2, v - 1, v, v - 1, v + 1, v); }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(posA, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uvA, 2));
+    geo.setIndex(idx);
+    const mat = new THREE.MeshBasicMaterial({
+      color, map: this.bandMap(), transparent: true, opacity: 0.95, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, premultipliedAlpha: false,
+    });
     const m = new THREE.Mesh(geo, mat);
-    m.position.set(pos.x, big ? 1.3 : 1.05, pos.z);
+    m.position.set(pos.x, big ? 1.25 : 1.05, pos.z);
     m.rotation.order = "YXZ";
     m.rotation.y = yaw;
     m.rotation.x = -0.95;
-    this.add(m, big ? 0.22 : 0.16, (it, k) => { mat.opacity = 0.72 * k; m.scale.setScalar(1 + (1 - k) * 0.2); });
+    this.add(m, big ? 0.24 : 0.18, (it, k) => { mat.opacity = 0.95 * k; m.scale.setScalar(1 + (1 - k) * 0.12); });
   }
 
   // Bright disc where a blow lands, plus a white core. One shared disc, a material each.
   impact(pos, color, big = false) {
-    this._impactGeo ||= share(new THREE.CircleGeometry(1, 16));
+    this._impactGeo ||= share(new THREE.CircleGeometry(1, 28));
     const burst = (c, size, life) => {
       const mat = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       const m = new THREE.Mesh(this._impactGeo, mat);
@@ -64,40 +89,71 @@ export class Fx {
   }
 
   _ribbon(node, color, life, width) {
-    const N = 7;
+    const MAX = 12;
+    const SUB = 3;
+    const N = (MAX - 1) * SUB + 1;
+    const hist = [];
+    const curve = Array.from({ length: N }, () => new THREE.Vector3());
     const pos = new Float32Array(N * 6);
+    const uv = new Float32Array(N * 4);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     const idx = [];
     for (let i = 0; i < N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     geo.setIndex(idx);
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const mat = new THREE.MeshBasicMaterial({
+      color, map: this.streakMap(), transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, premultipliedAlpha: false,
+    });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
-    const hist = Array.from({ length: N }, () => new THREE.Vector3());
-    let count = 0;
+    mesh.visible = false;
     const tip = new THREE.Vector3();
+    const view = new THREE.Vector3(0, 0.82, 0.55).normalize();
+    const side = new THREE.Vector3();
+    const prevSide = new THREE.Vector3(1, 0, 0);
     this.add(mesh, life, (it, k) => {
       const len = node.userData.tip || (node.userData.trail ? 0.85 : 0.15);
       tip.set(0, len, 0);
+      if (!node.parent) return;
       node.updateWorldMatrix(true, false);
       node.localToWorld(tip);
-      hist[count % N].copy(tip);
-      count++;
-      const n = Math.min(count, N);
+      const last = hist[hist.length - 1];
+      if (!last) hist.push(tip.clone());
+      else {
+        const d = last.distanceTo(tip);
+        if (d > 1.5) hist.length = 0;
+        if (!hist.length || d > 0.035) hist.push(tip.clone());
+        else last.copy(tip);
+        if (hist.length > MAX) hist.shift();
+      }
+      const n = fillRibbon(hist, curve);
+      if (n < 2) { mesh.visible = false; return; }
+      mesh.visible = true;
+      prevSide.set(0, 1, 0);
       for (let i = 0; i < N; i++) {
-        const p = i < n ? hist[(count - n + i + N) % N] : tip;
-        const prev = i < n ? hist[(count - n + Math.max(0, i - 1) + N) % N] : p;
-        let dx = p.x - prev.x, dz = p.z - prev.z;
-        const l = Math.hypot(dx, dz) || 1;
-        dx /= l; dz /= l;
-        const w = width * (0.3 + 0.7 * (i / (N - 1))) * (i < n ? 1 : 0);
+        const p = curve[Math.min(i, n - 1)];
+        const q = curve[Math.min(Math.min(i, n - 1) + 1, n - 1)];
+        const r = curve[Math.max(0, Math.min(i, n - 1) - 1)];
+        const tx = q.x - r.x, ty = q.y - r.y, tz = q.z - r.z;
+        side.set(ty * view.z - tz * view.y, tz * view.x - tx * view.z, tx * view.y - ty * view.x);
+        if (side.lengthSq() < 1e-8) side.copy(prevSide);
+        else side.normalize();
+        if (side.dot(prevSide) < 0) side.negate();
+        side.lerp(prevSide, 0.45).normalize();
+        prevSide.copy(side);
+        const t = (n < 2 ? 1 : Math.min(i, n - 1) / (n - 1));
+        const w = width * (0.2 + 0.8 * t) * (i < n ? 1 : 0);
         const o = i * 6;
-        pos[o] = p.x - dz * w; pos[o + 1] = p.y; pos[o + 2] = p.z + dx * w;
-        pos[o + 3] = p.x + dz * w; pos[o + 4] = p.y + width * 0.25; pos[o + 5] = p.z - dx * w;
+        pos[o] = p.x + side.x * w; pos[o + 1] = p.y + side.y * w; pos[o + 2] = p.z + side.z * w;
+        pos[o + 3] = p.x - side.x * w; pos[o + 4] = p.y - side.y * w; pos[o + 5] = p.z - side.z * w;
+        uv[i * 4] = t; uv[i * 4 + 1] = 0.02;
+        uv[i * 4 + 2] = t; uv[i * 4 + 3] = 0.98;
       }
       geo.attributes.position.needsUpdate = true;
-      mat.opacity = 0.88 * Math.min(1, k * 1.5);
+      geo.attributes.uv.needsUpdate = true;
+      mat.opacity = Math.min(1, k * 1.5);
     });
   }
 
@@ -179,13 +235,82 @@ export class Fx {
   }
 
   sparks(pos, color, n = 8, speed = 6) {
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true });
+    const map = this.softMap();
     for (let i = 0; i < n; i++) {
-      const s = new THREE.Mesh(this.sparkGeo, mat);
-      s.position.set(pos.x, (pos.y || 1) + Math.random() * 0.5, pos.z);
+      const mat = new THREE.SpriteMaterial({
+        map, color, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, premultipliedAlpha: false,
+      });
+      const s = new THREE.Sprite(mat);
+      const sz = 0.16 + Math.random() * 0.22;
+      s.scale.setScalar(sz);
+      s.position.set(pos.x, (pos.y || 1) + Math.random() * 0.4, pos.z);
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random() * 0.6));
-      this.add(s, 0.45, (it, k, dt) => { v.y -= 18 * dt; s.position.addScaledVector(v, dt); s.scale.setScalar(k); mat.opacity = k; });
+      this.add(s, 0.32 + Math.random() * 0.2, (it, k, dt) => {
+        v.y -= 16 * dt;
+        s.position.addScaledVector(v, dt);
+        s.scale.setScalar(sz * (0.45 + 0.55 * k));
+        mat.opacity = k;
+      });
     }
+  }
+
+  // Soft round sprite. Shared, so disposing a spark does not throw the texture away.
+  softMap() {
+    if (this._soft) return this._soft;
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, "rgba(255,255,255,1)");
+    grd.addColorStop(0.22, "rgba(255,255,255,0.9)");
+    grd.addColorStop(0.5, "rgba(255,255,255,0.28)");
+    grd.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 64, 64);
+    return (this._soft = this._tex(c));
+  }
+
+  // Bright at the head, gone at the tail, feathered across the width.
+  streakMap() {
+    if (this._streak) return this._streak;
+    return (this._streak = this._tex(this._alphaCanvas(128, 32, (u, v) => Math.pow(u, 0.55) * Math.pow(Math.sin(v * Math.PI), 1.15))));
+  }
+
+  // Feathered on every side, for the standing slash crescent.
+  bandMap() {
+    if (this._band) return this._band;
+    return (this._band = this._tex(this._alphaCanvas(128, 32, (u, v) => Math.pow(Math.sin(u * Math.PI), 0.75) * Math.pow(Math.sin(v * Math.PI), 1.2))));
+  }
+
+  _alphaCanvas(w, h, alphaAt) {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const g = c.getContext("2d");
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      const v = h === 1 ? 0 : y / (h - 1);
+      for (let x = 0; x < w; x++) {
+        const u = w === 1 ? 0 : x / (w - 1);
+        const a = Math.max(0, Math.min(255, Math.round(255 * alphaAt(u, v))));
+        const i = (y * w + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+        img.data[i + 3] = a;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  _tex(canvas) {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    return share(tex);
   }
 
   beam(from, to, color) {
@@ -305,4 +430,37 @@ export class Fx {
     for (const it of this.items) disposeObject(it.mesh);
     this.items = [];
   }
+}
+
+function cr(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
+
+// Catmull-Rom through the raw weapon samples so the ribbon isn't a handful of straight cuts.
+function fillRibbon(hist, out) {
+  const m = hist.length;
+  if (m < 2) return 0;
+  if (m < 4) {
+    for (let i = 0; i < m; i++) out[i].copy(hist[i]);
+    return m;
+  }
+  const SUB = 3;
+  let w = 0;
+  for (let i = 0; i < m - 1 && w < out.length; i++) {
+    const p0 = hist[Math.max(0, i - 1)];
+    const p1 = hist[i];
+    const p2 = hist[i + 1];
+    const p3 = hist[Math.min(m - 1, i + 2)];
+    const steps = i === m - 2 ? SUB + 1 : SUB;
+    for (let s = 0; s < steps && w < out.length; s++) {
+      const t = s / SUB;
+      out[w++].set(
+        cr(p0.x, p1.x, p2.x, p3.x, t),
+        cr(p0.y, p1.y, p2.y, p3.y, t),
+        cr(p0.z, p1.z, p2.z, p3.z, t),
+      );
+    }
+  }
+  return w;
 }

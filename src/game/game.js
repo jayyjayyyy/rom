@@ -150,6 +150,9 @@ export class Game {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     const high = this.quality !== "low", ultra = this.quality === "ultra";
+    // Follow the screen's pixel ratio, capped so a DPR-3 phone does not draw the
+    // whole dungeon at 3×. Slash ribbons and sparks stay smooth with soft textures
+    // at this resolution rather than by lifting the cap.
     const pr = Math.min(window.devicePixelRatio || 1, ultra ? 2.5 : high ? 1.75 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
