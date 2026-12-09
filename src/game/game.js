@@ -1894,19 +1894,26 @@ export class Game {
         break;
       }
       case "volley": {
-        e.avatar.attack("skill", 0.2, "volley");
-        const waves = boss ? 2 : 1;
-        for (let w = 0; w < waves; w++) this.later(w * 0.45, () => {
-          if (e.dying) return;
+        // Fewer, deadlier shots. Bosses: a short wind-up with a line showing the aimed shot, then one
+        // ring of big fast orbs with one aimed right at you; roll through it on the release.
+        // Mini-bosses: a tight, fast 3-shot burst aimed at you.
+        const aim = () => Math.atan2(p.pos.z - e.pos.z, p.pos.x - e.pos.x);
+        if (boss) {
+          const windup = 0.55, a0 = aim();
+          e.avatar.attack("skill", windup, "volley");
+          this.fx.lineTelegraph(e.pos, Math.cos(a0), Math.sin(a0), 12, 0.9, windup, 0xb070ff);
+          this.later(windup, () => {
+            if (e.dying) return;
+            bossSound("volley", e);
+            const n = e.enraged ? 10 : 8, base = aim();
+            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * 0.8, size: 0.55, color: 0xb070ff }); }
+          });
+        } else {
+          e.avatar.attack("skill", 0.2, "volley");
           bossSound("volley", e);
-          if (boss) {
-            const n = e.enraged ? 18 : 14;
-            for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + w * 0.2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 8, range: 18, dmg: e.atk * 0.6, size: 0.4, color: 0xb070ff }); }
-          } else {
-            const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
-            for (let i = -3; i <= 3; i++) { const a = base + i * 0.18; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 9, range: 15, dmg: e.atk * 0.7, size: 0.35, color: 0xff6a2a }); }
-          }
-        });
+          const base = aim();
+          for (let i = -1; i <= 1; i++) { const a = base + i * 0.14; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 15, dmg: e.atk * 0.8, size: 0.45, color: 0xff6a2a }); }
+        }
         e.state = "chase"; e.actionCd = pace + 0.4;
         break;
       }
@@ -1933,11 +1940,10 @@ export class Game {
       }
       case "poison_pools": {
         // Toxic puddles land on and around you and keep hurting for a few seconds.
-        const n = e.enraged ? 5 : 3;
+        // Fewer puddles, but each one lands on where you are when it's thrown. Keep moving.
+        const n = e.enraged ? 3 : 2;
         for (let i = 0; i < n; i++) {
-          const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : rand(2, 5);
-          const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
-          this.later(i * 0.2, () => this.spawnZone({ owner: "enemy", pos, radius: 2.1, delay: 1.0, ticks: 7, interval: 0.5, dmg: e.atk * 0.3, status: {}, color: 0x8aff3a, sfx: "bubble" }));
+          this.later(i * 0.6, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.4, delay: 0.9, ticks: 7, interval: 0.5, dmg: e.atk * 0.35, status: {}, color: 0x8aff3a, sfx: "bubble" }); });
         }
         e.avatar.attack("skill", 0.3, "poison_pools"); bossSound("spit", e);
         e.state = "chase"; e.actionCd = pace + 0.6;
@@ -1945,8 +1951,8 @@ export class Game {
       }
       case "spit": {
         e.avatar.attack("attack", 0.2, "spit"); bossSound("spit", e);
-        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx), k = e.enraged ? 4 : 3;
-        for (let i = -k; i <= k; i++) { const a = base + i * 0.16; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 9, range: 16, dmg: e.atk * 0.6, size: 0.4, color: 0x9aff4a }); }
+        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx), k = e.enraged ? 2 : 1;
+        for (let i = -k; i <= k; i++) { const a = base + i * 0.17; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 11.5, range: 16, dmg: e.atk * 0.75, size: 0.5, color: 0x9aff4a }); }
         e.state = "chase"; e.actionCd = pace;
         break;
       }
@@ -1959,11 +1965,11 @@ export class Game {
       }
       case "meteor_rain": {
         // Several warning circles land around the player one after another.
-        const n = e.enraged ? 8 : 5;
+        // Fewer, bigger meteors, each one called down on where you're standing at that moment.
+        // Roll out of the circle just before it lands.
+        const n = e.enraged ? 4 : 3;
         for (let i = 0; i < n; i++) {
-          const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : rand(1.5, 5.5);
-          const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
-          this.later(i * 0.25, () => this.spawnZone({ owner: "enemy", pos, radius: 2.2, delay: 1.2, ticks: 1, dmg: e.atk * 1.3, status: {}, color: 0xff5a1a, sfx: "explosion" }));
+          this.later(i * 0.55, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.7, delay: 1.0, ticks: 1, dmg: e.atk * 1.5, status: {}, color: 0xff5a1a, sfx: "explosion" }); });
         }
         e.avatar.attack("skill", 0.4, "meteor_rain"); bossSound("meteor_call", e);
         e.state = "chase"; e.actionCd = pace + 0.8;
@@ -2001,7 +2007,7 @@ export class Game {
       case "web": {
         e.avatar.attack("skill", 0.2, "web"); bossSound("web", e);
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
-        for (let i = -2; i <= 2; i++) { const a = base + i * 0.22; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 10, range: 16, dmg: e.atk * 0.5, size: 0.4, color: 0xe8e0f0, slowPlayer: 2.5 }); }
+        for (let i = -1; i <= 1; i++) { const a = base + i * 0.2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 16, dmg: e.atk * 0.6, size: 0.5, color: 0xe8e0f0, slowPlayer: 2.5 }); }
         e.state = "chase"; e.actionCd = pace;
         break;
       }
