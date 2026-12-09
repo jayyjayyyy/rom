@@ -150,6 +150,9 @@ export class Game {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     const high = this.quality !== "low", ultra = this.quality === "ultra";
+    // Follow the screen's pixel ratio, capped so a DPR-3 phone does not draw the
+    // whole dungeon at 3×. Slash ribbons and sparks stay smooth with soft textures
+    // at this resolution rather than by lifting the cap.
     const pr = Math.min(window.devicePixelRatio || 1, ultra ? 2.5 : high ? 1.75 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
@@ -368,12 +371,19 @@ export class Game {
 
   // ================= frame =================
   frame() {
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const real = Math.min(this.clock.getDelta(), 0.05);
+    // Hit-stop: the world holds for a few frames so the blow reads. The camera still shakes.
+    let dt = real;
+    if (this.hitStop > 0) {
+      this.hitStop -= real;
+      if (this.hitStop < 0) this.hitStop = 0;
+      dt = 0;
+    }
     this.frameNo = (this.frameNo || 0) + 1;
     if (this.level && this.char) this.ui.pollInput?.(); // read touches before moving, not a frame late
     if (!this.paused && this.level) this.update(dt);
-    this.watchFrameRate(dt);
-    if (this.level) this.updateCamera(dt);
+    this.watchFrameRate(real);
+    if (this.level) this.updateCamera(dt, real);
     if (this.quality !== "low") this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     if (this.level) this.ui.frame(this, dt);
@@ -457,6 +467,18 @@ export class Game {
         }
       }
       p.stillT = moving ? 0 : p.stillT + dt;
+      // Step into the swing. The model lunges further on top of this, in the avatar.
+      if (p.swing) {
+        const S = p.swing;
+        S.t += dt;
+        if (S.stepLeft > 0 && S.t <= S.strikeIn + dt) {
+          const rate = S.step / Math.max(0.05, S.strikeIn);
+          const step = Math.min(S.stepLeft, rate * dt);
+          S.stepLeft -= step;
+          this.level.move(p.pos, S.dx * step, S.dz * step, p.r);
+        }
+        if (S.t >= S.dur) p.swing = null;
+      }
       p.avatar.root.position.copy(p.pos);
       p.aimT = Math.max(0, (p.aimT || 0) - dt);
       const look = p.aimT > 0 && p.aim ? p.aim : p.face;
@@ -495,13 +517,19 @@ export class Game {
     this.ui.setInteract(this.interactable()?.label || null);
   }
 
-  updateCamera(dt) {
+  updateCamera(dt, real = dt) {
     const p = this.player;
     const target = p.pos.clone().add(this.camOffset);
     if (!this.cam) this.cam = target.clone();
     this.cam.lerp(target, Math.min(1, dt * 9));
     this.camera.position.copy(this.cam);
-    if (this.shake > 0) { this.shake -= dt; this.camera.position.x += rand(-0.25, 0.25); this.camera.position.z += rand(-0.25, 0.25); }
+    if (this.shake > 0) { this.shake -= real; this.camera.position.x += rand(-0.25, 0.25); this.camera.position.z += rand(-0.25, 0.25); }
+    if (this.hitShake > 0) {
+      this.hitShake -= real;
+      const m = this.hitShakeMag || 0.1;
+      this.camera.position.x += rand(-m, m);
+      this.camera.position.z += rand(-m, m);
+    }
     this.camera.lookAt(this.cam.x - this.camOffset.x, 0.8, this.cam.z - this.camOffset.z);
   }
 
@@ -684,9 +712,16 @@ export class Game {
     let dir = { x: p.face.x, z: p.face.z };
     if (tgt) { const dx = tgt.pos.x - p.pos.x, dz = tgt.pos.z - p.pos.z, l = Math.hypot(dx, dz) || 1; dir = { x: dx / l, z: dz / l }; }
     // Face the target for a moment (not permanently), so running while attacking stays smooth.
-    p.aim = dir; p.aimT = basic ? 0.22 : 0.35;
+    p.aim = dir;
     if (!this.isMoving()) p.face = dir;
-    p.avatar.attack(basic ? "attack" : "skill", basic ? 0.18 : 0.25, id);
+    const swing = p.avatar.attack(basic ? "attack" : "skill", basic ? 0.18 : 0.25, id, "hero") || { strikeIn: basic ? 0.2 : 0.32, dur: 0.5, big: !basic };
+    p.aimT = swing.dur;
+    // Don't start the next basic until this swing has landed, or the wind-up never shows.
+    if (basic) p.cds[id] = Math.max(p.cds[id], swing.strikeIn + 0.14);
+    const tint = CLASSES[ch.classId].accent;
+    this.fx.weaponTrail(p.avatar, tint, swing.dur, swing.big ? 0.18 : 0.1);
+    const step = swing.big ? 0.72 : 0.42;
+    p.swing = { t: 0, strikeIn: swing.strikeIn, dur: swing.dur, step, stepLeft: step, dx: dir.x, dz: dir.z };
     let effects = a.effects;
     if (basic && ch.classId === "archer" && p.stillT >= STEADY_TIME) {
       // Steady Aim: stand still briefly and your next arrow is a heavy, piercing shot.
@@ -694,12 +729,12 @@ export class Game {
       p.stillT = 0;
       this.fx.ring(p.pos, 1.2, 0xffd24a, 0.25);
     }
-    this.runEffects(effects, dir, tgt, pow.dmgMul, id);
+    this.runEffects(effects, dir, tgt, pow.dmgMul, id, swing.strikeIn, !!swing.big);
     if (!basic) this.ui.abilityFired(id);
     return true;
   }
 
-  runEffects(effects, dir, tgt, dmgMul, id) {
+  runEffects(effects, dir, tgt, dmgMul, id, wind = 0, big = false) {
     const p = this.player;
     const atk = () => this.stats.atk * dmgMul;
     // One sound per use (melee plays it on every swing of a multi-hit attack).
@@ -718,13 +753,15 @@ export class Game {
         case "melee": {
           const hits = e.hits || 1;
           for (let h = 0; h < hits; h++) {
-            this.later(h * (e.interval || 0.1), () => {
+            this.later(wind + h * (e.interval || 0.1), () => {
               if (p.dead) return;
               cast = true;
               const synth = ABILITY_SFX[id] || "swing";
               const clip = clipFor(this.char.classId, id, "melee");
               sfx.variation(clip?.type, null, { fallback: synth, gap: 0.02, rate: clip?.rate });
-              this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range, e.arc, e.color || 0xffffff);
+              const color = e.color || 0xffe2c4;
+              this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range * (big ? 1.15 : 1), e.arc, color, 0.9, big ? 0.26 : 0.2, big ? 0.34 : 0.28);
+              this.fx.slash(p.pos, Math.atan2(dir.x, dir.z), e.range * (big ? 1.05 : 0.85), color, big);
               for (const en of this.enemies) {
                 if (en.dying || en.asleep) continue;
                 const dx = en.pos.x - p.pos.x, dz = en.pos.z - p.pos.z, d = Math.hypot(dx, dz);
@@ -733,7 +770,7 @@ export class Game {
                   const ang = Math.acos(Math.max(-1, Math.min(1, (dx * dir.x + dz * dir.z) / d)));
                   if (ang > THREE.MathUtils.degToRad(e.arc / 2) + 0.15) continue;
                 }
-                this.hitEnemy(en, atk() * e.mult, { ...e, from: p.pos });
+                this.hitEnemy(en, atk() * e.mult, { ...e, from: p.pos, juice: true, big });
               }
             });
           }
@@ -745,14 +782,18 @@ export class Game {
             const off = n > 1 ? THREE.MathUtils.degToRad(-e.spread / 2 + (e.spread * i) / (n - 1)) : 0;
             const c = Math.cos(off), s = Math.sin(off);
             const dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
-            this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: e.size || 0.3, color: e.color, status: e, sfx: impact });
+            this.later(wind, () => {
+              if (p.dead) return;
+              this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, status: { ...e, juice: true, big }, sfx: impact });
+            });
           }
           break;
         }
         case "aoe": {
           let pos = p.pos.clone();
           if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
-          this.spawnZone({ owner: "player", pos, radius: e.radius, delay: e.delay || 0, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: e, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger });
+          const delay = (e.delay || 0) + (e.delay ? 0 : wind);
+          this.spawnZone({ owner: "player", pos, radius: e.radius, delay, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: { ...e, juice: true, big }, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger, juice: true });
           break;
         }
         case "dash": {
@@ -792,26 +833,29 @@ export class Game {
         }
         case "chain": {
           // Chain Lightning: hits the enemy you're aiming at, then leaps to the nearest one it
-          // hasn't hit yet, getting a little weaker each jump.
-          const hit = new Set(), pts = [p.pos.clone()];
-          let from = p.pos, dmg = atk() * e.mult;
-          let target = tgt && dist2(tgt.pos, p.pos) <= e.range ? tgt : null;
-          for (let j = 0; j <= e.jumps && target; j++) {
-            hit.add(target); pts.push(target.pos.clone());
-            this.hitEnemy(target, dmg, { stun: e.stun, from });
-            this.fx.sparks(V(target.pos.x, target.pos.z), e.color, 6, 6);
-            from = target.pos; dmg *= e.falloff;
-            let next = null, bd = e.jump;
-            for (const en of this.enemies) {
-              if (en.dying || en.asleep || hit.has(en)) continue;
-              const d = dist2(en.pos, from);
-              if (d < bd && this.level.lineOfSight(from, en.pos)) { bd = d; next = en; }
+          // hasn't hit yet, getting a little weaker each jump. Released with the cast.
+          this.later(wind, () => {
+            if (p.dead) return;
+            const hit = new Set(), pts = [p.pos.clone()];
+            let from = p.pos, dmg = atk() * e.mult;
+            let target = tgt && dist2(tgt.pos, p.pos) <= e.range ? tgt : null;
+            for (let j = 0; j <= e.jumps && target; j++) {
+              hit.add(target); pts.push(target.pos.clone());
+              this.hitEnemy(target, dmg, { stun: e.stun, from, juice: true, big, color: e.color });
+              this.fx.sparks(V(target.pos.x, target.pos.z), e.color, 6, 6);
+              from = target.pos; dmg *= e.falloff;
+              let next = null, bd = e.jump;
+              for (const en of this.enemies) {
+                if (en.dying || en.asleep || hit.has(en)) continue;
+                const d = dist2(en.pos, from);
+                if (d < bd && this.level.lineOfSight(from, en.pos)) { bd = d; next = en; }
+              }
+              target = next;
             }
-            target = next;
-          }
-          // Nothing in reach: the bolt crackles out ahead of you.
-          if (pts.length === 1) pts.push(V(p.pos.x + dir.x * e.range * 0.6, p.pos.z + dir.z * e.range * 0.6));
-          this.fx.lightning(pts, e.color);
+            // Nothing in reach: the bolt crackles out ahead of you.
+            if (pts.length === 1) pts.push(V(p.pos.x + dir.x * e.range * 0.6, p.pos.z + dir.z * e.range * 0.6));
+            this.fx.lightning(pts, e.color);
+          });
           break;
         }
         case "heal": {
@@ -834,7 +878,7 @@ export class Game {
           sfx.play(ABILITY_SFX[id] || "card_flip");
           const pickId = e.pool[Math.floor(Math.random() * e.pool.length)];
           this.ui.floater(p.pos, ABILITIES[pickId].name + "!", "info");
-          this.runEffects(ABILITIES[pickId].effects, dir, tgt, dmgMul, pickId);
+          this.runEffects(ABILITIES[pickId].effects, dir, tgt, dmgMul, pickId, wind, big);
           break;
         }
       }
@@ -1101,14 +1145,38 @@ export class Game {
       if (go > 0) for (let i = 0; i < 10; i++) this.level.move(e.pos, (dx / l) * go / 10, (dz / l) * go / 10, e.r);
       this.fx.beam(e.pos, p, 0x6ad8ff);
     }
-    if (o.knock && e.kind === "mob" && o.from) {
+    if (o.knock && e.kind === "mob" && o.from && !o.juice) {
       const dx = e.pos.x - o.from.x, dz = e.pos.z - o.from.z, l = Math.hypot(dx, dz) || 1;
       this.level.move(e.pos, (dx / l) * o.knock, (dz / l) * o.knock, e.r);
     }
+    if (o.juice && !o.ally) this.landBlow(e, o);
     // Hitting one member of a group wakes up its friends.
     if (e.kind === "mob") for (const o2 of this.enemies) if (!o2.asleep && dist2(o2.pos, e.pos) < 7) o2.aggro = true;
     if (own && !o.noSig) this.weaponSig(e, dmg, crit);
     if (e.hp <= 0 && !e.dying) this.killEnemy(e);
+  }
+
+  // The moment a hero's attack connects: flash, sparks, a shove, a short freeze and a shake.
+  // One freeze per swing, so a six-hit flurry doesn't lock the phone.
+  landBlow(e, o) {
+    const color = o.color || 0xffe2c4;
+    const big = !!o.big;
+    // A hot tint, not a white-out: the impact disc is the bright flash, the body stays readable.
+    e.avatar.flash(color, big ? 0.16 : 0.12, big ? 0.7 : 0.5);
+    this.fx.impact(e.pos, color, big);
+    this.fx.sparks(V(e.pos.x, e.pos.z), color, big ? 11 : 7, big ? 8 : 6);
+    if (e.kind !== "boss" && o.from) {
+      const base = o.knock != null ? o.knock : (big ? 1.7 : 1.05);
+      const knock = base * (e.kind === "mini" ? 0.4 : 1);
+      const dx = e.pos.x - o.from.x, dz = e.pos.z - o.from.z, l = Math.hypot(dx, dz) || 1;
+      this.level.move(e.pos, (dx / l) * knock, (dz / l) * knock, e.r);
+    }
+    if (this.time - (this.lastStop || -1) > 0.12) {
+      this.lastStop = this.time;
+      this.hitStop = big ? 0.09 : 0.07;
+      this.hitShake = big ? 0.18 : 0.11;
+      this.hitShakeMag = big ? 0.22 : 0.1;
+    }
   }
 
   // Boss-soul weapons: each has its own on-hit effect.
@@ -2081,6 +2149,7 @@ export class Game {
         if (pr.radius && pr.owner === "player") {
           sfx.play(pr.sfx || "explosion", pr.pos);
           this.fx.ring(pr.pos, pr.radius, pr.color, 0.35); this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
+          if (pr.status?.juice) this.fx.impact(pr.pos, pr.color, !!pr.status.big);
           for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true });
         } else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 4, 3);
         disposeObject(pr.mesh);

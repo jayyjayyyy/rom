@@ -71,36 +71,124 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #stick { position: absolute; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(255, 220, 190, 0.25); background: rgba(255, 220, 190, 0.06); }
 #stick-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255, 220, 190, 0.3); border: 2px solid rgba(255, 220, 190, 0.5); }
 
-/* Right-thumb cluster: attack in the corner, 3 abilities on an arc around it
-   (left, up-left, up), each ~34px apart so they're easy to hit separately. */
-#controls { position: absolute; right: calc(0px + var(--safe-r)); bottom: calc(0px + var(--safe-b)); width: 400px; height: 260px; pointer-events: none; }
-#btn-attack { position: absolute; right: 28px; bottom: 28px; width: 88px; height: 88px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #6a3a24, #2a160e); border: 3px solid #b86a3a; font-size: 34px; box-shadow: 0 4px 14px #000a; }
-#btn-attack:active, #btn-attack.held { transform: scale(0.94); border-color: var(--ember); }
-.ability { position: absolute; width: 64px; height: 64px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #3a2c40, #18121c); border: 2px solid #6a5a80; box-shadow: 0 3px 10px #000a; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.ability[data-slot="0"] { right: 168px; bottom: 40px; }
-.ability[data-slot="1"] { right: 130px; bottom: 130px; }
-.ability[data-slot="2"] { right: 40px; bottom: 168px; }
-.ability .ic { font-size: 24px; line-height: 1; }
-.ability .nm { font-size: 8.5px; font-weight: 700; margin-top: 2px; max-width: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e8dcff; }
-.ability .mpc { position: absolute; top: 5px; font-size: 7.5px; font-weight: 700; color: #8ab4ff; }
-.ability .cd { position: absolute; inset: 0; border-radius: 50%; }
-.ability .cdt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; text-shadow: 0 1px 3px #000; }
-.ability.nomp { filter: saturate(0.2) brightness(0.7); border-color: #3a7cff; }
-.ability.denied, #btn-attack.denied, #btn-card.denied { animation: shake 0.25s; }
-.ability.fired { animation: pop 0.25s; }
+/* Right-thumb cluster: attack in the corner, abilities on an arc, names on plates under the circles. */
+#controls {
+  --hero: #b8312f; --accent: #e8e2d0;
+  position: absolute; right: calc(0px + var(--safe-r)); bottom: calc(0px + var(--safe-b));
+  width: min(100vw, 520px); height: 360px; pointer-events: none; z-index: 3;
+}
+.act, .potion { position: absolute; padding: 0; background: none; border: 0; overflow: visible; }
+.act .face, .potion .face {
+  position: absolute; inset: 0; border-radius: 50%;
+  transition: transform 0.16s cubic-bezier(0.22, 0.9, 0.28, 1);
+}
+.dial { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#btn-attack { right: 14px; bottom: 14px; width: 104px; height: 104px; }
+.ability { width: 78px; height: 78px; }
+.ability[data-slot="0"] { right: 146px; bottom: 40px; }
+.ability[data-slot="1"] { right: 196px; bottom: 176px; }
+.ability[data-slot="2"] { right: 18px; bottom: 178px; }
+.act .glow, .potion .glow {
+  position: absolute; inset: -12%; border-radius: 50%; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle, transparent 54%, color-mix(in srgb, var(--accent) 72%, var(--hero)) 72%, transparent 82%);
+  transition: opacity 0.28s ease;
+}
+.potion .glow { opacity: 0.7; }
+.act.ready .glow { animation: readyPulse 1.5s ease-in-out infinite; }
+@keyframes readyPulse {
+  0%, 100% { opacity: 0.18; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+.act .ic, .potion .ic {
+  position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none;
+  color: color-mix(in srgb, var(--accent) 78%, #fff);
+}
+.act .ic svg, .potion .ic svg {
+  width: 58%; height: 58%; overflow: visible; shape-rendering: geometricPrecision;
+  filter:
+    drop-shadow(0 0 1px #140c0a)
+    drop-shadow(0 0 3px var(--hero))
+    drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 80%, var(--hero)));
+}
+#btn-attack .ic svg { width: 62%; height: 62%; }
+.potion .ic svg { width: 64%; height: 64%; }
+.act .flash {
+  position: absolute; inset: 0; border-radius: 50%; z-index: 3; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle, #fff 0%, color-mix(in srgb, var(--accent) 70%, #fff) 38%, transparent 70%);
+}
+.ability .plate {
+  position: absolute; left: 50%; top: calc(100% + 3px); transform: translateX(-50%);
+  z-index: 6; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 0;
+  padding: 3px 8px 3px; max-width: 112px;
+  background: linear-gradient(180deg, rgba(36, 24, 18, 0.96), rgba(12, 8, 7, 0.96));
+  border: 1px solid color-mix(in srgb, var(--accent) 62%, #4a3428);
+  border-radius: 9px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 236, 220, 0.2);
+}
+.ability .nm {
+  position: static; font-size: 9.5px; font-weight: 700; line-height: 1.15; letter-spacing: 0.01em;
+  color: #f6eee6; text-align: center; white-space: normal; overflow: visible;
+}
+.ability .mpc {
+  position: static; font-size: 8.5px; font-weight: 700; line-height: 1.15; color: #9ec8ff; letter-spacing: 0.02em;
+}
+.ability .mpc:empty { display: none; }
+.act .cdt {
+  position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; color: #fff6ee;
+  text-shadow: 0 1px 2px #000, 0 0 6px #000; pointer-events: none;
+}
+.act .cdt:empty { display: none; }
+.ability .cdt { font-size: 16px; }
+.act.cooling .ic { opacity: 0.5; transition: opacity 0.2s ease; }
+.ability.nomp .ic { opacity: 0.4; }
+#btn-attack.held .face, .ability:active .face, .potion:active .face { transform: scale(0.9); transition-duration: 0.07s; }
+#btn-attack.held .flash, .ability:active .flash { animation: btnflash 0.22s ease-out; }
+.ability.fired .face { animation: pop 0.28s cubic-bezier(0.16, 0.84, 0.32, 1); }
+.ability.fired .flash { animation: btnflash 0.28s ease-out; }
+@keyframes btnflash { 0% { opacity: 0.85; } 100% { opacity: 0; } }
+@keyframes pop { 0% { transform: scale(1); } 42% { transform: scale(1.08); } 100% { transform: scale(1); } }
+.ability.denied, #btn-attack.denied, #btn-card.denied { animation: shake 0.28s ease-in-out; }
 @keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
-@keyframes pop { 50% { transform: scale(1.12); } }
-.potion { position: absolute; bottom: 30px; width: 50px; height: 50px; border-radius: 50%; background: rgba(20, 15, 13, 0.85); border: 2px solid var(--line); font-size: 20px; }
-.potion[data-potion="hp"] { right: 262px; color: #ff6a5a; }
-.potion[data-potion="mp"] { right: 324px; color: #6aa2ff; }
-.potion b { position: absolute; right: -4px; bottom: -4px; background: #000; color: var(--text); font-size: 11px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 99px; border: 1px solid var(--line); }
-.potion.empty { opacity: 0.4; }
-#btn-card { position: absolute; right: 214px; bottom: 196px; width: 56px; height: 70px; border-radius: 10px; background: linear-gradient(160deg, #4a1a3c, #1c0e18); border: 2px solid #ffe14a; box-shadow: 0 3px 10px #000a; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.potion { width: 46px; height: 46px; border-radius: 50%; }
+.potion[data-potion="hp"] { --hero: #e23b32; --accent: #ffd4cc; right: 292px; bottom: 28px; }
+.potion[data-potion="mp"] { --hero: #3a7cff; --accent: #d7e6ff; right: 292px; bottom: 82px; }
+.potion b { position: absolute; right: -4px; bottom: -4px; z-index: 5; background: #000; color: var(--text); font-size: 11px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 99px; border: 1px solid var(--line); }
+.potion.empty { opacity: 0.42; }
+#btn-card { position: absolute; right: 286px; bottom: 196px; width: 56px; height: 70px; border-radius: 10px; background: linear-gradient(160deg, #4a1a3c, #1c0e18); border: 2px solid #ffe14a; box-shadow: 0 3px 10px #000a; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 #btn-card .ic { font-size: 24px; line-height: 1; }
 #btn-card .nm { font-size: 8.5px; font-weight: 700; margin-top: 3px; color: #ffe9a0; max-width: 52px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #btn-card b { position: absolute; right: -6px; top: -6px; background: #000; color: var(--text); font-size: 11px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 99px; border: 1px solid #ffe14a; }
 #btn-card.empty { opacity: 0.45; border-color: #6a5a40; }
-#btn-card.fired { animation: pop 0.25s; }
+#btn-card.fired { animation: pop 0.28s cubic-bezier(0.16, 0.84, 0.32, 1); }
+@media (pointer: coarse), (max-width: 720px) {
+  #controls { height: 380px; }
+  #btn-attack { width: 112px; height: 112px; right: 10px; bottom: 10px; }
+  .ability { width: 80px; height: 80px; }
+  .ability[data-slot="0"] { right: 148px; bottom: 54px; }
+  .ability[data-slot="1"] { right: 198px; bottom: 188px; }
+  .ability[data-slot="2"] { right: 26px; bottom: 206px; }
+  .ability .nm { font-size: 10px; }
+  .ability .mpc { font-size: 9px; }
+  .ability .plate { max-width: 120px; }
+  .potion { width: 48px; height: 48px; }
+  .potion[data-potion="hp"] { right: 300px; bottom: 24px; }
+  .potion[data-potion="mp"] { right: 300px; bottom: 80px; }
+  #btn-card { right: 292px; bottom: 200px; }
+}
+@media (max-width: 360px) {
+  #btn-attack { width: 96px; height: 96px; right: 8px; bottom: 8px; }
+  .ability { width: 68px; height: 68px; }
+  .ability[data-slot="0"] { right: 118px; bottom: 46px; }
+  .ability[data-slot="1"] { right: 156px; bottom: 158px; }
+  .ability[data-slot="2"] { right: 18px; bottom: 168px; }
+  .ability .nm { font-size: 9px; }
+  .ability .plate { max-width: 108px; padding: 2px 6px; }
+  .potion { width: 42px; height: 42px; }
+  .potion[data-potion="hp"] { right: 214px; bottom: 18px; }
+  .potion[data-potion="mp"] { right: 214px; bottom: 66px; }
+  #btn-card { right: 210px; bottom: 168px; width: 50px; height: 62px; }
+}
 
 #btn-interact { position: absolute; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); padding: 14px 26px; border-radius: 99px; background: linear-gradient(#ffb15a, #d8701a); color: #1a0e06; font-weight: 700; font-size: 16px; box-shadow: 0 4px 18px #ff7a2a66; animation: glow 1.4s infinite; }
 @keyframes glow { 50% { box-shadow: 0 4px 26px #ff7a2aaa; } }
@@ -232,4 +320,17 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   #minimap { width: 104px; height: 104px; }
   #stick-zone { top: 128px; }
   #banner { top: 16%; }
+  #controls { width: min(100vw, 560px); height: 200px; }
+  #btn-attack { width: 72px; height: 72px; right: 8px; bottom: 8px; }
+  .ability { width: 54px; height: 54px; }
+  .ability[data-slot="0"] { right: 92px; bottom: 16px; }
+  .ability[data-slot="1"] { right: 156px; bottom: 78px; }
+  .ability[data-slot="2"] { right: 12px; bottom: 92px; }
+  .ability .nm { font-size: 8px; }
+  .ability .mpc { font-size: 7.5px; }
+  .ability .plate { max-width: 88px; padding: 1px 5px 2px; }
+  .potion { width: 36px; height: 36px; }
+  .potion[data-potion="hp"] { right: 214px; bottom: 12px; }
+  .potion[data-potion="mp"] { right: 256px; bottom: 12px; }
+  #btn-card { right: 220px; bottom: 96px; width: 48px; height: 58px; }
 }
