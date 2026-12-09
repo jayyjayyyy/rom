@@ -19,7 +19,9 @@ const RUNE_COLORS = [0xff4a3a, 0x4aa8ff, 0x5aff7a, 0xffd04a];
 const RUNE_PITCH = [1, 1.26, 1.5, 1.68]; // C, E, G, A-ish so each plate has its own note
 
 // Damage per hit, as a multiple of a floor-scaled base (a skeleton swing is about 7).
-const DMG = { spike: 10, arrow: 7, vent: 4.5, saw: 9 };
+const DMG = { spike: 10, arrow: 7, vent: 6.5, saw: 9 };
+// Flame vents: how wide the pillar is, how long it burns, and the afterburn it leaves on you.
+const VENT_RADIUS = 1.25, VENT_FIRE_T = 1.6, AFTERBURN_T = 2.5, AFTERBURN_TICK = 0.5, AFTERBURN_DMG = 0.3;
 
 export class Hazards {
   constructor(game) {
@@ -183,6 +185,7 @@ export class Hazards {
     const g = this.game, p = g.player;
     this.t += dt;
     for (const tr of this.traps) this[`update_${tr.type}`](tr, dt, p);
+    this.updateAfterburn(dt, p);
     for (const pz of this.puzzles) this[`puzzle_${pz.type}`](pz, dt, p);
     for (const c of this.chests) {
       c.seal.rotation.z += dt * (c.locked ? 0.6 : 2);
@@ -208,25 +211,53 @@ export class Hazards {
     for (const e of this.game.enemies) if (!e.dying && !e.asleep && !tr.hit.has(e) && this.inTile(e.pos, tr.pos)) { tr.hit.add(e); this.game.trapHurtEnemy(e, this.dmg("spike") * 1.5); }
   }
 
-  // Flame vents: glow, then a pillar of fire that burns anything standing on it.
+  // Flame vents: glow, then a pillar of fire that burns anything standing on it and
+  // sets it alight, so it keeps burning for a moment after you step out.
   update_vent(tr, dt, p) {
     const P = tr.period, ph = (((this.t + tr.offset) % P) + P) % P;
-    const fireT = 1.2, warnT = 0.8;
+    const fireT = VENT_FIRE_T, warnT = 0.8;
     const burning = ph > P - fireT, warn = !burning && ph > P - fireT - warnT;
-    tr.grate.material.emissiveIntensity = burning ? 2 : warn ? 0.4 + ((ph - (P - fireT - warnT)) / warnT) * 1.4 : 0.2;
-    if (burning && !tr.fire.visible) sfx.play("vent", tr.pos);
+    tr.grate.material.emissiveIntensity = burning ? 2.6 : warn ? 0.4 + ((ph - (P - fireT - warnT)) / warnT) * 1.8 : 0.2;
+    if (burning && !tr.fire.visible) {
+      sfx.play("vent", tr.pos);
+      // Eruption: sparks, a fire ring and a little camera shake if you're close.
+      const g = this.game;
+      g.fx.ring(tr.pos, VENT_RADIUS + 0.3, 0xff6a1a, 0.35);
+      g.fx.sparks(new THREE.Vector3(tr.pos.x, 0, tr.pos.z), 0xff8a2a, 10, 6);
+      if (this.near(tr.pos, 7)) g.shake = Math.max(g.shake || 0, 0.12);
+    }
     if (warn && !tr.warned) { tr.warned = true; sfx.play("sizzle", tr.pos, { vol: 0.6 }); }
     if (!warn) tr.warned = false;
     tr.fire.visible = tr.core.visible = burning;
     if (!burning) return;
-    const s = 0.85 + Math.sin(this.t * 30) * 0.12;
-    tr.fire.scale.set(s, 1 + Math.sin(this.t * 17) * 0.1, s);
+    const s = (0.85 + Math.sin(this.t * 30) * 0.12) * (VENT_RADIUS / 0.95);
+    tr.fire.scale.set(s, 1.25 + Math.sin(this.t * 17) * 0.12, s);
+    tr.core.scale.set(VENT_RADIUS, 1.25, VENT_RADIUS);
     tr.fire.rotation.y += dt * 4;
     tr.tick -= dt;
     if (tr.tick > 0) return;
     tr.tick = 0.3;
-    if (!p.dead && this.near(tr.pos, 1.0 + p.r)) this.game.hurtPlayer(this.dmg("vent"));
-    for (const e of this.nearEnemies(tr.pos, 1.0)) this.game.trapHurtEnemy(e, this.dmg("vent") * 1.5);
+    if (!p.dead && this.near(tr.pos, VENT_RADIUS + p.r)) {
+      this.game.hurtPlayer(this.dmg("vent"));
+      if (!(this.burnT > 0)) this.game.ui.floater(p.pos, "Burning!", "info", 1.4);
+      this.burnT = AFTERBURN_T;
+    }
+    for (const e of this.nearEnemies(tr.pos, VENT_RADIUS)) {
+      this.game.trapHurtEnemy(e, this.dmg("vent") * 1.5);
+      if (!e.dying) { e.poison = Math.max(e.poison || 0, AFTERBURN_T); e.poisonDps = Math.max(e.poisonDps || 0, this.dmg("vent") * 0.5); }
+    }
+  }
+
+  // Afterburn on the player from flame vents: small hits every half second, an orange flicker.
+  updateAfterburn(dt, p) {
+    if (!(this.burnT > 0)) return;
+    if (p.dead) { this.burnT = 0; return; }
+    this.burnT -= dt;
+    this.burnTick = (this.burnTick ?? AFTERBURN_TICK) - dt;
+    if (this.burnTick > 0) return;
+    this.burnTick = AFTERBURN_TICK;
+    this.game.hurtPlayer(this.dmg("vent") * AFTERBURN_DMG);
+    this.game.fx.sparks(new THREE.Vector3(p.pos.x, 0, p.pos.z), 0xff7a1a, 4, 3);
   }
 
   // Saw blades: run back and forth along their groove.

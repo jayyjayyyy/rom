@@ -65,6 +65,7 @@ const MARK_BONUS = 1.2;       // Ranger: marked enemies take +20% damage
 const STEADY_TIME = 0.8;      // Archer: seconds standing still to charge a shot
 const WEAK_EVERY = 9, WEAK_OPEN = 3; // Archer: bosses show a weak point for 3s every 9s
 const WARDEN_PULL_CD = 30;    // Iron Warden: seconds between chain pulls
+const TAUNT_BUSY = new Set(["fuse", "windup", "aim", "lunge_wind", "lunging"]); // attacks a taunt won't interrupt
 const WARDEN_PULL_RANGE = 7;  // Iron Warden: only pulls you if you're at least this far away
 const WARDEN_LEAP_R = 4.4;    // Iron Warden phase 2: landing blast radius
 const SIG_CHAIN_CD = 5;       // Wardenchain weapon: seconds between chain drags
@@ -1466,6 +1467,9 @@ export class Game {
         // Growl, rattle or hiss the moment it notices you.
         if (e.aggro && !e.voiced) { e.voiced = true; if (e.kind === "mob") sfx.mob(e.type, "aggro", e.pos); else bossSound("boss_roar", e, { vol: e.kind === "boss" ? 1.1 : 0.75 }); }
         else if (!e.aggro) e.voiced = false;
+        // Stone Sentinel: regular enemies near it (and able to see it) go after it instead of you.
+        e.taunted = e.kind === "mob" ? this.tauntTarget(e) : null;
+        if (e.taunted) e.aggro = true;
         const speed = e.speed * (e.slow > 0 ? 0.5 : 1) * (e.root > 0 ? 0 : 1);
         if (e.confused > 0) moving = this.confusedAI(e, dt, speed);
         else if (e.kind === "mob") moving = this.mobAI(e, dt, d, speed);
@@ -1481,7 +1485,10 @@ export class Game {
       if (pd < pmin && pd > 0.001 && !p.dead) this.level.move(e.pos, (pdx / pd) * (pmin - pd), (pdz / pd) * (pmin - pd), e.r);
 
       e.avatar.root.position.set(e.pos.x, (e.def.float ? 0.3 : 0) + (e.liftY || 0), e.pos.z);
-      if (e.aggro && !(e.confused > 0) && e.state !== "charging" && e.state !== "spin") e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z), Math.min(1, dt * 8));
+      if (e.aggro && !(e.confused > 0) && e.state !== "charging" && e.state !== "spin") {
+        const foe = this.liveAlly(e.taunted) || (e.kind === "mob" && this.liveAlly(e.ally)) || p;
+        e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(foe.pos.x - e.pos.x, foe.pos.z - e.pos.z), Math.min(1, dt * 8));
+      }
       e.avatar.update(dt, moving);
       if (e.bar) {
         e.bar.visible = e.hp < e.maxHp || e.kind === "mini" && e.aggro;
@@ -1514,9 +1521,12 @@ export class Game {
       return false;
     }
     e.cd -= dt;
+    // Taunted by a Stone Sentinel: walk over and attack it. (Melee is handled below; a wind-up,
+    // fuse or lunge that has already started still finishes.)
+    if (def.ai !== "melee" && this.liveAlly(e.taunted) && !TAUNT_BUSY.has(e.state)) return this.tauntedAI(e, dt, speed);
     if (def.ai === "melee") {
       // A summoned wolf or ghoul that's closer than the player draws the attack.
-      if (e.state !== "windup") e.ally = this.allyInTheWay(e, d);
+      if (e.state !== "windup") e.ally = this.liveAlly(e.taunted) || this.allyInTheWay(e, d);
       const ally = e.ally && this.allies.includes(e.ally) ? e.ally : null;
       const td = ally ? dist2(e.pos, ally.pos) : d;
       if (e.state === "windup") {
@@ -2015,6 +2025,44 @@ export class Game {
   }
 
   // ================= allies =================
+  liveAlly(a) { return a && a.life > 0 && a.hp > 0 && this.allies.includes(a) ? a : null; }
+
+  // The nearest taunting ally (Stone Sentinel) this enemy is inside the taunt radius of and can see.
+  tauntTarget(e) {
+    let best = null, bd = Infinity;
+    for (const a of this.allies) {
+      if (!a.taunt || !this.liveAlly(a)) continue;
+      const d = dist2(a.pos, e.pos);
+      if (d < a.taunt && d < bd && this.level.lineOfSight(e.pos, a.pos)) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  // Non-melee enemies drawn in by a taunt: close in and hit the sentinel with their own attack.
+  tauntedAI(e, dt, speed) {
+    const def = e.def, a = e.taunted, td = dist2(e.pos, a.pos);
+    const dx = (a.pos.x - e.pos.x) / (td || 1), dz = (a.pos.z - e.pos.z) / (td || 1);
+    const ranged = def.ai === "archer" || def.ai === "caster";
+    const reach = ranged ? Math.min(def.range, 6) : def.ai === "heavy" ? def.range - 0.3 : def.ai === "bomber" ? def.range : def.range + e.r + a.r;
+    if (td > reach) { this.level.move(e.pos, dx * speed * dt, dz * speed * dt, e.r); return true; }
+    if (def.ai === "bomber") { e.state = "fuse"; e.t = def.fuse; sfx.mob(e.type, "fuse", e.pos); this.fx.telegraph(e.pos, def.blast, def.fuse, 0xff6a1a); return false; }
+    if (e.cd > 0) return false;
+    e.cd = def.cd;
+    if (def.ai === "heavy") {
+      e.state = "windup"; e.t = def.windup;
+      mobSwing(e, "attack", "slam_wind"); this.fx.telegraph(e.pos, def.range, def.windup); e.avatar.attack("attack", def.windup, "slam");
+    } else if (ranged) {
+      e.avatar.attack("attack", 0.2);
+      if (def.ai === "caster") mobSwing(e, "cast", "arcane"); else mobSwing(e, "shoot", "bow");
+      this.spawnProjectile({ owner: "enemy", pos: e.pos, dx, dz, speed: def.ai === "caster" ? 10 : 17, range: 14, dmg: e.atk, size: def.ai === "caster" ? 0.35 : 0.22, color: def.ai === "caster" ? 0x6aff8a : 0xf0d890 });
+    } else {
+      // Stalker and anything else: a plain strike.
+      e.avatar.attack("attack", 0.3); mobSwing(e, "attack", "swing");
+      this.later(0.3, () => { if (!e.dying && this.liveAlly(a) && dist2(e.pos, a.pos) < reach + 0.8) this.hurtAlly(a, e.atk); });
+    }
+    return false;
+  }
+
   allyInTheWay(e, dPlayer) {
     let best = null, bd = Infinity;
     const near = Math.min(dPlayer - 1.5, 8);
@@ -2150,7 +2198,9 @@ export class Game {
           }
         }
       } else if (!done && pr.owner === "enemy" && !p.dead) {
-        if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg); if (pr.slowPlayer && p.invuln <= 0.12) { p.slowT = pr.slowPlayer; this.ui.toast("Webbed! You're slowed."); } done = true; }
+        const al = this.allies.find((a) => this.liveAlly(a) && dist2(a.pos, pr.pos) < a.r + pr.size + 0.1);
+        if (al) { this.hurtAlly(al, pr.dmg); done = true; }
+        else if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg); if (pr.slowPlayer && p.invuln <= 0.12) { p.slowT = pr.slowPlayer; this.ui.toast("Webbed! You're slowed."); } done = true; }
       }
       if (done) {
         if (pr.radius && pr.owner === "player") {

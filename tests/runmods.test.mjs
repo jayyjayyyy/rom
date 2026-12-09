@@ -3,7 +3,7 @@ import { newCharacter, computeStats } from "../src/game/progression.js";
 import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
 import { CLASS_ORDER } from "../src/data/classes.js";
-import { canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
+import { canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, LOOT_RATE, mobDropChance, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
 import { bossDepth, BOSS_HP_MULT } from "../src/data/enemies.js";
 import { equipItem } from "../src/game/progression.js";
 import { makeRng } from "../src/game/rng.js";
@@ -104,13 +104,14 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   check(upgradeCost(it) === null, "mythic can't be reforged");
   check(mythicEmbers(it) > 300, "mythic sells for embers");
   check(statText({ atk: 5, def: -3 }).includes("−3 DEF"), "negative stats shown with a minus");
-  check(Math.abs(mythicChance("boss", 1) - 0.033 * 0.75) < 1e-12 && Math.abs(mythicChance("boss", 30) - 0.09) < 1e-12, "mythic boss odds are 75% of the old curve");
+  check(Math.abs(mythicChance("boss", 1) - 0.033 * 0.75 * LOOT_RATE) < 1e-12 && Math.abs(mythicChance("boss", 30) - 0.09 * LOOT_RATE) < 1e-12, "mythic boss odds are 75% of the old curve, times the loot rate");
+  check(LOOT_RATE === 0.97 && Math.abs(mobDropChance(10) - 0.09 * 0.97) < 1e-12 && Math.abs(mobDropChance(40) - 0.16 * 0.97) < 1e-12, "regular gear drops are 3% rarer");
   check(mythicChance("boss", 30) > mythicChance("boss", 1) && mythicChance("boss", 40) === mythicChance("boss", 30), "mythic boss odds still rise, then cap");
-  check(Math.abs(mythicChance("golden", 8) - 0.0375) < 1e-12 && Math.abs(mythicChance("hunter", 8) - 0.06) < 1e-12 && mythicChance("mob", 5) === 0, "golden and hunter mythic odds, none from mobs");
+  check(Math.abs(mythicChance("golden", 8) - 0.0375 * LOOT_RATE) < 1e-12 && Math.abs(mythicChance("hunter", 8) - 0.06 * LOOT_RATE) < 1e-12 && mythicChance("mob", 5) === 0, "golden and hunter mythic odds, none from mobs");
   check(!(rarityOdds(10, "boss").mythic > 0), "mythic never rolls from normal loot");
   check(rollBonusRarity(() => 0.02, "boss", 1) === "mythic" && rollBonusRarity(() => 0.03, "boss", 1) === "epic" && rollBonusRarity(() => 0.04, "boss", 1) === null, "freed mythic share on floor 1 is an epic");
-  check(rollBonusRarity(() => 0.037, "golden", 1) === "mythic" && rollBonusRarity(() => 0.04, "golden", 1) === "epic" && rollBonusRarity(() => 0.05, "golden", 1) === null, "golden bonus: 3.75% mythic, then epic, else nothing");
-  check(rollBonusRarity(() => 0.059, "hunter", 1) === "mythic" && rollBonusRarity(() => 0.07, "hunter", 1) === "epic" && rollBonusRarity(() => 0, "mob", 5) === null, "hunter bonus splits the same way");
+  check(rollBonusRarity(() => 0.036, "golden", 1) === "mythic" && rollBonusRarity(() => 0.04, "golden", 1) === "epic" && rollBonusRarity(() => 0.05, "golden", 1) === null, "golden bonus: ~3.6% mythic, then epic, else nothing");
+  check(rollBonusRarity(() => 0.058, "hunter", 1) === "mythic" && rollBonusRarity(() => 0.07, "hunter", 1) === "epic" && rollBonusRarity(() => 0, "mob", 5) === null, "hunter bonus splits the same way");
   // Huge drawbacks never break a character.
   for (const cls of CLASS_ORDER) {
     const ch = newCharacter(cls), m = makeMythic(makeRng(1), 1);
