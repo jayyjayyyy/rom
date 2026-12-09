@@ -3,7 +3,7 @@ import { newCharacter, computeStats } from "../src/game/progression.js";
 import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
 import { CLASS_ORDER } from "../src/data/classes.js";
-import { canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, LOOT_RATE, mobDropChance, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
+import { CLASS_STRENGTHS, canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, LOOT_RATE, mobDropChance, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
 import { bossDepth, BOSS_HP_MULT } from "../src/data/enemies.js";
 import { equipItem } from "../src/game/progression.js";
 import { makeRng } from "../src/game/rng.js";
@@ -214,6 +214,15 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   ch.lostSouls = 4; const id = bindLostSouls(ch, makeRng(9));
   check(id && SOUL_WEAPONS[id] && ch.lostSouls === 1 && ch.souls[id] >= 1, "3 lost souls bind into a boss soul");
 }
+// Attuned (Sanctum) mythics lean into the class's strengths, even after surging.
+for (const cls of CLASS_ORDER) {
+  const it = makeMythic(makeRng(5), 12, cls);
+  const ok = (x) => ["atk", ...CLASS_STRENGTHS[cls]].every((k) => x.stats[k] > 0) && Object.values(x.stats).filter((v) => v < 0).length === 1;
+  check(it.attuned === cls && ok(it), `${cls}: attuned mythic boosts attack and ${CLASS_STRENGTHS[cls].join("/")} (${JSON.stringify(it.stats)})`);
+  rollMythic(it, makeRng(6), 20);
+  check(ok(it) && it.floor === 20, `${cls}: attuned mythic stays attuned after a surge`);
+}
+check(!makeMythic(makeRng(5), 12).attuned, "regular mythics are not attuned");
 
 console.log(fails ? `runmods: ${fails} failures` : "runmods: all checks passed");
 process.exit(fails ? 1 : 0);

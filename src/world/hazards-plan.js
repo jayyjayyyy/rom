@@ -28,8 +28,9 @@ export function planHazards(map, floor, seed) {
   // Secret vault: its dials and clue tablets are taken, and nothing goes in its host room or inside it.
   const sec = map.secret;
   if (sec) for (const t of [...sec.dials, ...sec.clues, ...sec.seal]) used.add(idx(t.x, t.y));
-  const secretTiles = new Set(sec ? sec.tiles : []);
-  const free = (x, y) => isFloor(x, y) && !used.has(idx(x, y)) && !keepClear(x, y) && !secretTiles.has(idx(x, y)) && !(sec && map.roomOf[idx(x, y)] === sec.host);
+  const sanc = map.sanctum;
+  const secretTiles = new Set([...(sec ? sec.tiles : []), ...(sanc ? sanc.tiles : []), ...(sanc ? sanc.pillars.map((t) => idx(t.x, t.y)) : [])]);
+  const free = (x, y) => isFloor(x, y) && !used.has(idx(x, y)) && !keepClear(x, y) && !secretTiles.has(idx(x, y)) && !(sec && map.roomOf[idx(x, y)] === sec.host) && !(sanc && map.roomOf[idx(x, y)] === sanc.host);
   const take = (x, y) => used.add(idx(x, y));
 
   const normal = shuffle(rng, map.rooms.filter((r) => r.kind === "normal" && !r.secretHost));

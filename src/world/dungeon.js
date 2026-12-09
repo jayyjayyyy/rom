@@ -116,7 +116,9 @@ export function generateFloor(floor, seed, opts = {}) {
 
   const map = { floor, seed, w: size, h: size, tiles, roomOf, rooms, edges, start: rooms[0], bossRoom: boss, miniRoom: mini, gates, rest: false, secret: null };
   // 7. A secret vault, sealed off behind a wall, on the floors the run picked for one (see vaultFloors).
-  if (opts.secret) map.secret = placeSecret(rng, map, cells, chosen, key);
+  //    Or, on Mythic Sanctum floors (see sanctumFloors), the two-chamber sanctum instead.
+  if (opts.sanctum) map.sanctum = placeSanctum(rng, map, cells, chosen, key);
+  else if (opts.secret) map.secret = placeSecret(rng, map, cells, chosen, key);
   return map;
 }
 
@@ -215,6 +217,106 @@ function placeSecret(rng, map, cells, chosen, key) {
       host.secretHost = true;
       const room = { x, y, w, h, cx: x + Math.floor(w / 2), cy: y + Math.floor(h / 2) };
       return { room, host: host.index, seal, dials, clues, code, side: [dx, dy], tiles: [...fresh] };
+    }
+  }
+  return null;
+}
+
+// ---------------- Mythic Sanctum ----------------
+// Two hidden chambers chained off an ordinary room: host → seal 1 → Antechamber → seal 2 → Inner
+// Sanctum. Seal 1 opens when four soul pillars (in four other rooms) are lit in the order shown
+// on the seal. The Antechamber holds a three-way swarm; then four rune plates there must repeat
+// the sequence the inner seal flashes. The Inner Sanctum holds three mini-bosses, then a Keeper
+// (a boss) that drops a Mythic weapon attuned to your class.
+export const PILLAR_COLORS = ["red", "green", "blue", "gold"];
+
+// Which floors of a run have a sanctum: the first on a random floor from 6 to 14, then one every
+// 10-20 floors. Never a rest floor (it moves to the next floor).
+export function sanctumFloors(runSeed, upTo = 300) {
+  const rng = makeRng((runSeed * 31 + 17) >>> 0), out = new Set();
+  for (let f = randInt(rng, 6, 14); f <= upTo; f += randInt(rng, 10, 20)) out.add(isRestFloor(f) ? f + 1 : f);
+  return out;
+}
+
+// Plans a room in grid cell (nx, ny), lined up with `host` along direction (dx, dy), and the
+// straight 3-wide corridor joining them. Nothing is written; returns null if it doesn't fit.
+// isHostTile(i): floor tiles the new area may touch (the host's own tiles).
+function planAnnex(rng, map, host, isHostTile, nx, ny, dx, dy, wr, hr) {
+  const { w: size, tiles } = map;
+  const at = (x, y) => tiles[y * size + x];
+  if (nx < 0 || ny < 0 || nx >= GRID || ny >= GRID) return null;
+  const horiz = dx !== 0;
+  const w = randInt(rng, wr[0], wr[1]), h = randInt(rng, hr[0], hr[1]);
+  let x, y;
+  if (horiz) { x = nx * CELL + randInt(rng, 2, CELL - w - 2); y = Math.max(ny * CELL + 1, Math.min(ny * CELL + CELL - h - 1, host.cy - randInt(rng, 2, h - 3))); }
+  else { y = ny * CELL + randInt(rng, 2, CELL - h - 2); x = Math.max(nx * CELL + 1, Math.min(nx * CELL + CELL - w - 1, host.cx - randInt(rng, 2, w - 3))); }
+  const line = horiz ? host.cy : host.cx;
+  if (horiz ? line < y + 1 || line > y + h - 2 : line < x + 1 || line > x + w - 2) return null;
+  const from = horiz ? (dx > 0 ? host.x + host.w : host.x - 1) : (dy > 0 ? host.y + host.h : host.y - 1);
+  const to = horiz ? (dx > 0 ? x - 1 : x + w) : (dy > 0 ? y - 1 : y + h);
+  if ((to - from) * (horiz ? dx : dy) < 0) return null;
+  const corridor = [];
+  for (let t = from; ; t += horiz ? dx : dy) {
+    for (let o = -1; o <= 1; o++) corridor.push(horiz ? [t, line + o] : [line + o, t]);
+    if (t === to) break;
+    if (Math.abs(t - from) > CELL * 2) return null;
+  }
+  const area = [];
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) area.push([xx, yy]);
+  const fresh = new Set([...corridor, ...area].map(([a, b]) => b * size + a));
+  for (const [a, b] of [...corridor, ...area]) {
+    if (a < 2 || b < 2 || a >= size - 2 || b >= size - 2) return null;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const xx = a + ox, yy = b + oy, i = yy * size + xx;
+      if (fresh.has(i) || at(xx, yy) !== FLOOR || isHostTile(i)) continue;
+      return null;
+    }
+  }
+  const room = { x, y, w, h, cx: x + Math.floor(w / 2), cy: y + Math.floor(h / 2) };
+  return { room, corridor, fresh, seal: corridor.slice(0, 3).map(([a, b]) => ({ x: a, y: b })), side: [dx, dy], from, line };
+}
+
+function placeSanctum(rng, map, cells, chosen, key) {
+  const { w: size, tiles, roomOf, rooms } = map;
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const hosts = shuffle(rng, rooms.filter((r) => r.kind === "normal"));
+  for (const host of hosts) {
+    const c = cells[host.index];
+    for (const [dx, dy] of shuffle(rng, DIRS)) {
+      const n1x = c.cx + dx, n1y = c.cy + dy;
+      if (chosen.has(key(n1x, n1y))) continue;
+      const A = planAnnex(rng, map, host, (i) => roomOf[i] === host.index, n1x, n1y, dx, dy, [8, 9], [8, 9]);
+      if (!A) continue;
+      for (const [ex, ey] of shuffle(rng, DIRS)) {
+        if (ex === -dx && ey === -dy) continue;
+        const n2x = n1x + ex, n2y = n1y + ey;
+        if (n2x < 0 || n2y < 0 || n2x >= GRID || n2y >= GRID || chosen.has(key(n2x, n2y))) continue;
+        // Temporarily carve A so B's check sees it as floor it is allowed to touch.
+        for (const i of A.fresh) tiles[i] = FLOOR;
+        const B = planAnnex(rng, map, A.room, (i) => A.fresh.has(i), n2x, n2y, ex, ey, [9, 9], [9, 9]);
+        if (!B) { for (const i of A.fresh) tiles[i] = 0; continue; }
+        // Four soul pillars in four other rooms (not the host, the boss room or the start room).
+        const others = shuffle(rng, rooms.filter((r) => r !== host && r.kind !== "boss" && r !== rooms[0]));
+        if (others.length < 4) { for (const i of A.fresh) tiles[i] = 0; continue; }
+        for (const i of B.fresh) tiles[i] = FLOOR;
+        for (const i of A.fresh) roomOf[i] = -3;
+        for (const i of B.fresh) roomOf[i] = -4;
+        const pillars = others.slice(0, 4).map((r, k) => {
+          const corner = randInt(rng, 0, 3);
+          return { color: k, x: corner % 2 ? r.x + r.w - 2 : r.x + 1, y: corner < 2 ? r.y + 1 : r.y + r.h - 2, room: r.index };
+        });
+        const order = shuffle(rng, [0, 1, 2, 3]);
+        // Rune plates: a 2x2 block in the Antechamber, clear of both doorways.
+        const a = A.room, plates = [[-2, -2], [2, -2], [-2, 2], [2, 2]].map(([ox, oy], k) => ({ color: k, x: a.cx + ox, y: a.cy + oy }));
+        const sequence = Array.from({ length: 5 }, () => randInt(rng, 0, 3));
+        host.secretHost = true;
+        return {
+          host: host.index, pillars, order, plates, sequence,
+          outer: { seal: A.seal, side: A.side, room: A.room, tiles: [...A.fresh] },
+          inner: { seal: B.seal, side: B.side, room: B.room, tiles: [...B.fresh] },
+          tiles: [...A.fresh, ...B.fresh],
+        };
+      }
     }
   }
   return null;

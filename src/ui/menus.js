@@ -219,7 +219,7 @@ export class Menus {
   // ---------------- gear ----------------
   itemHtml(it, extra = "", attrs = "") {
     const R = RARITY[it.rarity];
-    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.sig ? `<div class="s sig">⚔ ${esc(sigText(it))}</div>` : ""}${it.mythic ? `<div class="s mythic">✶ Surges to new stats every floor down · any class · sells for ${mythicEmbers(it)} ✹</div>` : ""}</div>${extra}</button>`;
+    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.sig ? `<div class="s sig">⚔ ${esc(sigText(it))}</div>` : ""}${it.mythic ? `<div class="s mythic">✶ Surges to new stats every floor down · ${it.attuned ? `attuned to the ${esc(CLASSES[it.attuned]?.name || it.attuned)}: always boosts its strengths` : "any class"} · sells for ${mythicEmbers(it)} ✹</div>` : ""}</div>${extra}</button>`;
   }
 
   compareText(it) {

@@ -215,14 +215,23 @@ export function sellPrice(item) { return Math.max(1, Math.round(item.value * 0.4
 const MYTHIC_NAMES = ["Chaosbringer", "Fate's Coinflip", "The Madcap Relic", "Worldsplitter", "Gambler's Ruin"];
 const NEG_BASE = { atk: [2, 0.4], def: [3, 0.3], hp: [18, 4], mp: [15, 2], crit: [4, 0.2], speed: [0.35, 0.02] };
 
-export function makeMythic(rng, floor) {
+// attunedTo (a class id): a Sanctum mythic, whose stats always lean into that class's strengths.
+export function makeMythic(rng, floor, attunedTo = null) {
   const item = { id: `i${Date.now().toString(36)}${nextId++}`, slot: "weapon", rarity: "mythic", mythic: true, name: pick(rng, MYTHIC_NAMES), stats: {}, value: 0, floor };
+  if (attunedTo && CLASS_STRENGTHS[attunedTo]) { item.attuned = attunedTo; item.name = `Attuned ${item.name}`; }
   rollMythic(item, rng, floor);
   return item;
 }
 
+// What each class leans on, most important first. Attuned mythics roll these up.
+export const CLASS_STRENGTHS = {
+  samurai: ["crit", "speed", "hp"], mage: ["mp", "crit", "def"], knight: ["def", "hp", "crit"], archer: ["crit", "mp", "def"],
+  jester: ["crit", "speed", "hp"], deathknight: ["hp", "def", "crit"], ranger: ["speed", "hp", "def"],
+};
+
 // New wild stats for a mythic at this depth.
 export function rollMythic(item, rng, floor = item.floor || 1) {
+  if (item.attuned && CLASS_STRENGTHS[item.attuned]) return rollAttuned(item, rng, floor);
   const keys = ["atk", "def", "hp", "mp", "crit", "speed"];
   for (let i = keys.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [keys[i], keys[j]] = [keys[j], keys[i]]; }
   // Attack is always one of the ups: it's a weapon.
@@ -230,6 +239,20 @@ export function rollMythic(item, rng, floor = item.floor || 1) {
   const stats = {};
   for (const k of keys.slice(0, 3)) stats[k] = round(k, (STAT_BASE[k] + STAT_GROWTH[k] * floor) * RARITY.mythic.power * (0.7 + rng() * 1.5));
   for (const k of keys.slice(3, 5)) { const [b, g] = NEG_BASE[k]; stats[k] = -round(k, (b + g * floor) * (0.7 + rng() * 0.8)); }
+  item.stats = stats;
+  item.floor = Math.max(item.floor || 1, floor);
+  return item;
+}
+
+// Attuned (Sanctum) mythic: attack plus all three of the class's strengths go up (the first one
+// most), and only one stat the class doesn't lean on takes a small hit. Still surges every floor.
+function rollAttuned(item, rng, floor) {
+  const strong = CLASS_STRENGTHS[item.attuned], up = ["atk", ...strong];
+  const weak = ["atk", "def", "hp", "mp", "crit", "speed"].filter((k) => !up.includes(k));
+  const stats = {};
+  up.forEach((k, i) => { stats[k] = round(k, (STAT_BASE[k] + STAT_GROWTH[k] * floor) * RARITY.mythic.power * (i === 1 ? 1.25 : 1) * (1.0 + rng() * 0.8)); });
+  const k = weak[Math.floor(rng() * weak.length)], [b, g] = NEG_BASE[k];
+  stats[k] = -round(k, (b + g * floor) * (0.4 + rng() * 0.4));
   item.stats = stats;
   item.floor = Math.max(item.floor || 1, floor);
   return item;

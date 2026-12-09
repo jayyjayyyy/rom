@@ -9,7 +9,7 @@ import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob, bossDepth } from "../data/enemies.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, rollBonusRarity, GOLDEN_LEGENDARY_CHANCE } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
-import { generateFloor, isRestFloor, vaultFloors } from "../world/dungeon.js";
+import { generateFloor, isRestFloor, vaultFloors, sanctumFloors } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower, xpToNext } from "./progression.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
 import { recordFeat } from "./feats.js";
@@ -20,6 +20,7 @@ import { disposeObject } from "./dispose.js";
 import { setTextureSharpness } from "./textures.js";
 import { Hazards } from "./hazards.js";
 import { SecretVault } from "./secret.js";
+import { Sanctum } from "./sanctum.js";
 import { makeRng, randInt, pick } from "./rng.js";
 import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX, clipFor } from "./sfx.js";
 import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, SOUL_BOONS, grantTriumph, boonText, TRIUMPH_STACKS, shadyStock, emberDeal, dailySeed, recordDaily } from "./runmods.js";
@@ -189,8 +190,8 @@ export class Game {
     this.clearFloor();
     this.char.floor = n;
     this.floor = n;
-    if (this.vaultSeed !== this.runSeed) { this.vaultSeed = this.runSeed; this.vaultFloors = vaultFloors(this.runSeed); }
-    const map = generateFloor(n, this.runSeed + n * 1013, { secret: this.vaultFloors.has(n) });
+    if (this.vaultSeed !== this.runSeed) { this.vaultSeed = this.runSeed; this.vaultFloors = vaultFloors(this.runSeed); this.sanctumFloors = sanctumFloors(this.runSeed); }
+    const map = generateFloor(n, this.runSeed + n * 1013, { secret: this.vaultFloors.has(n), sanctum: this.sanctumFloors.has(n) });
     this.map = map;
     this.level = new Level(this.scene, map);
     this.rng = makeRng(this.runSeed + n * 7 + 3);
@@ -238,6 +239,11 @@ export class Game {
         this.secret = new SecretVault(this, map);
         this.later(4.5, () => this.ui.toast("You feel a faint draft... something on this floor is hidden behind a wall."));
       }
+      // Mythic Sanctum (one floor in every 10-20 past floor 5): two sealed chambers, a Mythic at the end.
+      if (map.sanctum) {
+        this.sanctum = new Sanctum(this, map);
+        this.later(4.5, () => this.ui.toast("Mythic power pulses somewhere on this floor. Find the sealed wall marked with four gems.", "#ff6a8e"));
+      }
       const deeper = n > 1 && (n - 1) % 5 === 0;
       const C = CURSES[this.curse];
       this.ui.banner(C ? `Floor ${n} · ${C.name}` : `Floor ${n}`, C ? curseText(this.curse) : n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
@@ -264,6 +270,7 @@ export class Game {
     if (this.emberPile) disposeObject(this.emberPile.mesh);
     this.hazards?.dispose(); this.hazards = null;
     this.secret?.dispose(); this.secret = null;
+    this.sanctum?.dispose(); this.sanctum = null;
     this.trader?.avatar.dispose();
     this.shady?.avatar.dispose(); this.shady = null;
     this.player?.avatar.dispose();
@@ -508,6 +515,7 @@ export class Game {
     this.updateTraps(dt);
     this.hazards?.update(dt);
     this.secret?.update(dt);
+    this.sanctum?.update(dt);
     this.updatePickups(dt);
     this.updateSouls(dt);
     this.level.update(dt, this.time);
@@ -580,7 +588,7 @@ export class Game {
     if (this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Bonfire", act: () => this.ui.openBonfire(this) };
     if (this.trader && dist2(this.trader.pos, p.pos) < 3.2) return { label: "Trade", act: () => this.ui.openTrader(this) };
     if (this.shady && dist2(this.shady.pos, p.pos) < 3.2) return { label: "The Ashmonger", act: () => this.ui.openTrader(this, "buy", true) };
-    return this.hazards?.interactable(p) || this.secret?.interactable(p) || null;
+    return this.hazards?.interactable(p) || this.secret?.interactable(p) || this.sanctum?.interactable(p) || null;
   }
   interact() { this.interactable()?.act(); }
 
@@ -1341,6 +1349,7 @@ export class Game {
       this.fx.ring(this.player.pos, 3, 0xffd040, 0.8);
     }
     if (e.golden) this.goldenReward(e);
+    else if (e.sanctum) this.sanctum?.reward(e);
     else if (e.secret) this.secret?.reward(e);
     else if (e.kind === "mini") this.dropItem(e.pos, null, makeLoot(Math.random, this.floor, "mini", undefined, this.char.classId));
     else if (e.kind === "boss") this.bossDefeated(e);
