@@ -190,15 +190,22 @@ export class Menus {
       }).join("");
       return `<div class="branch"><h4>${b.name}<small>${STAT_LABEL[b.stat]}</small></h4>${nodes}</div>`;
     }).join("");
+    // Legendary skill: its own node under the three branches.
+    const L = tree.find((n) => n.legendary);
+    const legend = L ? (() => {
+      const r = ch.ranks[L.id] || 0, open = canLearn({ ...ch, skillPoints: 99 }, L).ok;
+      const cls = ["legendary", r ? "learned max" : "", !r && open ? "open" : "", !r && !open ? "locked" : "", sel === L.id ? "sel" : ""].join(" ");
+      return `<button class="node ${cls}" data-node="${L.id}"><span class="r">${r ? "Learned" : `${L.cost} pts`}</span>${ABILITIES[L.unlock].icon} ${esc(L.name)} <small>· Legendary</small></button>`;
+    })() : "";
     let detail = "";
     if (sel) {
       const n = tree.find((x) => x.id === sel), r = ch.ranks[n.id] || 0, can = canLearn(ch, n);
       detail = `<div class="detail"><div class="grow"><b>${esc(n.name)}</b> <span style="color:var(--muted)">(${r}/${n.maxRank})</span><br>${esc(n.desc)}</div>
-        <button class="btn primary small" data-act="learn" ${can.ok ? "" : "disabled"}>${can.ok ? "Learn (1 point)" : can.why}</button></div>`;
+        <button class="btn primary small" data-act="learn" ${can.ok ? "" : "disabled"}>${can.ok ? `Learn (${n.cost || 1} point${(n.cost || 1) > 1 ? "s" : ""})` : can.why}</button></div>`;
     }
     return `<div class="slots">${slots}<span class="pts">${ch.skillPoints} skill point${ch.skillPoints === 1 ? "" : "s"}</span></div>
       ${this.pickSlot !== undefined ? `<div class="empty-note">Choose an attack for slot ${this.pickSlot + 1}:</div>${picker}` : `<div class="empty-note" style="margin-top:-6px">Tap a slot to swap in an attack you've unlocked. You earn 1 point every level.</div>`}
-      <div class="tree">${branches}</div>${detail}`;
+      <div class="tree">${branches}</div>${legend}${detail}`;
   }
 
   bindSkills() {

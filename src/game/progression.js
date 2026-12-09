@@ -88,8 +88,13 @@ export function abilityPower(st, abilityId) {
 
 export function canLearn(st, node) {
   const r = st.ranks[node.id] || 0;
-  if (st.skillPoints <= 0) return { ok: false, why: "No skill points" };
   if (r >= node.maxRank) return { ok: false, why: "Maxed" };
+  if (node.legendary) {
+    if (![0, 1, 2].some((b) => st.ranks[`${b}-5`] > 0)) return { ok: false, why: "Learn a Mastery first" };
+    if (st.skillPoints < node.cost) return { ok: false, why: `Needs ${node.cost} points` };
+    return { ok: true };
+  }
+  if (st.skillPoints <= 0) return { ok: false, why: "No skill points" };
   if (node.tier > 1 && !(st.ranks[`${node.branch}-${node.tier - 1}`] > 0)) return { ok: false, why: "Learn the skill above first" };
   return { ok: true };
 }
@@ -99,7 +104,7 @@ export function learn(st, nodeId) {
   if (!node || !canLearn(st, node).ok) return false;
   const before = computeStats(st);
   st.ranks[nodeId] = (st.ranks[nodeId] || 0) + 1;
-  st.skillPoints--;
+  st.skillPoints -= node.cost || 1;
   if (node.unlock && !st.unlocked.includes(node.unlock)) st.unlocked.push(node.unlock);
   // Keep the same amount of missing health/MP after a max increase.
   const after = computeStats(st);
