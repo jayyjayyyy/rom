@@ -132,6 +132,43 @@ export const ABILITIES = {
     effects: [{ type: "proj", speed: 26, mult: 1.15, count: 3, spread: 18, range: 16, size: 0.25, color: 0xd9f7c0 }] },
   alpha_pack: { name: "Alpha Pack", icon: "🐾", cd: 32, mp: 35, desc: "Two wolves fight beside you for 15s.",
     effects: [{ type: "summon", kind: "wolf", count: 2, duration: 15 }] },
+
+  // ---------------- Legendary skills (one per class, 3 skill points) ----------------
+  heavenly_severance: { name: "Heavenly Severance", icon: "⛩", cd: 20, mp: 45, legendary: true, desc: "Vanish through everything in a line, untouchable, then unleash four sweeping cuts all around you.",
+    effects: [
+      { type: "dash", dist: 8, mult: 3.0, invuln: true, stun: 0.6 },
+      { type: "melee", range: 4.6, arc: 360, mult: 1.6, hits: 4, interval: 0.12, color: 0xff6a5a },
+    ] },
+  cataclysm: { name: "Cataclysm", icon: "🌋", cd: 26, mp: 60, legendary: true, desc: "Rip open the sky: a colossal meteor lands on your target after 1.2s, stuns everything, and leaves a huge burning crater.",
+    effects: [
+      { type: "aoe", at: "target", radius: 6.5, mult: 6.5, delay: 1.2, stun: 1.6, crater: true, color: 0xff3a0a },
+      { type: "aoe", at: "target", radius: 5.2, mult: 0.5, delay: 1.35, ticks: 5, interval: 0.4, linger: true, noImpact: true, color: 0xff7a2a },
+    ] },
+  titans_wrath: { name: "Titan's Wrath", icon: "🗿", cd: 28, mp: 40, legendary: true, desc: "Slam the earth so hard everything around you is stunned, then fight as a titan for 8s: +30 defense and +30% damage.",
+    effects: [
+      { type: "aoe", at: "self", radius: 6, mult: 3.6, stun: 1.8, color: 0xc8a070 },
+      { type: "buff", duration: 8, mods: { def: 30, atkMul: 1.3 }, aura: 0xc8a070 },
+    ] },
+  starfall_barrage: { name: "Starfall Barrage", icon: "🌠", cd: 18, mp: 45, legendary: true, desc: "Loose nine piercing star arrows in a wide arc, then starlight rains down on your target.",
+    effects: [
+      { type: "proj", speed: 26, mult: 1.8, count: 9, spread: 50, pierce: true, range: 18, size: 0.3, color: 0xfff0a0 },
+      { type: "aoe", at: "target", radius: 5, mult: 1.1, delay: 0.8, ticks: 3, interval: 0.35, color: 0xfff0a0 },
+    ] },
+  curtain_call: { name: "Curtain Call", icon: "🎭", cd: 24, mp: 45, legendary: true, desc: "Vanish with +50% crit for 3s while a giant firework show erupts around you and stuns the whole crowd.",
+    effects: [
+      { type: "buff", duration: 3, mods: { crit: 50 }, invisible: true },
+      { type: "aoe", at: "self", radius: 7, mult: 4.2, delay: 0.8, stun: 2.0, color: 0xff4ad0 },
+    ] },
+  lichs_dominion: { name: "Lich's Dominion", icon: "👑", cd: 36, mp: 50, legendary: true, desc: "Drag every nearby enemy to you, drain their life, and raise four ghouls for 18s.",
+    effects: [
+      { type: "aoe", at: "self", radius: 6.5, mult: 2.2, pull: true, poison: 3, drain: 0.1, color: 0x6ad8ff },
+      { type: "summon", kind: "ghoul", count: 4, duration: 18 },
+    ] },
+  call_of_the_wild: { name: "Call of the Wild", icon: "🌲", cd: 36, mp: 50, legendary: true, desc: "Three wolves join the hunt for 18s and you run wild: faster, +25% damage, and you regenerate health.",
+    effects: [
+      { type: "summon", kind: "wolf", count: 3, duration: 18 },
+      { type: "buff", duration: 10, mods: { speed: 1.5, atkMul: 1.25, hpRegen: 0.012 }, aura: 0x9fd88a },
+    ] },
 };
 
 export function abilityDamageText(id) {

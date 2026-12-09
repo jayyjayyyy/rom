@@ -1,5 +1,5 @@
 import { CLASSES, skillTree } from "../data/classes.js";
-import { KINDLINGS, activeKindle } from "./runmods.js";
+import { KINDLINGS, activeKindle, soulBuffs } from "./runmods.js";
 import { canEquip } from "../data/items.js";
 
 // All character progression rules, kept free of 3D code so they can be tested.
@@ -55,6 +55,10 @@ export function computeStats(st, buffs = []) {
   // A kindled bonfire buff lasts until the next bonfire.
   const k = activeKindle(st);
   if (k) buffs = [...buffs, { mods: KINDLINGS[k.id].mods }];
+  // Boss-soul boons (absorbed at the trader) and Triumph from the last boss you beat.
+  buffs = [...buffs, ...soulBuffs(st)];
+  let mpMul = 1;
+  s.goldMul = 1;
   for (const b of buffs) {
     const m = b.mods || {};
     if (m.crit) s.crit += m.crit;
@@ -63,8 +67,10 @@ export function computeStats(st, buffs = []) {
     if (m.atkMul) atkMul *= m.atkMul;
     if (m.hpMul) hpMul *= m.hpMul;
     if (m.defMul) defMul *= m.defMul;
+    if (m.mpMul) mpMul *= m.mpMul;
+    if (m.goldMul) s.goldMul *= m.goldMul;
   }
-  s.atk *= atkMul; s.hp *= hpMul; s.def *= defMul;
+  s.atk *= atkMul; s.hp *= hpMul; s.def *= defMul; s.mp *= mpMul;
   s.crit = Math.max(0, Math.min(s.crit, 80));
   s.speed = Math.max(c.base.speed * 0.6, Math.min(s.speed, c.base.speed + 4.5));
   // Mythic drawbacks can push stats down, but never to nothing.
@@ -82,8 +88,13 @@ export function abilityPower(st, abilityId) {
 
 export function canLearn(st, node) {
   const r = st.ranks[node.id] || 0;
-  if (st.skillPoints <= 0) return { ok: false, why: "No skill points" };
   if (r >= node.maxRank) return { ok: false, why: "Maxed" };
+  if (node.legendary) {
+    if (![0, 1, 2].some((b) => st.ranks[`${b}-5`] > 0)) return { ok: false, why: "Learn a Mastery first" };
+    if (st.skillPoints < node.cost) return { ok: false, why: `Needs ${node.cost} points` };
+    return { ok: true };
+  }
+  if (st.skillPoints <= 0) return { ok: false, why: "No skill points" };
   if (node.tier > 1 && !(st.ranks[`${node.branch}-${node.tier - 1}`] > 0)) return { ok: false, why: "Learn the skill above first" };
   return { ok: true };
 }
@@ -93,7 +104,7 @@ export function learn(st, nodeId) {
   if (!node || !canLearn(st, node).ok) return false;
   const before = computeStats(st);
   st.ranks[nodeId] = (st.ranks[nodeId] || 0) + 1;
-  st.skillPoints--;
+  st.skillPoints -= node.cost || 1;
   if (node.unlock && !st.unlocked.includes(node.unlock)) st.unlocked.push(node.unlock);
   // Keep the same amount of missing health/MP after a max increase.
   const after = computeStats(st);

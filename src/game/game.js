@@ -23,7 +23,7 @@ import { SecretVault } from "./secret.js";
 import { Sanctum } from "./sanctum.js";
 import { makeRng, randInt, pick } from "./rng.js";
 import { sfx, ABILITY_SFX, DEFAULT_SFX, IMPACT_SFX, clipFor } from "./sfx.js";
-import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, shadyStock, emberDeal, dailySeed, recordDaily } from "./runmods.js";
+import { CURSES, rollCurse, curseText, KINDLINGS, activeKindle, ashLimit, ASH_REPEAT, SOUL_WEAPONS, addSoul, SOUL_BOONS, grantTriumph, boonText, TRIUMPH_STACKS, shadyStock, emberDeal, dailySeed, recordDaily } from "./runmods.js";
 
 const V = (x = 0, z = 0) => new THREE.Vector3(x, 0, z);
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -66,6 +66,7 @@ const MARK_BONUS = 1.2;       // Ranger: marked enemies take +20% damage
 const STEADY_TIME = 0.8;      // Archer: seconds standing still to charge a shot
 const WEAK_EVERY = 9, WEAK_OPEN = 3; // Archer: bosses show a weak point for 3s every 9s
 const WARDEN_PULL_CD = 30;    // Iron Warden: seconds between chain pulls
+const TAUNT_BUSY = new Set(["fuse", "windup", "aim", "lunge_wind", "lunging"]); // attacks a taunt won't interrupt
 const WARDEN_PULL_RANGE = 7;  // Iron Warden: only pulls you if you're at least this far away
 const WARDEN_LEAP_R = 4.4;    // Iron Warden phase 2: landing blast radius
 const SIG_CHAIN_CD = 5;       // Wardenchain weapon: seconds between chain drags
@@ -151,6 +152,9 @@ export class Game {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     const high = this.quality !== "low", ultra = this.quality === "ultra";
+    // Follow the screen's pixel ratio, capped so a DPR-3 phone does not draw the
+    // whole dungeon at 3×. Slash ribbons and sparks stay smooth with soft textures
+    // at this resolution rather than by lifting the cap.
     const pr = Math.min(window.devicePixelRatio || 1, ultra ? 2.5 : high ? 1.75 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
@@ -164,6 +168,7 @@ export class Game {
     // Portrait screens see less sideways, so pull the camera back a bit.
     const k = w < h ? 1.5 : 1;
     this.camOffset.set(0, 14 * k, 9.5 * k);
+    this.applyDark(!!this.dark); // the fog band follows the camera distance
     this.camera.updateProjectionMatrix();
   }
 
@@ -375,12 +380,19 @@ export class Game {
 
   // ================= frame =================
   frame() {
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const real = Math.min(this.clock.getDelta(), 0.05);
+    // Hit-stop: the world holds for a few frames so the blow reads. The camera still shakes.
+    let dt = real;
+    if (this.hitStop > 0) {
+      this.hitStop -= real;
+      if (this.hitStop < 0) this.hitStop = 0;
+      dt = 0;
+    }
     this.frameNo = (this.frameNo || 0) + 1;
     if (this.level && this.char) this.ui.pollInput?.(); // read touches before moving, not a frame late
     if (!this.paused && this.level) this.update(dt);
-    this.watchFrameRate(dt);
-    if (this.level) this.updateCamera(dt);
+    this.watchFrameRate(real);
+    if (this.level) this.updateCamera(dt, real);
     if (this.quality !== "low") this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     if (this.level) this.ui.frame(this, dt);
@@ -464,6 +476,18 @@ export class Game {
         }
       }
       p.stillT = moving ? 0 : p.stillT + dt;
+      // Step into the swing. The model lunges further on top of this, in the avatar.
+      if (p.swing) {
+        const S = p.swing;
+        S.t += dt;
+        if (S.stepLeft > 0 && S.t <= S.strikeIn + dt) {
+          const rate = S.step / Math.max(0.05, S.strikeIn);
+          const step = Math.min(S.stepLeft, rate * dt);
+          S.stepLeft -= step;
+          this.level.move(p.pos, S.dx * step, S.dz * step, p.r);
+        }
+        if (S.t >= S.dur) p.swing = null;
+      }
       p.avatar.root.position.copy(p.pos);
       p.aimT = Math.max(0, (p.aimT || 0) - dt);
       const look = p.aimT > 0 && p.aim ? p.aim : p.face;
@@ -503,13 +527,19 @@ export class Game {
     this.ui.setInteract(this.interactable()?.label || null);
   }
 
-  updateCamera(dt) {
+  updateCamera(dt, real = dt) {
     const p = this.player;
     const target = p.pos.clone().add(this.camOffset);
     if (!this.cam) this.cam = target.clone();
     this.cam.lerp(target, Math.min(1, dt * 9));
     this.camera.position.copy(this.cam);
-    if (this.shake > 0) { this.shake -= dt; this.camera.position.x += rand(-0.25, 0.25); this.camera.position.z += rand(-0.25, 0.25); }
+    if (this.shake > 0) { this.shake -= real; this.camera.position.x += rand(-0.25, 0.25); this.camera.position.z += rand(-0.25, 0.25); }
+    if (this.hitShake > 0) {
+      this.hitShake -= real;
+      const m = this.hitShakeMag || 0.1;
+      this.camera.position.x += rand(-m, m);
+      this.camera.position.z += rand(-m, m);
+    }
     this.camera.lookAt(this.cam.x - this.camOffset.x, 0.8, this.cam.z - this.camOffset.z);
   }
 
@@ -609,10 +639,16 @@ export class Game {
   }
 
   // Pitch Dark curse: fog closes in and your light shrinks.
+  // Fog is measured from the camera, which sits ~17 units back (~25 on portrait phones),
+  // so the fog band is placed relative to that distance. That keeps your hero and a few
+  // steps around them visible even in the dark, with everything beyond fading to black.
   applyDark(on) {
-    this.scene.fog.near = on ? 5 : 18; this.scene.fog.far = on ? 15 : 38;
-    this.playerLight.distance = on ? 11 : 20;
-    this.playerLight.intensity = on ? 22 : 30;
+    this.dark = on;
+    const d = this.camOffset.length();
+    this.scene.fog.near = on ? d - 2 : d + 1;
+    this.scene.fog.far = on ? d + 8 : d + 21;
+    this.playerLight.distance = on ? 15 : 20;
+    this.playerLight.intensity = on ? 26 : 30;
   }
 
   updateAsh(dt) {
@@ -692,9 +728,16 @@ export class Game {
     let dir = { x: p.face.x, z: p.face.z };
     if (tgt) { const dx = tgt.pos.x - p.pos.x, dz = tgt.pos.z - p.pos.z, l = Math.hypot(dx, dz) || 1; dir = { x: dx / l, z: dz / l }; }
     // Face the target for a moment (not permanently), so running while attacking stays smooth.
-    p.aim = dir; p.aimT = basic ? 0.22 : 0.35;
+    p.aim = dir;
     if (!this.isMoving()) p.face = dir;
-    p.avatar.attack(basic ? "attack" : "skill", basic ? 0.18 : 0.25, id);
+    const swing = p.avatar.attack(basic ? "attack" : "skill", basic ? 0.18 : 0.25, id, "hero") || { strikeIn: basic ? 0.2 : 0.32, dur: 0.5, big: !basic };
+    p.aimT = swing.dur;
+    // Don't start the next basic until this swing has landed, or the wind-up never shows.
+    if (basic) p.cds[id] = Math.max(p.cds[id], swing.strikeIn + 0.14);
+    const tint = CLASSES[ch.classId].accent;
+    this.fx.weaponTrail(p.avatar, tint, swing.dur, swing.big ? 0.18 : 0.1);
+    const step = swing.big ? 0.72 : 0.42;
+    p.swing = { t: 0, strikeIn: swing.strikeIn, dur: swing.dur, step, stepLeft: step, dx: dir.x, dz: dir.z };
     let effects = a.effects;
     if (basic && ch.classId === "archer" && p.stillT >= STEADY_TIME) {
       // Steady Aim: stand still briefly and your next arrow is a heavy, piercing shot.
@@ -702,12 +745,12 @@ export class Game {
       p.stillT = 0;
       this.fx.ring(p.pos, 1.2, 0xffd24a, 0.25);
     }
-    this.runEffects(effects, dir, tgt, pow.dmgMul, id);
+    this.runEffects(effects, dir, tgt, pow.dmgMul, id, swing.strikeIn, !!swing.big);
     if (!basic) this.ui.abilityFired(id);
     return true;
   }
 
-  runEffects(effects, dir, tgt, dmgMul, id) {
+  runEffects(effects, dir, tgt, dmgMul, id, wind = 0, big = false) {
     const p = this.player;
     const atk = () => this.stats.atk * dmgMul;
     // One sound per use (melee plays it on every swing of a multi-hit attack).
@@ -726,13 +769,15 @@ export class Game {
         case "melee": {
           const hits = e.hits || 1;
           for (let h = 0; h < hits; h++) {
-            this.later(h * (e.interval || 0.1), () => {
+            this.later(wind + h * (e.interval || 0.1), () => {
               if (p.dead) return;
               cast = true;
               const synth = ABILITY_SFX[id] || "swing";
               const clip = clipFor(this.char.classId, id, "melee");
               sfx.variation(clip?.type, null, { fallback: synth, gap: 0.02, rate: clip?.rate });
-              this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range, e.arc, e.color || 0xffffff);
+              const color = e.color || 0xffe2c4;
+              this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range * (big ? 1.15 : 1), e.arc, color, 0.9, big ? 0.26 : 0.2, big ? 0.34 : 0.28);
+              this.fx.slash(p.pos, Math.atan2(dir.x, dir.z), e.range * (big ? 1.05 : 0.85), color, big);
               for (const en of this.enemies) {
                 if (en.dying || en.asleep) continue;
                 const dx = en.pos.x - p.pos.x, dz = en.pos.z - p.pos.z, d = Math.hypot(dx, dz);
@@ -741,7 +786,7 @@ export class Game {
                   const ang = Math.acos(Math.max(-1, Math.min(1, (dx * dir.x + dz * dir.z) / d)));
                   if (ang > THREE.MathUtils.degToRad(e.arc / 2) + 0.15) continue;
                 }
-                this.hitEnemy(en, atk() * e.mult, { ...e, from: p.pos });
+                this.hitEnemy(en, atk() * e.mult, { ...e, from: p.pos, juice: true, big });
               }
             });
           }
@@ -753,14 +798,18 @@ export class Game {
             const off = n > 1 ? THREE.MathUtils.degToRad(-e.spread / 2 + (e.spread * i) / (n - 1)) : 0;
             const c = Math.cos(off), s = Math.sin(off);
             const dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
-            this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: e.size || 0.3, color: e.color, status: e, sfx: impact });
+            this.later(wind, () => {
+              if (p.dead) return;
+              this.spawnProjectile({ owner: "player", pos: p.pos, dx, dz, speed: e.speed, range: e.range, dmg: atk() * e.mult, radius: e.radius, pierce: e.pierce, size: (e.size || 0.3) * (big ? 1.25 : 1), color: e.color, status: { ...e, juice: true, big }, sfx: impact });
+            });
           }
           break;
         }
         case "aoe": {
           let pos = p.pos.clone();
           if (e.at === "target") pos = tgt ? tgt.pos.clone() : p.pos.clone().add(V(dir.x * 6, dir.z * 6));
-          this.spawnZone({ owner: "player", pos, radius: e.radius, delay: e.delay || 0, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: e, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger });
+          const delay = (e.delay || 0) + (e.delay ? 0 : wind);
+          this.spawnZone({ owner: "player", pos, radius: e.radius, delay, ticks: e.ticks || 1, interval: e.interval || 0.3, dmg: atk() * e.mult, status: { ...e, juice: true, big }, color: e.color || 0xffffff, sfx: e.noImpact ? undefined : impact, linger: e.linger, juice: true });
           break;
         }
         case "dash": {
@@ -800,26 +849,29 @@ export class Game {
         }
         case "chain": {
           // Chain Lightning: hits the enemy you're aiming at, then leaps to the nearest one it
-          // hasn't hit yet, getting a little weaker each jump.
-          const hit = new Set(), pts = [p.pos.clone()];
-          let from = p.pos, dmg = atk() * e.mult;
-          let target = tgt && dist2(tgt.pos, p.pos) <= e.range ? tgt : null;
-          for (let j = 0; j <= e.jumps && target; j++) {
-            hit.add(target); pts.push(target.pos.clone());
-            this.hitEnemy(target, dmg, { stun: e.stun, from });
-            this.fx.sparks(V(target.pos.x, target.pos.z), e.color, 6, 6);
-            from = target.pos; dmg *= e.falloff;
-            let next = null, bd = e.jump;
-            for (const en of this.enemies) {
-              if (en.dying || en.asleep || hit.has(en)) continue;
-              const d = dist2(en.pos, from);
-              if (d < bd && this.level.lineOfSight(from, en.pos)) { bd = d; next = en; }
+          // hasn't hit yet, getting a little weaker each jump. Released with the cast.
+          this.later(wind, () => {
+            if (p.dead) return;
+            const hit = new Set(), pts = [p.pos.clone()];
+            let from = p.pos, dmg = atk() * e.mult;
+            let target = tgt && dist2(tgt.pos, p.pos) <= e.range ? tgt : null;
+            for (let j = 0; j <= e.jumps && target; j++) {
+              hit.add(target); pts.push(target.pos.clone());
+              this.hitEnemy(target, dmg, { stun: e.stun, from, juice: true, big, color: e.color });
+              this.fx.sparks(V(target.pos.x, target.pos.z), e.color, 6, 6);
+              from = target.pos; dmg *= e.falloff;
+              let next = null, bd = e.jump;
+              for (const en of this.enemies) {
+                if (en.dying || en.asleep || hit.has(en)) continue;
+                const d = dist2(en.pos, from);
+                if (d < bd && this.level.lineOfSight(from, en.pos)) { bd = d; next = en; }
+              }
+              target = next;
             }
-            target = next;
-          }
-          // Nothing in reach: the bolt crackles out ahead of you.
-          if (pts.length === 1) pts.push(V(p.pos.x + dir.x * e.range * 0.6, p.pos.z + dir.z * e.range * 0.6));
-          this.fx.lightning(pts, e.color);
+            // Nothing in reach: the bolt crackles out ahead of you.
+            if (pts.length === 1) pts.push(V(p.pos.x + dir.x * e.range * 0.6, p.pos.z + dir.z * e.range * 0.6));
+            this.fx.lightning(pts, e.color);
+          });
           break;
         }
         case "heal": {
@@ -842,7 +894,7 @@ export class Game {
           sfx.play(ABILITY_SFX[id] || "card_flip");
           const pickId = e.pool[Math.floor(Math.random() * e.pool.length)];
           this.ui.floater(p.pos, ABILITIES[pickId].name + "!", "info");
-          this.runEffects(ABILITIES[pickId].effects, dir, tgt, dmgMul, pickId);
+          this.runEffects(ABILITIES[pickId].effects, dir, tgt, dmgMul, pickId, wind, big);
           break;
         }
       }
@@ -1109,14 +1161,38 @@ export class Game {
       if (go > 0) for (let i = 0; i < 10; i++) this.level.move(e.pos, (dx / l) * go / 10, (dz / l) * go / 10, e.r);
       this.fx.beam(e.pos, p, 0x6ad8ff);
     }
-    if (o.knock && e.kind === "mob" && o.from) {
+    if (o.knock && e.kind === "mob" && o.from && !o.juice) {
       const dx = e.pos.x - o.from.x, dz = e.pos.z - o.from.z, l = Math.hypot(dx, dz) || 1;
       this.level.move(e.pos, (dx / l) * o.knock, (dz / l) * o.knock, e.r);
     }
+    if (o.juice && !o.ally) this.landBlow(e, o);
     // Hitting one member of a group wakes up its friends.
     if (e.kind === "mob") for (const o2 of this.enemies) if (!o2.asleep && dist2(o2.pos, e.pos) < 7) o2.aggro = true;
     if (own && !o.noSig) this.weaponSig(e, dmg, crit);
     if (e.hp <= 0 && !e.dying) this.killEnemy(e);
+  }
+
+  // The moment a hero's attack connects: flash, sparks, a shove, a short freeze and a shake.
+  // One freeze per swing, so a six-hit flurry doesn't lock the phone.
+  landBlow(e, o) {
+    const color = o.color || 0xffe2c4;
+    const big = !!o.big;
+    // A hot tint, not a white-out: the impact disc is the bright flash, the body stays readable.
+    e.avatar.flash(color, big ? 0.16 : 0.12, big ? 0.7 : 0.5);
+    this.fx.impact(e.pos, color, big);
+    this.fx.sparks(V(e.pos.x, e.pos.z), color, big ? 11 : 7, big ? 8 : 6);
+    if (e.kind !== "boss" && o.from) {
+      const base = o.knock != null ? o.knock : (big ? 1.7 : 1.05);
+      const knock = base * (e.kind === "mini" ? 0.4 : 1);
+      const dx = e.pos.x - o.from.x, dz = e.pos.z - o.from.z, l = Math.hypot(dx, dz) || 1;
+      this.level.move(e.pos, (dx / l) * knock, (dz / l) * knock, e.r);
+    }
+    if (this.time - (this.lastStop || -1) > 0.12) {
+      this.lastStop = this.time;
+      this.hitStop = big ? 0.09 : 0.07;
+      this.hitShake = big ? 0.18 : 0.11;
+      this.hitShakeMag = big ? 0.22 : 0.1;
+    }
   }
 
   // Boss-soul weapons: each has its own on-hit effect.
@@ -1246,7 +1322,7 @@ export class Game {
     const ch = this.char;
     this.char.kills++;
     const plunder = ch.equipment.weapon?.sig === "goblinking" ? 1.6 : 1; // Kingsplunder weapon
-    const gold = Math.round(randInt(Math.random, e.gold[0], e.gold[1]) * plunder);
+    const gold = Math.round(randInt(Math.random, e.gold[0], e.gold[1]) * plunder * (this.stats.goldMul || 1));
     ch.gold += gold;
     this.ui.floater(e.pos, `+${gold}g`, "gold", 0.6);
     const embers = this.emberDrop(e);
@@ -1341,7 +1417,12 @@ export class Game {
     // Its soul: trade it (plus embers) at the trader for the boss's own weapon.
     if (SOUL_WEAPONS[e.type]) {
       addSoul(this.char, e.type);
-      this.later(2.8, () => this.ui.toast(`+1 soul of ${e.name}. Forge its weapon at the trader (Souls tab).`, "#c8b8ff"));
+      this.later(2.8, () => this.ui.toast(`+1 soul of ${e.name}. Forge its weapon or absorb its boon at the trader (Souls tab).`, "#c8b8ff"));
+    }
+    // Triumph: the boss's boon at full strength through the next floor.
+    if (grantTriumph(this.char, e.type, this.floor)) {
+      const B = SOUL_BOONS[e.type];
+      this.later(5.2, () => this.ui.toast(`Triumph! ${B.icon} ${B.name}: ${boonText(e.type, TRIUMPH_STACKS)} through the next floor.`, "#ffd27a"));
     }
     this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
     // Clear out leftover summons.
@@ -1400,6 +1481,9 @@ export class Game {
         // Growl, rattle or hiss the moment it notices you.
         if (e.aggro && !e.voiced) { e.voiced = true; if (e.kind === "mob") sfx.mob(e.type, "aggro", e.pos); else bossSound("boss_roar", e, { vol: e.kind === "boss" ? 1.1 : 0.75 }); }
         else if (!e.aggro) e.voiced = false;
+        // Stone Sentinel: regular enemies near it (and able to see it) go after it instead of you.
+        e.taunted = e.kind === "mob" ? this.tauntTarget(e) : null;
+        if (e.taunted) e.aggro = true;
         const speed = e.speed * (e.slow > 0 ? 0.5 : 1) * (e.root > 0 ? 0 : 1);
         if (e.confused > 0) moving = this.confusedAI(e, dt, speed);
         else if (e.kind === "mob") moving = this.mobAI(e, dt, d, speed);
@@ -1415,7 +1499,10 @@ export class Game {
       if (pd < pmin && pd > 0.001 && !p.dead) this.level.move(e.pos, (pdx / pd) * (pmin - pd), (pdz / pd) * (pmin - pd), e.r);
 
       e.avatar.root.position.set(e.pos.x, (e.def.float ? 0.3 : 0) + (e.liftY || 0), e.pos.z);
-      if (e.aggro && !(e.confused > 0) && e.state !== "charging" && e.state !== "spin") e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(p.pos.x - e.pos.x, p.pos.z - e.pos.z), Math.min(1, dt * 8));
+      if (e.aggro && !(e.confused > 0) && e.state !== "charging" && e.state !== "spin") {
+        const foe = this.liveAlly(e.taunted) || (e.kind === "mob" && this.liveAlly(e.ally)) || p;
+        e.avatar.root.rotation.y = lerpAngle(e.avatar.root.rotation.y, Math.atan2(foe.pos.x - e.pos.x, foe.pos.z - e.pos.z), Math.min(1, dt * 8));
+      }
       e.avatar.update(dt, moving);
       if (e.bar) {
         e.bar.visible = e.hp < e.maxHp || e.kind === "mini" && e.aggro;
@@ -1448,9 +1535,12 @@ export class Game {
       return false;
     }
     e.cd -= dt;
+    // Taunted by a Stone Sentinel: walk over and attack it. (Melee is handled below; a wind-up,
+    // fuse or lunge that has already started still finishes.)
+    if (def.ai !== "melee" && this.liveAlly(e.taunted) && !TAUNT_BUSY.has(e.state)) return this.tauntedAI(e, dt, speed);
     if (def.ai === "melee") {
       // A summoned wolf or ghoul that's closer than the player draws the attack.
-      if (e.state !== "windup") e.ally = this.allyInTheWay(e, d);
+      if (e.state !== "windup") e.ally = this.liveAlly(e.taunted) || this.allyInTheWay(e, d);
       const ally = e.ally && this.allies.includes(e.ally) ? e.ally : null;
       const td = ally ? dist2(e.pos, ally.pos) : d;
       if (e.state === "windup") {
@@ -1818,19 +1908,26 @@ export class Game {
         break;
       }
       case "volley": {
-        e.avatar.attack("skill", 0.2, "volley");
-        const waves = boss ? 2 : 1;
-        for (let w = 0; w < waves; w++) this.later(w * 0.45, () => {
-          if (e.dying) return;
+        // Fewer, deadlier shots. Bosses: a short wind-up with a line showing the aimed shot, then one
+        // ring of big fast orbs with one aimed right at you; roll through it on the release.
+        // Mini-bosses: a tight, fast 3-shot burst aimed at you.
+        const aim = () => Math.atan2(p.pos.z - e.pos.z, p.pos.x - e.pos.x);
+        if (boss) {
+          const windup = 0.55, a0 = aim();
+          e.avatar.attack("skill", windup, "volley");
+          this.fx.lineTelegraph(e.pos, Math.cos(a0), Math.sin(a0), 12, 0.9, windup, 0xb070ff);
+          this.later(windup, () => {
+            if (e.dying) return;
+            bossSound("volley", e);
+            const n = e.enraged ? 10 : 8, base = aim();
+            for (let i = 0; i < n; i++) { const a = base + (i / n) * Math.PI * 2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 18, dmg: e.atk * 0.8, size: 0.55, color: 0xb070ff }); }
+          });
+        } else {
+          e.avatar.attack("skill", 0.2, "volley");
           bossSound("volley", e);
-          if (boss) {
-            const n = e.enraged ? 18 : 14;
-            for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + w * 0.2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 8, range: 18, dmg: e.atk * 0.6, size: 0.4, color: 0xb070ff }); }
-          } else {
-            const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
-            for (let i = -3; i <= 3; i++) { const a = base + i * 0.18; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 9, range: 15, dmg: e.atk * 0.7, size: 0.35, color: 0xff6a2a }); }
-          }
-        });
+          const base = aim();
+          for (let i = -1; i <= 1; i++) { const a = base + i * 0.14; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 15, dmg: e.atk * 0.8, size: 0.45, color: 0xff6a2a }); }
+        }
         e.state = "chase"; e.actionCd = pace + 0.4;
         break;
       }
@@ -1857,11 +1954,10 @@ export class Game {
       }
       case "poison_pools": {
         // Toxic puddles land on and around you and keep hurting for a few seconds.
-        const n = e.enraged ? 5 : 3;
+        // Fewer puddles, but each one lands on where you are when it's thrown. Keep moving.
+        const n = e.enraged ? 3 : 2;
         for (let i = 0; i < n; i++) {
-          const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : rand(2, 5);
-          const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
-          this.later(i * 0.2, () => this.spawnZone({ owner: "enemy", pos, radius: 2.1, delay: 1.0, ticks: 7, interval: 0.5, dmg: e.atk * 0.3, status: {}, color: 0x8aff3a, sfx: "bubble" }));
+          this.later(i * 0.6, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.4, delay: 0.9, ticks: 7, interval: 0.5, dmg: e.atk * 0.35, status: {}, color: 0x8aff3a, sfx: "bubble" }); });
         }
         e.avatar.attack("skill", 0.3, "poison_pools"); bossSound("spit", e);
         e.state = "chase"; e.actionCd = pace + 0.6;
@@ -1869,8 +1965,8 @@ export class Game {
       }
       case "spit": {
         e.avatar.attack("attack", 0.2, "spit"); bossSound("spit", e);
-        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx), k = e.enraged ? 4 : 3;
-        for (let i = -k; i <= k; i++) { const a = base + i * 0.16; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 9, range: 16, dmg: e.atk * 0.6, size: 0.4, color: 0x9aff4a }); }
+        const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx), k = e.enraged ? 2 : 1;
+        for (let i = -k; i <= k; i++) { const a = base + i * 0.17; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 11.5, range: 16, dmg: e.atk * 0.75, size: 0.5, color: 0x9aff4a }); }
         e.state = "chase"; e.actionCd = pace;
         break;
       }
@@ -1883,11 +1979,11 @@ export class Game {
       }
       case "meteor_rain": {
         // Several warning circles land around the player one after another.
-        const n = e.enraged ? 8 : 5;
+        // Fewer, bigger meteors, each one called down on where you're standing at that moment.
+        // Roll out of the circle just before it lands.
+        const n = e.enraged ? 4 : 3;
         for (let i = 0; i < n; i++) {
-          const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : rand(1.5, 5.5);
-          const pos = V(p.pos.x + Math.cos(a) * r, p.pos.z + Math.sin(a) * r);
-          this.later(i * 0.25, () => this.spawnZone({ owner: "enemy", pos, radius: 2.2, delay: 1.2, ticks: 1, dmg: e.atk * 1.3, status: {}, color: 0xff5a1a, sfx: "explosion" }));
+          this.later(i * 0.55, () => { if (!e.dying) this.spawnZone({ owner: "enemy", pos: V(p.pos.x, p.pos.z), radius: 2.7, delay: 1.0, ticks: 1, dmg: e.atk * 1.5, status: {}, color: 0xff5a1a, sfx: "explosion" }); });
         }
         e.avatar.attack("skill", 0.4, "meteor_rain"); bossSound("meteor_call", e);
         e.state = "chase"; e.actionCd = pace + 0.8;
@@ -1925,7 +2021,7 @@ export class Game {
       case "web": {
         e.avatar.attack("skill", 0.2, "web"); bossSound("web", e);
         const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, base = Math.atan2(dz, dx);
-        for (let i = -2; i <= 2; i++) { const a = base + i * 0.22; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 10, range: 16, dmg: e.atk * 0.5, size: 0.4, color: 0xe8e0f0, slowPlayer: 2.5 }); }
+        for (let i = -1; i <= 1; i++) { const a = base + i * 0.2; this.spawnProjectile({ owner: "enemy", pos: e.pos, dx: Math.cos(a), dz: Math.sin(a), speed: 12, range: 16, dmg: e.atk * 0.6, size: 0.5, color: 0xe8e0f0, slowPlayer: 2.5 }); }
         e.state = "chase"; e.actionCd = pace;
         break;
       }
@@ -1949,6 +2045,44 @@ export class Game {
   }
 
   // ================= allies =================
+  liveAlly(a) { return a && a.life > 0 && a.hp > 0 && this.allies.includes(a) ? a : null; }
+
+  // The nearest taunting ally (Stone Sentinel) this enemy is inside the taunt radius of and can see.
+  tauntTarget(e) {
+    let best = null, bd = Infinity;
+    for (const a of this.allies) {
+      if (!a.taunt || !this.liveAlly(a)) continue;
+      const d = dist2(a.pos, e.pos);
+      if (d < a.taunt && d < bd && this.level.lineOfSight(e.pos, a.pos)) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  // Non-melee enemies drawn in by a taunt: close in and hit the sentinel with their own attack.
+  tauntedAI(e, dt, speed) {
+    const def = e.def, a = e.taunted, td = dist2(e.pos, a.pos);
+    const dx = (a.pos.x - e.pos.x) / (td || 1), dz = (a.pos.z - e.pos.z) / (td || 1);
+    const ranged = def.ai === "archer" || def.ai === "caster";
+    const reach = ranged ? Math.min(def.range, 6) : def.ai === "heavy" ? def.range - 0.3 : def.ai === "bomber" ? def.range : def.range + e.r + a.r;
+    if (td > reach) { this.level.move(e.pos, dx * speed * dt, dz * speed * dt, e.r); return true; }
+    if (def.ai === "bomber") { e.state = "fuse"; e.t = def.fuse; sfx.mob(e.type, "fuse", e.pos); this.fx.telegraph(e.pos, def.blast, def.fuse, 0xff6a1a); return false; }
+    if (e.cd > 0) return false;
+    e.cd = def.cd;
+    if (def.ai === "heavy") {
+      e.state = "windup"; e.t = def.windup;
+      mobSwing(e, "attack", "slam_wind"); this.fx.telegraph(e.pos, def.range, def.windup); e.avatar.attack("attack", def.windup, "slam");
+    } else if (ranged) {
+      e.avatar.attack("attack", 0.2);
+      if (def.ai === "caster") mobSwing(e, "cast", "arcane"); else mobSwing(e, "shoot", "bow");
+      this.spawnProjectile({ owner: "enemy", pos: e.pos, dx, dz, speed: def.ai === "caster" ? 10 : 17, range: 14, dmg: e.atk, size: def.ai === "caster" ? 0.35 : 0.22, color: def.ai === "caster" ? 0x6aff8a : 0xf0d890 });
+    } else {
+      // Stalker and anything else: a plain strike.
+      e.avatar.attack("attack", 0.3); mobSwing(e, "attack", "swing");
+      this.later(0.3, () => { if (!e.dying && this.liveAlly(a) && dist2(e.pos, a.pos) < reach + 0.8) this.hurtAlly(a, e.atk); });
+    }
+    return false;
+  }
+
   allyInTheWay(e, dPlayer) {
     let best = null, bd = Infinity;
     const near = Math.min(dPlayer - 1.5, 8);
@@ -2084,12 +2218,15 @@ export class Game {
           }
         }
       } else if (!done && pr.owner === "enemy" && !p.dead) {
-        if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg); if (pr.slowPlayer && p.invuln <= 0.12) { p.slowT = pr.slowPlayer; this.ui.toast("Webbed! You're slowed."); } done = true; }
+        const al = this.allies.find((a) => this.liveAlly(a) && dist2(a.pos, pr.pos) < a.r + pr.size + 0.1);
+        if (al) { this.hurtAlly(al, pr.dmg); done = true; }
+        else if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg); if (pr.slowPlayer && p.invuln <= 0.12) { p.slowT = pr.slowPlayer; this.ui.toast("Webbed! You're slowed."); } done = true; }
       }
       if (done) {
         if (pr.radius && pr.owner === "player") {
           sfx.play(pr.sfx || "explosion", pr.pos);
           this.fx.ring(pr.pos, pr.radius, pr.color, 0.35); this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 10, 7);
+          if (pr.status?.juice) this.fx.impact(pr.pos, pr.color, !!pr.status.big);
           for (const e of this.enemies) if (!e.asleep && dist2(e.pos, pr.pos) < pr.radius + e.r) this.hitEnemy(e, pr.dmg, { ...pr.status, from: pr.pos, proj: true });
         } else this.fx.sparks(V(pr.pos.x, pr.pos.z), pr.color, 4, 3);
         disposeObject(pr.mesh);

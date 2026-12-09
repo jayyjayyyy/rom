@@ -18,6 +18,7 @@ export const CLASSES = {
       { name: "Way of the Wind", stat: "speed", upgrade: "riposte", unlock: "wind_blade" },
       { name: "Way of the Spirit", stat: "hp", upgrade: "focus_stance", unlock: "thousand_cuts" },
     ],
+    legendary: "heavenly_severance",
   },
   mage: {
     name: "Mage", color: 0x4a3aa8, accent: 0xa98bff,
@@ -30,6 +31,7 @@ export const CLASSES = {
       { name: "Stormcalling", stat: "def", upgrade: "frost_nova", unlock: "chain_lightning" },
       { name: "Arcana", stat: "mp", upgrade: "blink", unlock: "arcane_shield" },
     ],
+    legendary: "cataclysm",
   },
   knight: {
     name: "Heavy Knight", color: 0x5a6270, accent: 0xc0c8d8,
@@ -41,6 +43,7 @@ export const CLASSES = {
       { name: "Vanguard", stat: "hp", upgrade: "shield_bash", unlock: "juggernaut_charge" },
       { name: "Ruin", stat: "crit", upgrade: "ground_slam", unlock: "earthsplitter" },
     ],
+    legendary: "titans_wrath",
   },
   archer: {
     name: "Archer", color: 0x3f6b3a, accent: 0xf2e3b5,
@@ -52,6 +55,7 @@ export const CLASSES = {
       { name: "Skirmisher", stat: "def", upgrade: "evasive_roll", unlock: "eagle_eye" },
       { name: "Demolition", stat: "mp", upgrade: "rain_of_arrows", unlock: "explosive_arrow" },
     ],
+    legendary: "starfall_barrage",
   },
   jester: {
     name: "Jester", color: 0x9a2a7a, accent: 0xffe14a,
@@ -63,6 +67,7 @@ export const CLASSES = {
       { name: "Acrobatics", stat: "speed", upgrade: "smoke_and_mirrors", unlock: "confetti_cannon" },
       { name: "Showstopper", stat: "hp", upgrade: "jack_in_the_box", unlock: "grand_finale" },
     ],
+    legendary: "curtain_call",
   },
   deathknight: {
     name: "Death Knight", color: 0x1e2a3a, accent: 0x6ad8ff,
@@ -74,6 +79,7 @@ export const CLASSES = {
       { name: "Unholy", stat: "crit", upgrade: "death_grip", unlock: "army_of_the_dead" },
       { name: "Bone", stat: "def", upgrade: "bone_armor", unlock: "death_coil" },
     ],
+    legendary: "lichs_dominion",
   },
   ranger: {
     name: "Ranger", color: 0x5a4a2a, accent: 0x9fd88a,
@@ -85,6 +91,7 @@ export const CLASSES = {
       { name: "Trapper", stat: "def", upgrade: "snare_trap", unlock: "venom_blades" },
       { name: "Wayfinder", stat: "speed", upgrade: "healing_herbs", unlock: "hunters_volley" },
     ],
+    legendary: "call_of_the_wild",
   },
 };
 
@@ -149,6 +156,7 @@ const TALENT_NAMES = {
 // Tier 3: stat (3 ranks) · Tier 4: unlock a new attack · Tier 5: capstone (big stat + 10% attack)
 // Tier 6: talent (2 ranks, scales with the class's base stat) · Tier 7: keystone talent
 // Mage only: tier 8 of Arcana unlocks Astral Aegis.
+export const LEGENDARY_COST = 3;
 const treeCache = {};
 export function skillTree(classId) {
   return (treeCache[classId] ||= buildTree(classId));
@@ -173,6 +181,12 @@ function buildTree(classId) {
     add(6, { name: n6, maxRank: 2, stats: {}, talent: { key: T.t6.key, value: per }, desc: `Talent: ${T.t6.desc(per)}.` });
     add(7, { name: n7, maxRank: 1, stats: {}, talent: { key: T.t7.key, value: T.t7.value }, desc: `Keystone: ${T.t7.desc()}.` });
   });
+  // Legendary skill: one per class, below the tree. Costs 3 points and needs any branch's Mastery.
+  if (c.legendary) {
+    const a = ABILITIES[c.legendary];
+    nodes.push({ id: "L", branch: -1, tier: 0, legendary: true, cost: LEGENDARY_COST, name: a.name, maxRank: 1, stats: {}, unlock: c.legendary,
+      desc: `Legendary skill: ${a.desc} Equip it in an ability slot. Costs ${LEGENDARY_COST} skill points and needs any branch's Mastery.` });
+  }
   // Late Arcana spell. Other classes stay at seven tiers.
   if (classId === "mage") {
     const step = STAT_STEP.mp;

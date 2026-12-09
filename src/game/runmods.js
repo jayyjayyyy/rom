@@ -113,6 +113,94 @@ export function forgeSoulWeapon(char, bossId, floor, rng = Math.random) {
   return it;
 }
 
+// ---------------- Soul boons and Triumph ----------------
+// Each boss also has a boon: a small stat buff.
+// - Absorb a soul at the trader (Souls tab) for one permanent stack of its boon (up to 3 per boss).
+// - Beat a floor boss and you get its boon as Triumph, 3 stacks' worth, for the whole next floor.
+// mods: multipliers (…Mul) add their extra per stack; plain values add per stack.
+export const SOUL_BOONS = {
+  warden: { name: "Iron Hide", icon: "⛨", mods: { defMul: 1.06 }, desc: "+6% defense" },
+  goblinking: { name: "Hoarder's Greed", icon: "¤", mods: { goldMul: 1.1 }, desc: "+10% gold" },
+  lichlord: { name: "Grave Wisdom", icon: "✧", mods: { mpMul: 1.08 }, desc: "+8% max MP" },
+  gaoler: { name: "Gaoler's Bulk", icon: "❤", mods: { hpMul: 1.05 }, desc: "+5% max health" },
+  drake: { name: "Dragonheart", icon: "🔥", mods: { atkMul: 1.04 }, desc: "+4% attack" },
+  spiderqueen: { name: "Skittering Step", icon: "»", mods: { speed: 0.15 }, desc: "+0.15 speed" },
+  plaguemother: { name: "Plague Ward", icon: "☣", mods: { defMul: 1.04, hpMul: 1.02 }, desc: "+4% defense, +2% max health" },
+  fallen: { name: "Bloodlust", icon: "✦", mods: { crit: 2.5 }, desc: "+2.5% crit chance" },
+  revenant: { name: "Frozen Calm", icon: "❄", mods: { mpMul: 1.05, crit: 1 }, desc: "+5% max MP, +1% crit chance" },
+  colossus: { name: "Stoneblood", icon: "◆", mods: { hpMul: 1.07 }, desc: "+7% max health" },
+};
+export const MAX_BOON_STACKS = 3;
+export const TRIUMPH_STACKS = 3;
+
+// A boon's mods at a number of stacks.
+export function boonMods(bossId, stacks) {
+  const B = SOUL_BOONS[bossId], out = {};
+  if (!B || stacks <= 0) return out;
+  for (const [k, v] of Object.entries(B.mods)) out[k] = k.endsWith("Mul") ? 1 + (v - 1) * stacks : v * stacks;
+  return out;
+}
+
+// Text for a boon at a number of stacks, e.g. "+12% defense".
+export function boonText(bossId, stacks = 1) {
+  const m = boonMods(bossId, stacks), label = { defMul: "defense", goldMul: "gold", mpMul: "max MP", hpMul: "max health", atkMul: "attack", speed: "speed", crit: "crit chance" };
+  return Object.entries(m).map(([k, v]) => k.endsWith("Mul") ? `+${Math.round((v - 1) * 100)}% ${label[k]}` : k === "crit" ? `+${+v.toFixed(1)}% ${label[k]}` : `+${+v.toFixed(2)} ${label[k]}`).join(", ");
+}
+
+// Spends one soul for one permanent stack of its boon. Returns false if not possible.
+export function absorbSoul(char, bossId) {
+  if (!SOUL_BOONS[bossId] || !(char.souls?.[bossId] > 0)) return false;
+  char.boons ||= {};
+  if ((char.boons[bossId] || 0) >= MAX_BOON_STACKS) return false;
+  char.boons[bossId] = (char.boons[bossId] || 0) + 1;
+  char.souls[bossId]--;
+  if (!char.souls[bossId]) delete char.souls[bossId];
+  return true;
+}
+
+// Beating a boss on floor n: its boon (Triumph) lasts through floor n + 1.
+export function grantTriumph(char, bossId, floor) {
+  if (!SOUL_BOONS[bossId]) return false;
+  char.triumph = { id: bossId, until: floor + 2 };
+  return true;
+}
+export function activeTriumph(char) {
+  const t = char?.triumph;
+  return t && SOUL_BOONS[t.id] && (char.floor ?? 0) < t.until ? t : null;
+}
+
+// Every boon buff a character has right now (permanent stacks + Triumph), as computeStats buffs.
+export function soulBuffs(char) {
+  const out = [];
+  for (const [id, n] of Object.entries(char?.boons || {})) if (n > 0) out.push({ mods: boonMods(id, n) });
+  const t = activeTriumph(char);
+  if (t) out.push({ mods: boonMods(t.id, TRIUMPH_STACKS) });
+  return out;
+}
+
+// ---------------- Lost souls ----------------
+// Breaking down a legendary at the trader frees the souls bound in it. Three lost souls
+// bind into one boss soul (a random boss), which can be absorbed or forged like any other.
+export const LOST_PER_SOUL = 3;
+export function breakdownSouls(item) {
+  if (!item || item.rarity !== "legendary" || item.mythic) return 0;
+  return 1 + ((item.plus || 0) >= 3 ? 1 : 0) + (item.sig ? 1 : 0);
+}
+export function breakDown(char, itemId) {
+  const it = char.inventory.find((i) => i.id === itemId), n = breakdownSouls(it);
+  if (!n) return 0;
+  char.inventory = char.inventory.filter((i) => i !== it);
+  char.lostSouls = (char.lostSouls || 0) + n;
+  return n;
+}
+export function bindLostSouls(char, rng = Math.random) {
+  if ((char.lostSouls || 0) < LOST_PER_SOUL) return null;
+  char.lostSouls -= LOST_PER_SOUL;
+  const id = pick(rng, Object.keys(SOUL_WEAPONS));
+  addSoul(char, id);
+  return id;
+}
+
 export function sigText(item) {
   const S = item?.sig && SOUL_WEAPONS[item.sig];
   return S ? `${S.sig}: ${S.desc}` : "";

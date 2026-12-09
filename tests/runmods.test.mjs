@@ -1,9 +1,9 @@
-import { CURSES, rollCurse, KINDLINGS, kindle, kindleCost, activeKindle, ashLimit, SOUL_WEAPONS, addSoul, forgeSoulWeapon, makeSoulWeapon, sigText, shadyStock, dailyKey, dailySeed, dailyScore, recordDaily, dailyBest } from "../src/game/runmods.js";
+import { SOUL_BOONS, absorbSoul, grantTriumph, activeTriumph, breakdownSouls, breakDown, bindLostSouls, boonText, MAX_BOON_STACKS, CURSES, rollCurse, KINDLINGS, kindle, kindleCost, activeKindle, ashLimit, SOUL_WEAPONS, addSoul, forgeSoulWeapon, makeSoulWeapon, sigText, shadyStock, dailyKey, dailySeed, dailyScore, recordDaily, dailyBest } from "../src/game/runmods.js";
 import { newCharacter, computeStats } from "../src/game/progression.js";
 import { BOSSES } from "../src/data/enemies.js";
 import { canEquip } from "../src/data/items.js";
 import { CLASS_ORDER } from "../src/data/classes.js";
-import { CLASS_STRENGTHS, canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
+import { CLASS_STRENGTHS, canAscend, tryAscend, ascendStats, ascendCost, upgradeItem, tryReforge, reforgeFailChance, upgradeLevel, makeItem as mk, makeMythic, rollMythic, mythicEmbers, mythicChance, rollBonusRarity, LOOT_RATE, mobDropChance, rollRarity, upgradeCost, statText, rarityOdds, GOLDEN_LEGENDARY_CHANCE, SHADY_LEGENDARY_CHANCE } from "../src/data/items.js";
 import { bossDepth, BOSS_HP_MULT } from "../src/data/enemies.js";
 import { equipItem } from "../src/game/progression.js";
 import { makeRng } from "../src/game/rng.js";
@@ -104,13 +104,14 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   check(upgradeCost(it) === null, "mythic can't be reforged");
   check(mythicEmbers(it) > 300, "mythic sells for embers");
   check(statText({ atk: 5, def: -3 }).includes("−3 DEF"), "negative stats shown with a minus");
-  check(Math.abs(mythicChance("boss", 1) - 0.033 * 0.75) < 1e-12 && Math.abs(mythicChance("boss", 30) - 0.09) < 1e-12, "mythic boss odds are 75% of the old curve");
+  check(Math.abs(mythicChance("boss", 1) - 0.033 * 0.75 * LOOT_RATE) < 1e-12 && Math.abs(mythicChance("boss", 30) - 0.09 * LOOT_RATE) < 1e-12, "mythic boss odds are 75% of the old curve, times the loot rate");
+  check(LOOT_RATE === 0.97 && Math.abs(mobDropChance(10) - 0.09 * 0.97) < 1e-12 && Math.abs(mobDropChance(40) - 0.16 * 0.97) < 1e-12, "regular gear drops are 3% rarer");
   check(mythicChance("boss", 30) > mythicChance("boss", 1) && mythicChance("boss", 40) === mythicChance("boss", 30), "mythic boss odds still rise, then cap");
-  check(Math.abs(mythicChance("golden", 8) - 0.0375) < 1e-12 && Math.abs(mythicChance("hunter", 8) - 0.06) < 1e-12 && mythicChance("mob", 5) === 0, "golden and hunter mythic odds, none from mobs");
+  check(Math.abs(mythicChance("golden", 8) - 0.0375 * LOOT_RATE) < 1e-12 && Math.abs(mythicChance("hunter", 8) - 0.06 * LOOT_RATE) < 1e-12 && mythicChance("mob", 5) === 0, "golden and hunter mythic odds, none from mobs");
   check(!(rarityOdds(10, "boss").mythic > 0), "mythic never rolls from normal loot");
   check(rollBonusRarity(() => 0.02, "boss", 1) === "mythic" && rollBonusRarity(() => 0.03, "boss", 1) === "epic" && rollBonusRarity(() => 0.04, "boss", 1) === null, "freed mythic share on floor 1 is an epic");
-  check(rollBonusRarity(() => 0.037, "golden", 1) === "mythic" && rollBonusRarity(() => 0.04, "golden", 1) === "epic" && rollBonusRarity(() => 0.05, "golden", 1) === null, "golden bonus: 3.75% mythic, then epic, else nothing");
-  check(rollBonusRarity(() => 0.059, "hunter", 1) === "mythic" && rollBonusRarity(() => 0.07, "hunter", 1) === "epic" && rollBonusRarity(() => 0, "mob", 5) === null, "hunter bonus splits the same way");
+  check(rollBonusRarity(() => 0.036, "golden", 1) === "mythic" && rollBonusRarity(() => 0.04, "golden", 1) === "epic" && rollBonusRarity(() => 0.05, "golden", 1) === null, "golden bonus: ~3.6% mythic, then epic, else nothing");
+  check(rollBonusRarity(() => 0.058, "hunter", 1) === "mythic" && rollBonusRarity(() => 0.07, "hunter", 1) === "epic" && rollBonusRarity(() => 0, "mob", 5) === null, "hunter bonus splits the same way");
   // Huge drawbacks never break a character.
   for (const cls of CLASS_ORDER) {
     const ch = newCharacter(cls), m = makeMythic(makeRng(1), 1);
@@ -187,6 +188,32 @@ check(ashLimit(14) > ashLimit(8) && ashLimit(8) >= 200, "ash meter scales with f
   check(leg + epic === shop && Math.abs(leg / shop - SHADY_LEGENDARY_CHANCE) < 0.02, `Ashmonger legendary ~26.25% (${(leg / shop * 100).toFixed(2)}%)`);
 }
 
+// ---------------- soul boons, Triumph, lost souls ----------------
+{
+  check(Object.keys(SOUL_WEAPONS).every((id) => SOUL_BOONS[id]), "every soul-weapon boss has a boon");
+  const ch = newCharacter("knight"); ch.floor = 5;
+  const base = computeStats(ch);
+  addSoul(ch, "warden"); addSoul(ch, "warden");
+  check(absorbSoul(ch, "warden") && ch.boons.warden === 1 && ch.souls.warden === 1, "absorbing spends one soul for one stack");
+  check(Math.abs(computeStats(ch).def / base.def - 1.06) < 0.01, "Iron Hide x1 is +6% defense");
+  for (let i = 0; i < 5; i++) { addSoul(ch, "warden"); absorbSoul(ch, "warden"); }
+  check(ch.boons.warden === MAX_BOON_STACKS && !absorbSoul(ch, "warden"), "boons cap at 3 stacks");
+  check(!absorbSoul(ch, "drake"), "can't absorb a soul you don't have");
+  const before = computeStats(ch).atk;
+  grantTriumph(ch, "drake", 5);
+  check(activeTriumph(ch) && Math.abs(computeStats(ch).atk / before - 1.12) < 0.01, "Triumph is 3 stacks of the boss's boon");
+  ch.floor = 6; check(activeTriumph(ch), "Triumph lasts through the next floor");
+  ch.floor = 7; check(!activeTriumph(ch) && Math.abs(computeStats(ch).atk - before) < 1e-9, "and ends after it");
+  check(computeStats(ch).goldMul === 1 && (() => { const c2 = newCharacter("knight"); c2.boons = { goblinking: 2 }; return Math.abs(computeStats(c2).goldMul - 1.2) < 1e-9; })(), "Hoarder's Greed raises gold");
+  check(boonText("warden", 3) === "+18% defense", "boon text");
+  const leg = mk(makeRng(1), "weapon", "legendary", 10, "knight"), epic = mk(makeRng(2), "weapon", "epic", 10, "knight");
+  check(breakdownSouls(leg) === 1 && breakdownSouls(epic) === 0 && breakdownSouls({ ...leg, plus: 4, sig: "warden" }) === 3, "legendaries break down into 1-3 lost souls, nothing else does");
+  ch.inventory = [leg, epic];
+  check(breakDown(ch, leg.id) === 1 && ch.lostSouls === 1 && ch.inventory.length === 1 && breakDown(ch, epic.id) === 0, "breaking down removes the legendary and adds lost souls");
+  check(bindLostSouls(ch) === null, "need 3 lost souls to bind");
+  ch.lostSouls = 4; const id = bindLostSouls(ch, makeRng(9));
+  check(id && SOUL_WEAPONS[id] && ch.lostSouls === 1 && ch.souls[id] >= 1, "3 lost souls bind into a boss soul");
+}
 // Attuned (Sanctum) mythics lean into the class's strengths, even after surging.
 for (const cls of CLASS_ORDER) {
   const it = makeMythic(makeRng(5), 12, cls);

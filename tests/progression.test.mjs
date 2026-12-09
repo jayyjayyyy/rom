@@ -1,5 +1,5 @@
 import { newCharacter, gainXp, computeStats, learn, xpToNext, equipAbility, availableAbilities, equipItem } from "../src/game/progression.js";
-import { CLASS_ORDER, skillTree } from "../src/data/classes.js";
+import { CLASS_ORDER, skillTree, LEGENDARY_COST } from "../src/data/classes.js";
 import { ABILITIES } from "../src/data/abilities.js";
 import { makeItem, SUMMONS, traitText, upgradeCost, upgradeItem, MAX_UPGRADE, itemName } from "../src/data/items.js";
 import { LOCKED, recordFeat, isUnlocked, featProgress, loadFeats } from "../src/game/feats.js";
@@ -13,7 +13,7 @@ for (const id of CLASS_ORDER) {
   const st = newCharacter(id);
   check(st.slots.length === 3 && st.slots.every((a) => ABILITIES[a]), `${id}: 3 valid starting abilities`);
   const tree = skillTree(id);
-  check(tree.length === (id === "mage" ? 22 : 21), `${id}: tree node count`);
+  check(tree.length === (id === "mage" ? 23 : 22), `${id}: tree node count`);
   for (const n of tree.filter((x) => x.tier === 6 || x.tier === 7)) check(n.talent && n.talent.value > 0 && n.desc && n.name, `${id}: talent ${n.id} is defined`);
   for (const n of tree) {
     if (n.unlock) check(!!ABILITIES[n.unlock], `${id}: unlock ${n.unlock} exists`);
@@ -46,6 +46,21 @@ for (const id of CLASS_ORDER) {
   for (const nid of ["0-5", "0-6", "0-6", "0-7"]) check(learn(st, nid), `${id}: learn ${nid}`);
   const tl = computeStats(st).talents, t6 = tree.find((n) => n.id === "0-6").talent, t7 = tree.find((n) => n.id === "0-7").talent;
   check(Math.abs(tl[t6.key] - t6.value * 2) < 1e-9 && tl[t7.key] === t7.value, `${id}: talents add up (${JSON.stringify(tl)})`);
+}
+// Legendary skill: one per class, 3 points, needs a Mastery.
+for (const id of CLASS_ORDER) {
+  const L = skillTree(id).find((n) => n.legendary);
+  check(L && ABILITIES[L.unlock]?.legendary && L.cost === LEGENDARY_COST && LEGENDARY_COST === 3, `${id}: has a 3-point legendary skill`);
+  const st = newCharacter(id);
+  st.skillPoints = 30;
+  check(!learn(st, "L"), `${id}: legendary needs a Mastery first`);
+  for (const nid of ["0-1", "0-2", "0-3", "0-4", "0-5"]) learn(st, nid);
+  st.skillPoints = 2;
+  check(!learn(st, "L"), `${id}: legendary needs 3 points`);
+  st.skillPoints = 4;
+  check(learn(st, "L") && st.skillPoints === 1 && availableAbilities(st).includes(L.unlock), `${id}: legendary costs 3 points and unlocks ${L.unlock}`);
+  check(!learn(st, "L"), `${id}: legendary is learned once`);
+  check(equipAbility(st, 0, L.unlock), `${id}: legendary equips`);
 }
 // Mage Arcana capstone: Astral Aegis comes after the keystone and equips like any other unlock.
 {
