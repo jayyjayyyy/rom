@@ -177,8 +177,12 @@ export function makeLoot(rng, floor, source = "mob", rarity = rollRarity(rng, fl
   return item;
 }
 
+// Overall loot rate: every chance-based gear drop (regular enemies and the bonus mythic/epic
+// rolls) is multiplied by this. 0.97 = 3% less loot than before.
+export const LOOT_RATE = 0.97;
+
 // Chance a regular enemy drops gear at all.
-export function mobDropChance(floor) { return Math.min(0.16, 0.05 + floor * 0.004); }
+export function mobDropChance(floor) { return Math.min(0.16, 0.05 + floor * 0.004) * LOOT_RATE; }
 
 export function randomSlot(rng) {
   return pick(rng, ["weapon", "armor", "accessory"]);
@@ -236,9 +240,9 @@ export function mythicEmbers(item) { return Math.round(300 + (item.floor || 1) *
 
 // Old bonus-drop rate (mythic or nothing) for floor bosses, golden enemies and Ash Hunters.
 function bonusDropChance(source, floor) {
-  if (source === "boss") return Math.min(0.12, 0.03 + floor * 0.003);
-  if (source === "golden") return 0.05;
-  if (source === "hunter") return 0.08;
+  if (source === "boss") return Math.min(0.12, 0.03 + floor * 0.003) * LOOT_RATE;
+  if (source === "golden") return 0.05 * LOOT_RATE;
+  if (source === "hunter") return 0.08 * LOOT_RATE;
   return 0;
 }
 
