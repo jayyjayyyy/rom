@@ -1,5 +1,5 @@
 import { CLASSES, skillTree } from "../data/classes.js";
-import { KINDLINGS, activeKindle } from "./runmods.js";
+import { KINDLINGS, activeKindle, soulBuffs } from "./runmods.js";
 import { canEquip } from "../data/items.js";
 
 // All character progression rules, kept free of 3D code so they can be tested.
@@ -55,6 +55,10 @@ export function computeStats(st, buffs = []) {
   // A kindled bonfire buff lasts until the next bonfire.
   const k = activeKindle(st);
   if (k) buffs = [...buffs, { mods: KINDLINGS[k.id].mods }];
+  // Boss-soul boons (absorbed at the trader) and Triumph from the last boss you beat.
+  buffs = [...buffs, ...soulBuffs(st)];
+  let mpMul = 1;
+  s.goldMul = 1;
   for (const b of buffs) {
     const m = b.mods || {};
     if (m.crit) s.crit += m.crit;
@@ -63,8 +67,10 @@ export function computeStats(st, buffs = []) {
     if (m.atkMul) atkMul *= m.atkMul;
     if (m.hpMul) hpMul *= m.hpMul;
     if (m.defMul) defMul *= m.defMul;
+    if (m.mpMul) mpMul *= m.mpMul;
+    if (m.goldMul) s.goldMul *= m.goldMul;
   }
-  s.atk *= atkMul; s.hp *= hpMul; s.def *= defMul;
+  s.atk *= atkMul; s.hp *= hpMul; s.def *= defMul; s.mp *= mpMul;
   s.crit = Math.max(0, Math.min(s.crit, 80));
   s.speed = Math.max(c.base.speed * 0.6, Math.min(s.speed, c.base.speed + 4.5));
   // Mythic drawbacks can push stats down, but never to nothing.
