@@ -1,17 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="72%" r="70%"><stop offset="0" stop-color="#5a1e08"/><stop offset="0.55" stop-color="#1a0d08"/><stop offset="1" stop-color="#0b0908"/></radialGradient>
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffb24a" stop-opacity="0.9"/><stop offset="1" stop-color="#ff5a1a" stop-opacity="0"/></radialGradient>
-    <linearGradient id="blade" x1="0" x2="1"><stop offset="0" stop-color="#8a909c"/><stop offset="0.5" stop-color="#eef0f4"/><stop offset="1" stop-color="#7a808c"/></linearGradient>
-    <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff4a10"/><stop offset="0.6" stop-color="#ff9a2a"/><stop offset="1" stop-color="#ffe08a"/></linearGradient>
+    <radialGradient id="bg" cx="50%" cy="62%" r="75%"><stop offset="0" stop-color="#7a1c06"/><stop offset="0.35" stop-color="#3a0c05"/><stop offset="0.75" stop-color="#140606"/><stop offset="1" stop-color="#070303"/></radialGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffcf6a" stop-opacity="0.95"/><stop offset="0.35" stop-color="#ff7a1a" stop-opacity="0.55"/><stop offset="1" stop-color="#ff3a00" stop-opacity="0"/></radialGradient>
+    <linearGradient id="steel" x1="0" x2="1"><stop offset="0" stop-color="#4a505c"/><stop offset="0.22" stop-color="#c9ced8"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="0.56" stop-color="#9aa0ac"/><stop offset="1" stop-color="#3a3e48"/></linearGradient>
+    <linearGradient id="heat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.55" stop-color="#ffb040" stop-opacity="0"/><stop offset="0.8" stop-color="#ff8a20" stop-opacity="0.75"/><stop offset="1" stop-color="#ffe07a" stop-opacity="0.95"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset="0.45" stop-color="#d89a32"/><stop offset="1" stop-color="#6a3a10"/></linearGradient>
+    <linearGradient id="flameA" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff2a00"/><stop offset="0.45" stop-color="#ff7a10"/><stop offset="0.8" stop-color="#ffc03a"/><stop offset="1" stop-color="#fff2b0"/></linearGradient>
+    <linearGradient id="flameB" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffb02a"/><stop offset="1" stop-color="#fffbe0"/></linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="18" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="big"><feGaussianBlur stdDeviation="40"/></filter>
   </defs>
   <rect width="1024" height="1024" fill="url(#bg)"/>
-  <ellipse cx="512" cy="760" rx="330" ry="170" fill="url(#glow)"/>
-  <path d="M512 880 C380 860 330 760 380 660 C400 720 440 740 460 720 C430 640 470 560 530 520 C520 600 580 640 600 700 C620 660 650 650 660 620 C710 720 660 860 512 880Z" fill="url(#flame)"/>
-  <rect x="482" y="190" width="60" height="560" rx="8" fill="url(#blade)"/>
-  <path d="M482 750 L512 820 L542 750Z" fill="#c8ccd4"/>
-  <rect x="400" y="170" width="224" height="40" rx="12" fill="#6a4a2a"/>
-  <rect x="496" y="70" width="32" height="104" rx="8" fill="#3a2618"/>
-  <circle cx="512" cy="62" r="30" fill="#ff7a2a"/>
-  <g fill="#ffb24a"><circle cx="300" cy="520" r="7"/><circle cx="720" cy="470" r="6"/><circle cx="660" cy="380" r="4"/><circle cx="360" cy="420" r="5"/><circle cx="770" cy="600" r="5"/><circle cx="250" cy="640" r="4"/></g>
+  <!-- rune ring -->
+  <g filter="url(#glow)" opacity="0.9">
+    <circle cx="512" cy="470" r="330" fill="none" stroke="#ff7a1a" stroke-width="10"/>
+    <circle cx="512" cy="470" r="292" fill="none" stroke="#ff9a3a" stroke-width="3" stroke-dasharray="40 18 10 18"/>
+  </g>
+  <g fill="#ffb24a" filter="url(#glow)">
+    <path d="M512 128 l14 26 h-28z"/><path d="M512 812 l14 -26 h-28z"/><path d="M170 470 l26 14 v-28z"/><path d="M854 470 l-26 14 v-28z"/>
+    <path d="M270 228 l22 6 -6 22z"/><path d="M754 228 l-22 6 6 22z"/><path d="M270 712 l22 -6 -6 -22z"/><path d="M754 712 l-22 -6 6 -22z"/>
+  </g>
+  <ellipse cx="512" cy="800" rx="380" ry="170" fill="url(#halo)" filter="url(#big)"/>
+  <!-- blade -->
+  <g>
+    <path d="M462 250 L562 250 L556 760 L512 860 L468 760 Z" fill="url(#steel)" stroke="#20222a" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M504 270 L520 270 L518 740 L506 740 Z" fill="#5a606c" opacity="0.8"/>
+    <path d="M462 250 L562 250 L556 760 L512 860 L468 760 Z" fill="url(#heat)"/>
+    <!-- glowing cracks -->
+    <g fill="none" stroke="#ffcf5a" stroke-width="5" stroke-linecap="round" filter="url(#glow)">
+      <path d="M480 560 L500 600 L488 640 L506 690"/><path d="M546 520 L528 570 L540 610"/><path d="M490 430 L504 470"/>
+    </g>
+  </g>
+  <!-- crossguard -->
+  <path d="M300 236 C350 200 420 226 512 226 C604 226 674 200 724 236 C690 252 650 280 600 282 L424 282 C374 280 334 252 300 236 Z" fill="url(#gold)" stroke="#2a160a" stroke-width="8" stroke-linejoin="round"/>
+  <circle cx="512" cy="252" r="30" fill="#ff4a1a" stroke="#2a160a" stroke-width="7"/>
+  <circle cx="504" cy="244" r="10" fill="#ffd9a0"/>
+  <!-- grip + pommel -->
+  <rect x="486" y="96" width="52" height="132" rx="10" fill="#3a1e10" stroke="#1a0c06" stroke-width="7"/>
+  <g stroke="#7a4a22" stroke-width="6"><path d="M490 120 L534 140"/><path d="M490 150 L534 170"/><path d="M490 180 L534 200"/></g>
+  <circle cx="512" cy="84" r="38" fill="url(#gold)" stroke="#2a160a" stroke-width="8"/>
+  <circle cx="512" cy="84" r="14" fill="#ff6a1a" filter="url(#glow)"/>
+  <!-- flames around the base -->
+  <g filter="url(#glow)">
+    <path d="M512 960 C330 950 250 820 330 690 C340 760 390 790 410 770 C380 690 420 600 490 560 C470 660 530 690 545 760 C570 700 610 690 620 640 C700 730 700 930 512 960 Z" fill="url(#flameA)"/>
+    <path d="M512 950 C420 940 390 860 430 800 C440 840 470 850 480 830 C470 790 500 740 530 720 C525 790 575 800 585 840 C620 880 590 945 512 950 Z" fill="url(#flameB)"/>
+  </g>
+  <!-- embers -->
+  <g fill="#ffd27a" filter="url(#glow)">
+    <circle cx="300" cy="560" r="9"/><circle cx="740" cy="520" r="8"/><circle cx="690" cy="400" r="6"/><circle cx="340" cy="420" r="6"/><circle cx="790" cy="660" r="7"/><circle cx="230" cy="690" r="6"/><circle cx="640" cy="320" r="5"/><circle cx="400" cy="330" r="4"/>
+  </g>
 </svg>
