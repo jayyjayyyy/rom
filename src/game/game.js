@@ -12,11 +12,17 @@ import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, make
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor, vaultFloors, sanctumFloors } from "../world/dungeon.js";
 import { computeStats, gainXp, abilityPower, xpToNext, newRunStats } from "./progression.js";
-import { SHRINES, SHRINE_ORDER } from "../data/shrines.js";
+import { SHRINES, SHRINE_ORDER, OFFERINGS, shrineDef } from "../data/shrines.js";
+import { ELITE_AFFIXES, ELITE_IDS, ELITE_STATS, eliteChance } from "../data/elites.js";
+import { RELICS, relicChoices } from "../data/relics.js";
+import { ACHIEVEMENTS } from "../data/achievements.js";
+import { LORE } from "../data/lore.js";
+import { POKE_LINES } from "../data/trader.js";
+import { music } from "./music.js";
 import { ascensionMods, clearAscension, ASCENSION_GOAL } from "../data/ascension.js";
 import { recordKill, recordBest } from "../data/codex.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
-import { recordFeat } from "./feats.js";
+import { recordFeat, trackStat, loreFound, collectLore, setFlag } from "./feats.js";
 import { Level, TILE } from "./world.js";
 import { Avatar, setMetalEnv, applyMetalEnv } from "./models.js";
 import { Fx } from "./fx.js";
@@ -37,6 +43,8 @@ const BAG_SIZE = 30;
 // ranged: shoots from this distance. taunt: enemies this close attack it instead of you.
 // heal: heals you this share of max health every 3 seconds.
 const ALLIES = {
+  // Jester's Mirror Image card: stands still and pulls enemies onto itself.
+  decoy: { speed: 0, dmg: 0, height: 1.85, color: 0xff6ad5, hpPct: 0.6, taunt: 9, model: "player_jester" },
   wolf: { speed: 7.5, dmg: 0.32, height: 1.1, color: 0x9fd8ff, hpPct: 0.35 },
   ghoul: { speed: 6, dmg: 0.32, height: 1.6, color: 0x6ad8ff, hpPct: 0.25 },
   // From the Summon item trait (armor and accessories).
@@ -184,9 +192,11 @@ export class Game {
     char.ascension ||= 0;
     char.pacts ||= [];
     char.run ||= newRunStats();
+    char.relics ||= [];
     if (this.player) this.player.hand = [];
     // Daily dungeon: everyone gets the same seed today. Otherwise a fresh random one.
     this.daily = char.daily || null;
+    if (this.daily && char.floor === 1 && !char.dailyCounted) { char.dailyCounted = true; this.track("dailyRuns"); }
     this.runSeed = this.daily ? dailySeed(this.daily) : (Math.random() * 1e9) | 0;
     this.shadyNext = false;
     this.lastFloor = undefined;
@@ -205,7 +215,9 @@ export class Game {
     this.rng = makeRng(this.runSeed + n * 7 + 3);
     this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {}; this.souls = []; this.emberPile = null;
     this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.shady = null; this.bossHitTaken = false;
-    this.shrine = null; this.trial = null;
+    this.shrine = null; this.trial = null; this.lore = null;
+    music.setMood("calm");
+    if (!this.daily) this.trackMax("deepest", n);
     this.ui.setBoss(null);
     // Floor curse (none on floor 1 or rest floors) and the ash meter.
     this.curse = rollCurse(this.runSeed, n, map.rest);
@@ -257,6 +269,7 @@ export class Game {
       }
       this.setupShrine();
       this.setupTrial();
+      this.placeLore();
       const deeper = n > 1 && (n - 1) % 5 === 0;
       const C = CURSES[this.curse];
       this.ui.banner(C ? `Floor ${n} · ${C.name}` : `Floor ${n}`, C ? curseText(this.curse) : n === 1 ? "Find the boss. Watch your step." : deeper ? "Deeper still: rarer loot, deadlier traps." : "Find the boss. Its room seals behind you.");
@@ -272,6 +285,7 @@ export class Game {
     if (n === ASCENSION_GOAL && !this.daily && !this.char.run?.goal) {
       if (this.char.run) this.char.run.goal = true;
       const lv = clearAscension(this.char.ascension || 0);
+      if (lv) this.trackMax("ascension", lv);
       this.later(2.5, () => this.ui.banner(lv ? `Ascension ${lv} unlocked!` : "The Depths acknowledge you", lv ? "Pick it on the hero screen for your next run." : `You reached floor ${ASCENSION_GOAL}.`));
     }
   }
@@ -293,6 +307,7 @@ export class Game {
     this.shady?.avatar.dispose(); this.shady = null;
     if (this.shrine) disposeObject(this.shrine.group);
     if (this.trial) disposeObject(this.trial.group);
+    if (this.lore) disposeObject(this.lore.mesh);
     this.player?.avatar.dispose();
     this.fx.clear();
     this.level.dispose();
@@ -308,7 +323,8 @@ export class Game {
       const count = Math.min(randInt(rng, 2, 4) + Math.floor(n / 3) + extra, 7 + extra);
       for (let i = 0; i < count; i++) {
         const id = pickMob(rng, n), at = spotIn(r);
-        this.spawnMob(id, at);
+        const elite = rng() < eliteChance(n) ? pick(rng, ELITE_IDS) : null;
+        this.spawnMob(id, at, { affix: elite });
         // Some enemies (zombies) come in groups.
         const pack = MOBS[id].pack;
         if (pack) for (let k = randInt(rng, pack[0], pack[1]); k > 0 && i < count + 2; k--, i++) {
@@ -342,11 +358,12 @@ export class Game {
     return g;
   }
 
-  spawnMob(type, pos, { golden = false, summoned = false } = {}) {
+  spawnMob(type, pos, { golden = false, summoned = false, affix = null } = {}) {
     const d = MOBS[type], s = scaleFor(this.floor), D = difficulty(this.char.difficulty), A = this.asc;
-    const gm = golden ? { hp: 3, atk: 1.3, xp: 4, gold: 6 } : { hp: 1, atk: 1, xp: 1, gold: 1 };
+    if (golden || summoned) affix = null;
+    const gm = golden ? { hp: 3, atk: 1.3, xp: 4, gold: 6 } : affix ? ELITE_STATS : { hp: 1, atk: 1, xp: 1, gold: 1 };
     const e = {
-      kind: "mob", type, def: d, name: golden ? `Golden ${d.name}` : d.name, golden, summoned,
+      kind: "mob", type, def: d, name: golden ? `Golden ${d.name}` : affix ? `${ELITE_AFFIXES[affix].name} ${d.name}` : d.name, golden, summoned, affix,
       hp: d.hp * s.hp * gm.hp * D.enemyHp * A.enemyHp, atk: d.atk * s.atk * gm.atk * D.enemyAtk * A.enemyAtk, defn: d.def, speed: d.speed * (golden ? 1.1 : 1) * D.enemySpeed * A.enemySpeed, r: d.radius,
       xp: Math.round(d.xp * s.xp * gm.xp * (summoned ? 0.4 : 1) * D.reward), gold: [d.gold[0] * s.gold * gm.gold * D.reward, d.gold[1] * s.gold * gm.gold * D.reward].map(Math.round),
       pos: pos.clone(), aggro: summoned, cd: rand(0.3, 1.2), state: "idle", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
@@ -359,6 +376,7 @@ export class Game {
     e.avatar.root.rotation.y = rand(0, Math.PI * 2);
     e.bar = this.makeBar(golden ? 1.4 : 1, d.height + 0.5);
     if (golden) { e.bar.userData.fg.material.color.set(0xffc83a); e.sparkleT = 0; }
+    if (affix) this.makeElite(e, affix);
     if (d.ai === "stalker") this.fadeEnemy(e, 0.15, 1);
     this.scene.add(e.avatar.root);
     this.enemies.push(e);
@@ -601,6 +619,7 @@ export class Game {
         while (this.level.isWall(e.pos.x, e.pos.z) && guard++ < 20) e.pos.lerp(c, 0.15);
       }
       this.boss.asleep = false; this.boss.aggro = true; this.boss.actionCd = 1.8;
+      music.setMood("boss"); music.vibrate(150);
       this.ui.setBoss(this.boss);
       this.ui.banner(this.boss.name, "The doors slam shut behind you!");
       this.shake = 0.4;
@@ -611,12 +630,15 @@ export class Game {
     const p = this.player;
     if (!p || p.dead) return null;
     const tp = this.level.teleporter;
+    const fighting = this.bossLocked && !this.bossDead; // (Mordecai fights you on a rest floor)
+    if (fighting && this.map.rest) return null;
     if (tp?.active && dist2(tp.pos, p.pos) < 2.2) return { label: isRestFloor(this.floor + 1) ? `To rest area (floor ${this.floor + 1})` : `Descend to floor ${this.floor + 1}`, act: () => this.descend() };
     if (this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Bonfire", act: () => this.ui.openBonfire(this) };
     if (this.trader && dist2(this.trader.pos, p.pos) < 3.2) return { label: "Trade", act: () => this.ui.openTrader(this) };
     if (this.shady && dist2(this.shady.pos, p.pos) < 3.2) return { label: "The Ashmonger", act: () => this.ui.openTrader(this, "buy", true) };
-    if (this.shrine && !this.shrine.used && dist2(this.shrine.pos, p.pos) < 2.6) return { label: `${SHRINES[this.shrine.id].name}`, act: () => this.ui.openShrine(this) };
+    if (this.shrine && !this.shrine.used && dist2(this.shrine.pos, p.pos) < 2.6) return { label: `${shrineDef(this.shrine.id).name}`, act: () => this.ui.openShrine(this) };
     if (this.trial && this.trial.state === "ready" && dist2(this.trial.pos, p.pos) < 2.6) return { label: "Begin the trial", act: () => this.startTrial() };
+    if (this.lore && !this.lore.used && dist2(this.lore.pos, p.pos) < 2.2) return { label: "Read the note", act: () => this.readLore() };
     return this.hazards?.interactable(p) || this.secret?.interactable(p) || this.sanctum?.interactable(p) || null;
   }
   interact() { this.interactable()?.act(); }
@@ -743,6 +765,7 @@ export class Game {
     this.fx.ring(center, 3, 0xffd040, 0.8);
     this.ui.banner("Secret room!", "The wall crumbles to reveal a hidden chamber");
     if (this.char.run) this.char.run.secrets++;
+    this.track("cracks");
     this.dropItem(center, Math.random() < 0.35 ? "epic" : "rare");
     if (Math.random() < 0.3) this.dropItem(this.level.tileCenter(sr.cx + 1, sr.cy + 1), "rare");
     // A pile of embers and gold too.
@@ -773,10 +796,10 @@ export class Game {
   acceptShrine() {
     const sh = this.shrine;
     if (!sh || sh.used) return;
+    if (OFFERINGS[sh.id]) { if (this.useOffering(sh)) this.dimShrine(sh); return; }
     const before = this.stats;
     this.char.pacts.push(sh.id);
-    sh.used = true;
-    sh.orb.material.emissiveIntensity = 0.1; sh.light.intensity = 0;
+    this.dimShrine(sh);
     const after = computeStats(this.char, this.player.buffs);
     // Keep current health/MP in proportion when max values change.
     this.char.hp = Math.max(1, Math.min(after.hp, this.char.hp * (after.hp / before.hp)));
@@ -785,6 +808,188 @@ export class Game {
     if (this.char.run) this.char.run.shrines++;
     this.fx.ring(sh.pos, 3, 0xff3a5a, 0.7);
     this.ui.banner(`${SHRINES[sh.id].name}`, "The pact is sealed until you next rest");
+  }
+
+  dimShrine(sh) {
+    sh.used = true;
+    sh.orb.material.emissiveIntensity = 0.1; sh.light.intensity = 0;
+    this.track("shrines");
+  }
+
+  // One-time offerings (see OFFERINGS in data/shrines.js). Returns false if you can't pay.
+  useOffering(sh) {
+    const ch = this.char, st = this.stats;
+    switch (sh.id) {
+      case "bloodgift":
+        if (ch.hp <= st.hp * 0.25) { this.ui.toast("You're too weak to give blood."); return false; }
+        ch.hp -= st.hp * 0.2; ch.skillPoints++;
+        this.ui.banner("Blood Shrine", "+1 skill point");
+        return true;
+      case "greedgift": {
+        if (ch.gold < 30) { this.ui.toast("The shrine wants at least 30 gold."); return false; }
+        ch.gold -= Math.floor(ch.gold / 2);
+        const r = Math.random();
+        this.dropItem(sh.pos.clone().add(V(1.4, 0)), r < 0.05 ? "legendary" : r < 0.3 ? "epic" : "rare");
+        this.ui.banner("Greed Shrine", "Something glitters beside it");
+        return true;
+      }
+      case "embergift": {
+        if (!ch.potions.hp) { this.ui.toast("You need a health potion to offer."); return false; }
+        ch.potions.hp--;
+        const amt = Math.round(40 * scaleFor(this.floor).gold);
+        ch.embers = (ch.embers || 0) + amt;
+        this.ui.banner("Ember Shrine", `+${amt} ✹`);
+        return true;
+      }
+      case "wrathgift":
+        for (let i = 0; i < 2; i++) {
+          const a = Math.random() * Math.PI * 2, pos = sh.pos.clone().add(V(Math.cos(a) * 3, Math.sin(a) * 3));
+          if (!this.level.fits(pos.x, pos.z, 0.6)) pos.copy(sh.pos).add(V(i ? 1.5 : -1.5, 1.5));
+          const e = this.spawnMob(pickMob(Math.random, this.floor), pos, { affix: pick(Math.random, ELITE_IDS) });
+          e.aggro = true; e.shrineDrop = true;
+          this.fx.ring(pos, 1.6, 0xb050ff, 0.5);
+        }
+        this.ui.banner("Wrath Shrine", "Defeat them for their treasure");
+        return true;
+    }
+    return false;
+  }
+
+  // ================= elites, relics, achievements, lore, the trader =================
+  makeElite(e, affix) {
+    const A = ELITE_AFFIXES[affix];
+    e.avatar.root.scale.multiplyScalar(1.15);
+    for (const m of e.avatar.materials) { m.e.set(A.color); m.ei = Math.max(m.ei, 0.45); m.m.emissive?.set(A.color); m.m.emissiveIntensity = m.ei; }
+    e.bar.userData.fg.material.color.set(A.color);
+    if (affix === "shielded") e.shield = e.maxHp * 0.4;
+    if (affix === "swift") { e.speed *= 1.45; e.fastCd = 0.7; }
+  }
+
+  hasRelic(id) { return !!this.char?.relics?.includes(id); }
+
+  // After a floor boss: choose 1 of 3 relics. With every relic owned, take embers instead.
+  offerRelic() {
+    if (!this.player || this.player.dead) return;
+    const choices = relicChoices(this.char.relics);
+    if (!choices.length) { const a = Math.round(60 * scaleFor(this.floor).gold); this.char.embers += a; this.ui.banner("Every relic found", `+${a} ✹ instead`); return; }
+    this.ui.openRelicPick?.(this, choices);
+  }
+
+  takeRelic(id) {
+    if (!RELICS[id] || this.char.relics.includes(id)) return;
+    this.char.relics.push(id);
+    this.track("relics");
+    this.ui.banner(`${RELICS[id].icon} ${RELICS[id].name}`, RELICS[id].desc);
+  }
+
+  // Counts toward achievements and hero unlocks (kept across runs).
+  track(stat, n = 1) { this.announce(trackStat(stat, n)); }
+  trackMax(stat, v) { this.announce(trackStat(stat, v, undefined, { max: true })); }
+  announce({ classes, achievements }) {
+    this.announceUnlocks(classes);
+    for (const id of achievements) {
+      const a = ACHIEVEMENTS.find((x) => x.id === id);
+      if (a) this.ui.toast(`🏆 Achievement: ${a.name}`, "#ffc64a");
+    }
+  }
+
+  // Each boss room has a hazard of its own while the fight is on.
+  updateArena(e, dt) {
+    const room = this.map.bossRoom, p = this.player;
+    const a = this.level.tileCenter(room.x, room.y), b = this.level.tileCenter(room.x + room.w - 1, room.y + room.h - 1), c = this.level.tileCenter(room.cx, room.cy);
+    e.arenaT = (e.arenaT ?? 6) - dt;
+    switch (e.def.arena) {
+      case "rubble": // the ceiling comes down in chunks
+        if (e.arenaT <= 0) {
+          e.arenaT = e.enraged ? 5 : 7;
+          for (let i = 0; i < (e.enraged ? 4 : 3); i++) {
+            const pos = i === 0 ? p.pos.clone() : V(rand(a.x, b.x), rand(a.z, b.z));
+            this.spawnZone({ owner: "enemy", pos, radius: 1.8, delay: 1.3, ticks: 1, dmg: e.atk * 1.1, status: {}, color: 0xa08060, src: e });
+          }
+        }
+        break;
+      case "spike_walls": // a row of spikes shoots across the room
+        if (e.arenaT <= 0) {
+          e.arenaT = e.enraged ? 6.5 : 9;
+          const across = Math.random() < 0.5;
+          const from = across ? V(a.x - 1, rand(a.z, b.z)) : V(rand(a.x, b.x), a.z - 1);
+          if (Math.random() < 0.6) { if (across) from.z = p.pos.z; else from.x = p.pos.x; } // usually lined up with you
+          const dir = across ? { x: 1, z: 0 } : { x: 0, z: 1 }, len = (across ? b.x - a.x : b.z - a.z) + 2;
+          this.fx.lineTelegraph(from, dir.x, dir.z, len, 1.8, 1.1, 0xc8b8a0);
+          this.later(1.1, () => {
+            if (e.dying || !this.level) return;
+            this.fx.beam(from, V(from.x + dir.x * len, from.z + dir.z * len), 0xe8d8c0);
+            this.fx.sparks(V(from.x + dir.x * len / 2, from.z + dir.z * len / 2), 0xc8b8a0, 14, 6);
+            if (!p.dead && this.onLine(p.pos, from, dir, len, 0.9 + p.r)) this.hurtPlayer(e.atk * 1.2, e);
+          });
+        }
+        break;
+      case "ash_tide": { // burning ash creeps in from the walls; stay near the middle
+        const before = e.tideT || 0;
+        e.tideT = before + dt;
+        const half = Math.min(b.x - a.x, b.z - a.z) / 2 + 1;
+        const r = Math.max(4.5, half - Math.max(0, e.tideT - 15) * (half - 4.5) / 60);
+        if (before < 12 && e.tideT >= 12) this.ui.toast("Burning ash creeps in from the walls. Stay near the middle!");
+        e.tideTick = (e.tideTick || 0) - dt;
+        if (e.tideT > 12 && e.tideTick <= 0) {
+          e.tideTick = 0.5;
+          this.fx.ring(c, r, 0x8a8090, 0.5);
+          if (e.tideT > 15 && !p.dead && dist2(p.pos, c) > r) { this.hurtPlayer(e.atk * 0.3, e); this.ui.floater(p.pos, "The ash burns!", "hurt"); }
+        }
+        break;
+      }
+    }
+  }
+
+  // Hitting the trader three times turns him into a secret boss.
+  pokeTrader() {
+    const t = this.trader, p = this.player;
+    if (!t || this.bossLocked) return;
+    const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z, d = Math.hypot(dx, dz);
+    if (d > 3.5 || (dx * p.face.x + dz * p.face.z) / (d || 1) < 0.5) return;
+    if (this.time - (t.pokeT ?? -99) > 6) t.pokes = 0;
+    t.pokeT = this.time;
+    t.pokes = (t.pokes || 0) + 1;
+    t.avatar.flash?.(0xffffff, 0.1);
+    if (t.pokes < 3) { this.ui.toast(`Trader: "${POKE_LINES[t.pokes - 1]}"`, "#ffd84a"); return; }
+    const pos = t.pos.clone();
+    t.avatar.dispose(); this.trader = null;
+    const e = this.spawnBossLike("boss", "hoarder", pos);
+    e.asleep = false; e.aggro = true; e.actionCd = 1.5;
+    this.boss = e; this.bossLocked = true; this.bossDead = false; this.bossHitTaken = false;
+    this.ui.setBoss(e);
+    this.ui.banner("Mordecai the Hoarder", "\"Everything's for sale. Including you.\"");
+    music.setMood("boss"); music.vibrate(200); this.shake = 0.5;
+    setFlag("secretSeen");
+  }
+
+  // A note from someone who came before, on some floors. Each one is found once, ever.
+  placeLore() {
+    if (this.daily || this.rng() > 0.4) return;
+    const found = loreFound(), next = LORE.find((l) => !found.includes(l.id));
+    const rooms = this.map.rooms.filter((r) => r.kind === "normal" && !r.secretHost && r !== this.map.shrineRoom);
+    if (!next || !rooms.length) return;
+    const r = pick(this.rng, rooms), pos = this.level.tileCenter(r.x + 1, r.y + 1);
+    const g = new THREE.Group();
+    const paper = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.6, 10), new THREE.MeshStandardMaterial({ color: 0xe8d8b0, emissive: 0xffd890, emissiveIntensity: 0.6 }));
+    paper.rotation.z = Math.PI / 2; paper.position.y = 0.9; g.add(paper);
+    for (const sx of [-1, 1]) {
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), new THREE.MeshStandardMaterial({ color: 0x6a4426 }));
+      knob.position.set(sx * 0.34, 0.9, 0); g.add(knob);
+    }
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
+    halo.position.y = 0.9; g.add(halo);
+    g.position.copy(pos); this.scene.add(g);
+    this.lore = { pos, mesh: g, paper, note: next, used: false };
+  }
+
+  readLore() {
+    const L = this.lore;
+    if (!L || L.used) return;
+    L.used = true; L.mesh.visible = false;
+    const n = collectLore(L.note.id);
+    this.trackMax("loreCount", n);
+    this.ui.openLore?.(L.note, n, LORE.length);
   }
 
   // Challenge room: a brazier in the middle. Light it to lock the doors and fight 3 waves.
@@ -848,11 +1053,13 @@ export class Game {
     this.char.embers = (this.char.embers || 0) + embers;
     this.ui.floater(t.pos, `+${embers} ✹`, "ember", 1.4);
     if (this.char.run) this.char.run.trials++;
+    this.track("trials");
     this.fx.ring(t.pos, 4, 0xb05aff, 1);
     this.ui.banner("Trial complete!", "The doors open. Your reward waits by the brazier.");
   }
 
   updateFeatures(dt) {
+    if (this.lore && !this.lore.used) this.lore.paper.position.y = 0.9 + Math.sin(this.time * 2.5) * 0.1;
     if (this.shrine && !this.shrine.used) { this.shrine.orb.rotation.y += dt * 1.5; this.shrine.orb.position.y = 2.25 + Math.sin(this.time * 2.5) * 0.1; }
     const t = this.trial;
     if (t) {
@@ -869,7 +1076,7 @@ export class Game {
     const mp = this.mpCost(a);
     return { id, icon: a.icon, name: a.name, cdLeft: this.player.cds[id] || 0, cdMax: cdMax * this.stats.mods.cdMul, mp, mpOk: this.char.mp >= mp };
   }
-  mpCost(a) { return a.mp ? Math.round(a.mp * this.stats.mods.mpCost) : 0;
+  mpCost(a) { return a.mp ? Math.round(a.mp * this.stats.mods.mpCost * (this.char.equipment.weapon?.sig === "hierophant" ? 0.8 : 1)) : 0;
   }
 
   // Nearest visible enemy within range, for auto-aim.
@@ -924,6 +1131,11 @@ export class Game {
       this.fx.ring(p.pos, 1.2, 0xffd24a, 0.25);
     }
     this.runEffects(effects, dir, tgt, pow.dmgMul, id, swing.strikeIn, !!swing.big);
+    if (!basic && this.hasRelic("echo_stone") && Math.random() < 0.15) { p.cds[id] = 0; this.ui.floater(p.pos, "Echo!", "info"); }
+    if (basic && this.hasRelic("storm_sigil") && (this.stormCount = (this.stormCount || 0) + 1) % 8 === 0) {
+      this.runEffects([{ type: "proj", speed: 24, mult: 0.7, count: 3, spread: 30, range: 14, size: 0.3, color: 0xfff27a }], dir, tgt, 1);
+    }
+    if (this.trader) this.pokeTrader();
     if (!basic) this.ui.abilityFired(id);
     return true;
   }
@@ -993,6 +1205,10 @@ export class Game {
         }
         case "dash": {
           const dx = e.back ? -dir.x : dir.x, dz = e.back ? -dir.z : dir.z;
+          if (this.hasRelic("cinder_heart")) {
+            const fire = (pos) => this.spawnZone({ owner: "player", pos: pos.clone(), radius: 2, delay: 0, ticks: 3, interval: 0.4, dmg: atk() * 0.5, status: {}, color: 0xff7a2a });
+            fire(p.pos); this.later(0.22, () => fire(p.pos));
+          }
           if (e.teleport) {
             const from = p.pos.clone();
             for (let i = 0; i < 20; i++) this.level.move(p.pos, (dx * e.dist) / 20, (dz * e.dist) / 20, p.r);
@@ -1087,7 +1303,7 @@ export class Game {
   spawnAlly(kind, duration, power = 1) {
     const p = this.player;
     const cfg = ALLIES[kind] || ALLIES.wolf;
-    const av = new Avatar(kind, cfg.height);
+    const av = new Avatar(cfg.model || kind, cfg.height);
     const pos = p.pos.clone().add(V(rand(-1.2, 1.2), rand(-1.2, 1.2)));
     if (this.level.isWall(pos.x, pos.z)) pos.copy(p.pos);
     av.root.position.copy(pos); this.scene.add(av.root);
@@ -1129,13 +1345,16 @@ export class Game {
   }
 
   // ================= class mechanics =================
+  // The Jester's deck: the four basic cards plus any added by skill-tree masteries.
+  drawCard() { const deck = [...CARD_ORDER, ...(this.char.cards || [])]; return deck[Math.floor(Math.random() * deck.length)]; }
+
   updateClassPassives(dt) {
     const p = this.player, cls = this.char.classId;
     if (cls === "jester") {
       // Chaos Deck: draw a card every few seconds, up to a full hand.
       if (p.hand.length < HAND_SIZE) {
         p.drawT -= dt;
-        if (p.drawT <= 0) { p.drawT = CARD_DRAW; p.hand.push(CARD_ORDER[Math.floor(Math.random() * CARD_ORDER.length)]); }
+        if (p.drawT <= 0) { p.drawT = CARD_DRAW; p.hand.push(this.drawCard()); }
       } else p.drawT = CARD_DRAW;
     }
   }
@@ -1181,6 +1400,24 @@ export class Game {
       }
       this.fx.ring(p.pos, 9, 0xff6ad5, 0.6);
       this.ui.floater(p.pos, n ? "Joker! They fight each other" : "Joker! (no one nearby)", "info");
+    } else if (card === "ace") {
+      this.runEffects([{ type: "proj", speed: 19, mult: 1.2, count: 12, spread: 330, range: 11, size: 0.3, pierce: true, color: 0xffe14a }], { x: p.face.x, z: p.face.z }, null, 1);
+      this.ui.floater(p.pos, "Ace of Blades!", "info");
+    } else if (card === "mirror") {
+      const d = this.spawnAlly("decoy", 6, 1);
+      if (d) {
+        d.pos.copy(p.pos); d.avatar.root.position.copy(p.pos);
+        for (const s2 of d.avatar.materials) { s2.m.transparent = true; s2.m.opacity = 0.6; }
+      }
+      p.invisible = 1; for (const en of this.enemies) if (en.kind === "mob") en.aggro = false;
+      this.ui.floater(p.pos, "Mirror Image!", "info");
+    } else if (card === "encore") {
+      p.hand.shift();
+      for (let i = 0; i < 2; i++) p.hand.push(this.drawCard());
+      if (p.hand.length > HAND_SIZE + 1) p.hand.length = HAND_SIZE + 1;
+      this.ui.floater(p.pos, "Encore!", "info");
+      if (C) this.ui.cardPlayed?.(card);
+      return true;
     } else if (card === "luck") {
       p.foolsLuck = 20;
       this.ui.floater(p.pos, "Fool's Luck: cheat death for 20s", "info");
@@ -1266,7 +1503,8 @@ export class Game {
   emberDrop(e) {
     if (e.summoned) return 0;
     const [lo, hi] = e.def?.embers || EMBER_DROP[e.kind] || EMBER_DROP.mob;
-    const k = scaleFor(this.floor).gold * (e.golden ? 4 : 1) * (this.curseDef.embers || 1);
+    const k = scaleFor(this.floor).gold * (e.golden ? 4 : 1) * (this.curseDef.embers || 1) * (e.affix ? ELITE_STATS.embers : 1)
+      * (this.hasRelic("ember_magnet") ? 1.3 : 1) * (this.char.equipment.weapon?.sig === "emberking" ? 1.4 : 1);
     return Math.round(randInt(Math.random, lo, hi) * k);
   }
 
@@ -1306,7 +1544,7 @@ export class Game {
     const st = this.stats;
     const weak = o.proj && e.weakOpen > 0; // Archer weak point: guaranteed, heavier crit
     const crit = weak || Math.random() * 100 < st.crit;
-    const marked = e.mark > 0 ? MARK_BONUS : 1;
+    const marked = (e.mark > 0 ? MARK_BONUS : 1) * (this.hasRelic("glass_crown") ? 1.3 : 1) * (this.hasRelic("executioner") && e.hp < e.maxHp * 0.25 ? 1.4 : 1);
     const tl = st.talents || {};
     // Talents: extra crit damage, damage while moving, Last Stand at low health. (Summons don't get these.)
     const own = !o.ally;
@@ -1324,7 +1562,14 @@ export class Game {
     const run = this.char.run;
     if (run && own) { run.dmgDealt += Math.min(dmg, Math.max(0, e.hp)); run.biggestHit = Math.max(run.biggestHit, Math.round(dmg)); }
     if (weak) this.fx.sparks(V(e.pos.x, e.pos.z), 0xffe060, 8, 6);
-    e.hp -= dmg;
+    if (own && crit && this.hasRelic("vampire_tooth") && !this.player.dead) this.char.hp = Math.min(st.hp, this.char.hp + st.hp * 0.02 * this.asc.healMul);
+    if (own && crit && this.char.equipment.weapon?.sig === "hoarder") { this.char.gold += 2; }
+    if (own && this.char.equipment.weapon?.sig === "tyrant" && Math.random() < 0.25) { e.poison = Math.max(e.poison, 3); e.poisonDps = Math.max(e.poisonDps, st.atk * 0.3); }
+    if (e.shield > 0) {
+      // Shielded elites: the shield soaks damage first. Breaking it stuns them briefly.
+      e.shield -= dmg;
+      if (e.shield <= 0) { e.shield = 0; e.stun = Math.max(e.stun, 1); this.ui.floater(e.pos, "Shield broken!", "info", e.def.height); this.fx.ring(e.pos, 1.6, 0x6ab4ff, 0.3); }
+    } else e.hp -= dmg;
     e.aggro = true; e.asleep = false;
     e.avatar.flash(crit ? 0xffe060 : 0xffffff);
     sfx.variation("hit_impact", e.pos, { pitch: (e.kind === "mob" ? 1 : 0.8) * (0.9 + Math.random() * 0.2), gap: crit ? 0.06 : 0.05, fallback: crit ? "crit" : "hit" });
@@ -1458,6 +1703,8 @@ export class Game {
     if (tl.bulwark && !(p.bulwarkCd > 0)) { mul *= 0.5; p.bulwarkCd = 6; this.fx.ring(p.pos, 1.6, 0x9fc8ff, 0.35); }
     // Talent: thorns hurt melee attackers back.
     if (tl.thorns && src && src.pos && !src.dying && this.enemies.includes(src) && dist2(src.pos, p.pos) < 4.5) this.trapHurtEnemy(src, raw * tl.thorns);
+    if (this.hasRelic("glass_crown")) mul *= 1.2;
+    if (this.hasRelic("iron_will") && this.char.hp < st.hp * 0.3) mul *= 0.75;
     const dmg = Math.max(1, raw * rand(0.9, 1.1) * mul * (this.curseDef.playerTaken || 1) * (50 / (50 + st.def)) * st.mods.dmgTaken * this.asc.dmgTaken);
     if (this.char.run) this.char.run.dmgTaken += Math.min(dmg, Math.max(0, this.char.hp));
     this.char.hp -= dmg;
@@ -1470,13 +1717,21 @@ export class Game {
       if (src.hp <= 0) this.killEnemy(src);
     }
     if (this.bossLocked && !this.bossDead) this.bossHitTaken = true;
+    if (src?.affix === "vampiric" && !src.dying) { src.hp = Math.min(src.maxHp, src.hp + dmg * 1.5); src.avatar.flash(0xff3a5a, 0.12); }
     p.hurtT = 0; p.invuln = 0.12;
+    if (this.hasRelic("wraith_cloak") && this.time > (p.cloakCd || 0)) { p.invuln = 0.8; p.cloakCd = this.time + 6; this.fx.ring(p.pos, 1.5, 0xc8c8ff, 0.4); }
+    music.vibrate(dmg > st.hp * 0.15 ? 90 : 35);
     sfx.play("hurt");
     if (this.char.hp <= 0 && p.foolsLuck > 0) {
       // Jester's Fool's Luck card: cheat death once.
       p.foolsLuck = 0; this.char.hp = st.hp * 0.25; p.invuln = 1.2;
       this.fx.ring(p.pos, 3, 0xffe14a, 0.6);
       this.ui.banner("Fool's Luck!", "Death missed you this time");
+    }
+    if (this.char.hp <= 0 && this.hasRelic("phoenix_ash") && !p.phoenixUsed) {
+      p.phoenixUsed = true; this.char.hp = st.hp * 0.3; p.invuln = 1.5;
+      this.fx.ring(p.pos, 4, 0xff8a2a, 0.8); this.fx.sparks(V(p.pos.x, p.pos.z), 0xff8a2a, 24, 9);
+      this.ui.banner("Phoenix Ash!", "You rise from the flames");
     }
     p.avatar.flash(0xff2020, 0.15);
     this.ui.floater(p.pos, Math.round(dmg), "hurt");
@@ -1490,7 +1745,8 @@ export class Game {
     this.char.hp = 0; p.dead = true;
     if (this.char.run) this.char.run.killer = this.lastHitBy || "the Depths";
     this.newBest = !this.daily && recordBest(this.char.classId, this.char.difficulty, this.floor);
-    if (this.bossLocked && !this.bossDead) this.announceUnlocks(recordFeat("bossDeaths"));
+    if (this.bossLocked && !this.bossDead) this.track("bossDeaths");
+    music.setMood("calm"); music.vibrate([80, 60, 220]);
     // Embers you were carrying since your last rest stay on this floor. Reach it again to get them back.
     // Die again first and they're gone for good.
     if (this.daily) this.dailyResult = recordDaily(this.daily, { floor: this.floor, bossKills: this.char.bossKills || 0, kills: this.char.kills }, this.char.classId);
@@ -1530,7 +1786,16 @@ export class Game {
     const embers = Math.round(this.emberDrop(e) * mods.emberMul);
     if (run) { run.kills++; run.gold += gold; run.embers += embers; if (e.kind === "mini") run.minis++; if (e.kind === "boss") run.bosses++; }
     if (embers) { ch.embers = (ch.embers || 0) + embers; this.ui.floater(e.pos, `+${embers} ✹`, "ember", 1.2); }
-    if (e.golden) this.announceUnlocks(recordFeat("goldenKills"));
+    if (e.golden) this.track("goldenKills");
+    if (e.affix) {
+      this.track("elites");
+      if (e.affix === "explosive") this.spawnZone({ owner: "enemy", pos: e.pos.clone(), radius: 3, delay: 0.9, ticks: 1, dmg: e.atk * 1.6, status: {}, color: 0xff8a2a });
+    }
+    if (e.shrineDrop) this.dropItem(e.pos, "epic");
+    if (this.hasRelic("bone_charm") && Math.random() < 0.12 && !this.player.dead) {
+      const st = this.stats, a = st.hp * 0.05 * this.asc.healMul;
+      ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(this.player.pos, `+${Math.round(a)}`, "heal");
+    }
     if (ch.classId === "deathknight" && e.kind !== "boss") this.dropSoul(e.pos);
     // Gravecaller weapon: some kills rise again on your side.
     if (ch.equipment.weapon?.sig === "lichlord" && e.kind !== "boss" && Math.random() < 0.2 && !this.player.dead) {
@@ -1604,7 +1869,12 @@ export class Game {
 
   bossDefeated(e) {
     this.bossDead = true;
-    if (!this.bossHitTaken) this.announceUnlocks(recordFeat("flawlessBoss"));
+    this.track("bosses");
+    if (e.type === "emberking") this.track("emberking");
+    if (e.def.secret) { this.track("secretBoss"); this.dropItem(e.pos.clone().add(V(2, 0)), "legendary"); }
+    if (!this.bossHitTaken) this.track("flawlessBoss");
+    music.setMood("calm");
+    this.later(1.6, () => this.offerRelic());
     this.ui.setBoss(null);
     this.level.openGates();
     this.level.setTeleporterActive(true);
@@ -1741,7 +2011,7 @@ export class Game {
       if (e.wdir) { this.level.move(e.pos, e.wdir.x * 0.8 * dt, e.wdir.z * 0.8 * dt, e.r); e.avatar.root.rotation.y = Math.atan2(e.wdir.x, e.wdir.z); return true; }
       return false;
     }
-    e.cd -= dt * difficulty(this.char.difficulty).tempo;
+    e.cd -= dt * difficulty(this.char.difficulty).tempo * (e.fastCd ? 1 / e.fastCd : 1);
     // Taunted by a Stone Sentinel: walk over and attack it. (Melee is handled below; a wind-up,
     // fuse or lunge that has already started still finishes.)
     if (def.ai !== "melee" && this.liveAlly(e.taunted) && !TAUNT_BUSY.has(e.state)) return this.tauntedAI(e, dt, speed);
@@ -1904,8 +2174,17 @@ export class Game {
       e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
       bossSound("boss_roar", e, { vol: 1.2 });
       e.speed *= 1.2;
+      if (e === this.boss) music.setMood("enraged");
       if (e.type === "warden") this.breakWardenChains(e);
+      if (def.armorBreak && boss) {
+        // Armor-break phase: defense crumbles, but it gets much faster and angrier.
+        e.defn *= 0.4; e.speed *= 1.25;
+        for (const m of e.avatar.materials) { m.e.set(0x8a1a0a); m.ei = Math.max(m.ei, 0.5); }
+        this.fx.sparks(V(e.pos.x, e.pos.z), 0xc0c8d8, 40, 12); this.fx.ring(e.pos, 4, 0xff5a2a, 0.6);
+        this.ui.banner("Armor shattered!", `${e.name} is exposed and furious`);
+      }
     }
+    if (e === this.boss && def.arena && this.bossLocked && !this.bossDead && this.map.bossRoom) this.updateArena(e, dt);
     const pace = (boss ? 1.3 : 1.8) * (e.enraged ? D.enrageTempo : 1) * (e.paceMul || 1) / D.tempo;
     switch (e.state) {
       case "chase": {

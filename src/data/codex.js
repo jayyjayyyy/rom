@@ -27,6 +27,10 @@ export const LORE = {
   plaguemother: { lore: "She loves her children. All of them. Even the ones that melt.", tip: "Never stand in the green pools." },
   fallen: { lore: "Sir Malgrave swore to guard the deep. He kept the vow, and the vow kept him.", tip: "He teleports behind you, so turn as soon as he vanishes." },
   revenant: { lore: "Kael froze himself to stop the ash spreading. It didn't work, and now he can't thaw.", tip: "The frost lines show where ice will rise. Stay between them." },
+  hierophant: { lore: "It preaches to the ash, and the ash listens. The imps are its congregation.", tip: "Keep away from the walls when the ash tide rolls in, and kill the imps it calls." },
+  tyrant: { lore: "Gorvash ate the old spider queen's eggs and kept her brood for itself.", tip: "Its armor breaks at half health. Then it hits harder but takes much more damage." },
+  emberking: { lore: "The kingdom didn't burn. It became him.", tip: "Spike rows shoot across his room. Watch the floor lines and never stand still for long." },
+  hoarder: { lore: "Mordecai always gets paid. Usually in gold.", tip: "There's a reason they say not to hit the shopkeeper." },
   colossus: { lore: "Hollow, ancient, and still walking. Nobody knows who built it, or what it's searching for.", tip: "Slow but hits incredibly hard. Spend its long recoveries attacking." },
 };
 

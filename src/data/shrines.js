@@ -15,4 +15,14 @@ export const SHRINES = {
   haste: { name: "Quickened Idol", icon: "⌛", deal: "Abilities recharge 25% faster. Max MP is cut by 30%.", mods: { cdMul: 0.75, mpMul: 0.7 } },
 };
 
-export const SHRINE_ORDER = Object.keys(SHRINES);
+// One-time offerings: pay something now for something now. `need` explains why you can't
+// (checked in the game), `deal` is what's offered.
+export const OFFERINGS = {
+  bloodgift: { name: "Blood Shrine", icon: "🩸", deal: "Give 20% of your max health for 1 skill point." },
+  greedgift: { name: "Greed Shrine", icon: "●", deal: "Pay half your gold for a rare or better item." },
+  embergift: { name: "Ember Shrine", icon: "✹", deal: "Trade a health potion for a pile of embers." },
+  wrathgift: { name: "Wrath Shrine", icon: "⚔", deal: "Call 2 elite enemies. Each drops an epic item." },
+};
+
+export const SHRINE_ORDER = [...Object.keys(SHRINES), ...Object.keys(OFFERINGS)];
+export function shrineDef(id) { return SHRINES[id] || OFFERINGS[id]; }

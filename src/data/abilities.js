@@ -130,6 +130,10 @@ export const ABILITIES = {
     effects: [{ type: "melee", range: 3.0, arc: 360, mult: 1.15, poison: 4, color: 0x7dff5a }] },
   hunters_volley: { name: "Hunter's Volley", icon: "⋙", cd: 5, mp: 15, desc: "Three heavy bolts in a tight spread.",
     effects: [{ type: "proj", speed: 26, mult: 1.15, count: 3, spread: 18, range: 16, size: 0.25, color: 0xd9f7c0 }] },
+  spike_trap: { name: "Spike Trap", icon: "⩚", cd: 8, mp: 16, desc: "A trap of iron spikes that hits hard and makes enemies bleed.",
+    effects: [{ type: "trap", radius: 2.4, mult: 2.6, arm: 0.4, life: 15, poison: 3 }] },
+  smoke_bomb: { name: "Smoke Bomb", icon: "💨", cd: 12, mp: 18, desc: "Slow everything around you and vanish for 2s.",
+    effects: [{ type: "aoe", at: "self", radius: 4, mult: 0.3, slow: 2.5, color: 0x9a9a9a }, { type: "buff", duration: 2, mods: { speed: 1 }, invisible: true }] },
   alpha_pack: { name: "Alpha Pack", icon: "🐾", cd: 32, mp: 35, desc: "Two wolves fight beside you for 15s.",
     effects: [{ type: "summon", kind: "wolf", count: 2, duration: 15 }] },
 
