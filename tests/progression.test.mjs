@@ -86,5 +86,21 @@ for (const id of CLASS_ORDER) {
 check(CARD_ORDER.length === 4 && CARD_ORDER.every((c) => JESTER_CARDS[c].icon), "4 Jester cards");
 for (const id of ["deathknight", "jester", "ranger", "archer"]) check(!!PASSIVES[id], `${id} has a passive`);
 
+// Difficulty: level-ups only partly heal, and harder modes start with fewer potions.
+{
+  const { DIFFICULTIES } = await import("../src/data/difficulty.js");
+  const n = newCharacter("knight", "normal");
+  n.hp = 1;
+  gainXp(n, xpToNext(1));
+  const max = computeStats(n).hp;
+  check(n.hp < max && n.hp > 1, `normal level-up heals partly (hp ${n.hp}/${max})`);
+  const nm = newCharacter("knight", "nightmare");
+  nm.hp = 10;
+  gainXp(nm, xpToNext(1));
+  check(nm.hp === 10, `nightmare level-up gives no heal (hp ${nm.hp})`);
+  check(nm.potions.hp === DIFFICULTIES.nightmare.startPotions, "nightmare start potions");
+  check(newCharacter("knight").difficulty === "normal", "default difficulty is normal");
+}
+
 console.log(fails ? `progression: ${fails} failures` : `progression: all checks passed (${CLASS_ORDER.length} classes)`);
 process.exit(fails ? 1 : 0);

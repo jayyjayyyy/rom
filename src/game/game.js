@@ -6,6 +6,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
+import { difficulty } from "../data/difficulty.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor } from "../world/dungeon.js";
@@ -114,6 +115,7 @@ export class Game {
   startRun(char) {
     this.char = char;
     char.embers ||= 0;
+    char.difficulty ||= "normal";
     if (this.player) this.player.hand = [];
     this.runSeed = (Math.random() * 1e9) | 0;
     this.enterFloor(char.floor);
@@ -182,7 +184,8 @@ export class Game {
     const spotIn = (r, margin = 1) => this.level.tileCenter(randInt(rng, r.x + margin, r.x + r.w - 1 - margin), randInt(rng, r.y + margin, r.y + r.h - 1 - margin));
     const normal = map.rooms.filter((r) => r.kind === "normal");
     for (const r of normal) {
-      const count = Math.min(randInt(rng, 2, 4) + Math.floor(n / 3), 7);
+      const extra = difficulty(this.char.difficulty).extraMobs;
+      const count = Math.min(randInt(rng, 2, 4) + Math.floor(n / 3) + extra, 7 + extra);
       for (let i = 0; i < count; i++) this.spawnMob(pickMob(rng, n), spotIn(r));
     }
     // Mini-boss with a couple of guards.
@@ -211,12 +214,12 @@ export class Game {
   }
 
   spawnMob(type, pos, { golden = false, summoned = false } = {}) {
-    const d = MOBS[type], s = scaleFor(this.floor);
+    const d = MOBS[type], s = scaleFor(this.floor), D = difficulty(this.char.difficulty);
     const gm = golden ? { hp: 3, atk: 1.3, xp: 4, gold: 6 } : { hp: 1, atk: 1, xp: 1, gold: 1 };
     const e = {
       kind: "mob", type, def: d, name: golden ? `Golden ${d.name}` : d.name, golden, summoned,
-      hp: d.hp * s.hp * gm.hp, atk: d.atk * s.atk * gm.atk, defn: d.def, speed: d.speed * (golden ? 1.1 : 1), r: d.radius,
-      xp: Math.round(d.xp * s.xp * gm.xp * (summoned ? 0.4 : 1)), gold: [d.gold[0] * s.gold * gm.gold, d.gold[1] * s.gold * gm.gold].map(Math.round),
+      hp: d.hp * s.hp * gm.hp * D.enemyHp, atk: d.atk * s.atk * gm.atk * D.enemyAtk, defn: d.def, speed: d.speed * (golden ? 1.1 : 1) * D.enemySpeed, r: d.radius,
+      xp: Math.round(d.xp * s.xp * gm.xp * (summoned ? 0.4 : 1) * D.reward), gold: [d.gold[0] * s.gold * gm.gold * D.reward, d.gold[1] * s.gold * gm.gold * D.reward].map(Math.round),
       pos: pos.clone(), aggro: summoned, cd: rand(0.3, 1.2), state: "idle", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
       avatar: new Avatar(type, d.height, { golden }), summonT: d.summonEvery || 0, wander: 0,
     };
@@ -233,10 +236,10 @@ export class Game {
   }
 
   spawnBossLike(kind, id, pos) {
-    const d = kind === "boss" ? BOSSES[id] : MINIBOSSES[id], s = scaleFor(this.floor);
+    const d = kind === "boss" ? BOSSES[id] : MINIBOSSES[id], s = scaleFor(this.floor), D = difficulty(this.char.difficulty);
     const e = {
-      kind, type: id, def: d, name: d.name, hp: d.hp * s.hp, atk: d.atk * s.atk, defn: d.def, speed: d.speed, r: d.radius,
-      xp: Math.round(d.xp * s.xp), gold: d.gold.map((g) => Math.round(g * s.gold)),
+      kind, type: id, def: d, name: d.name, hp: d.hp * s.hp * D.enemyHp, atk: d.atk * s.atk * D.enemyAtk, defn: d.def, speed: d.speed, r: d.radius,
+      xp: Math.round(d.xp * s.xp * D.reward), gold: d.gold.map((g) => Math.round(g * s.gold * D.reward)),
       pos: pos.clone(), aggro: false, cd: 1.5, state: "chase", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
       avatar: new Avatar(d.model, d.height), patternIdx: 0, actionCd: 2, enraged: false, asleep: kind === "boss",
     };
@@ -314,7 +317,8 @@ export class Game {
       p.foolsLuck = Math.max(0, p.foolsLuck - dt);
       this.updateClassPassives(dt);
       ch.mp = Math.min(st.mp, ch.mp + (1 + st.mp * 0.01) * (CLASSES[ch.classId].mpRegen ?? 1) * dt);
-      if (p.hurtT > 6) ch.hp = Math.min(st.hp, ch.hp + st.hp * 0.006 * dt);
+      const D = difficulty(ch.difficulty);
+      if (p.hurtT > D.regenDelay) ch.hp = Math.min(st.hp, ch.hp + st.hp * D.regenRate * dt);
       ch.hp = Math.min(ch.hp, st.hp);
 
       // movement
@@ -620,8 +624,9 @@ export class Game {
     if (kind === "mp" && ch.mp >= st.mp) return this.ui.toast("MP is already full");
     ch.potions[kind]--;
     p.potionCd = 1;
-    if (kind === "hp") { const a = st.hp * POTIONS.hp.restore; ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
-    else { const a = st.mp * POTIONS.mp.restore; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
+    const pm = difficulty(ch.difficulty).potionMul;
+    if (kind === "hp") { const a = st.hp * POTIONS.hp.restore * pm; ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
+    else { const a = st.mp * POTIONS.mp.restore * pm; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
   }
 
   // ================= class mechanics =================
@@ -919,7 +924,7 @@ export class Game {
     let spot = e.pos.clone();
     for (const [ox, oz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) { const c = V(tp.x + ox, tp.z + oz); if (this.level.fits(c.x, c.z, 0.5)) { spot = c; break; } }
     this.dropItem(spot, Math.random() < 0.12 ? "legendary" : Math.random() < 0.5 ? "epic" : "rare");
-    this.char.potions.hp++;
+    if (difficulty(this.char.difficulty).bossPotion) this.char.potions.hp++;
     this.ui.banner(`${e.name} defeated!`, "The teleporter to the next floor is open.");
     // Clear out leftover summons.
     for (const x of [...this.enemies]) if (x.summoned) { x.exploded = true; this.killEnemy(x); }
@@ -1019,7 +1024,7 @@ export class Game {
       if (e.wdir) { this.level.move(e.pos, e.wdir.x * 0.8 * dt, e.wdir.z * 0.8 * dt, e.r); e.avatar.root.rotation.y = Math.atan2(e.wdir.x, e.wdir.z); return true; }
       return false;
     }
-    e.cd -= dt;
+    e.cd -= dt * difficulty(this.char.difficulty).tempo;
     if (def.ai === "melee") {
       // A summoned wolf or ghoul that's closer than the player draws the attack.
       if (e.state !== "windup") e.ally = this.allyInTheWay(e, d);
@@ -1167,11 +1172,12 @@ export class Game {
   bossAI(e, dt, d, speed) {
     const p = this.player, def = e.def, boss = e.kind === "boss";
     if (!e.aggro) return false;
-    if (boss && !e.enraged && e.hp < e.maxHp * 0.5) {
+    const D = difficulty(this.char.difficulty);
+    if (boss && !e.enraged && e.hp < e.maxHp * D.enrageAt) {
       e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
       e.speed *= 1.2;
     }
-    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1);
+    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? D.enrageTempo : 1) / D.tempo;
     switch (e.state) {
       case "chase": {
         e.actionCd -= dt;

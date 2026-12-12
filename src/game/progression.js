@@ -1,14 +1,15 @@
 import { CLASSES, skillTree } from "../data/classes.js";
+import { difficulty } from "../data/difficulty.js";
 
 // All character progression rules, kept free of 3D code so they can be tested.
 
-export function newCharacter(classId) {
+export function newCharacter(classId, difficultyId = "normal") {
   const c = CLASSES[classId];
   const st = {
     classId, level: 1, xp: 0, gold: 0, embers: 0, skillPoints: 0,
     ranks: {}, slots: [...c.abilities], unlocked: [],
     inventory: [], equipment: { weapon: null, armor: null, accessory: null },
-    potions: { hp: 2, mp: 1 }, floor: 1, kills: 0,
+    potions: { hp: difficulty(difficultyId).startPotions, mp: 1 }, floor: 1, kills: 0, difficulty: difficultyId,
   };
   const s = computeStats(st);
   st.hp = s.hp; st.mp = s.mp;
@@ -17,7 +18,7 @@ export function newCharacter(classId) {
 
 export function xpToNext(level) { return Math.round(40 * Math.pow(level, 1.45)); }
 
-// Adds XP; every level-up grants 1 skill point and refills health/MP. Returns levels gained.
+// Adds XP; every level-up grants 1 skill point and restores part of health/MP (set by difficulty). Returns levels gained.
 export function gainXp(st, amount) {
   st.xp += amount;
   let gained = 0;
@@ -25,7 +26,11 @@ export function gainXp(st, amount) {
     st.xp -= xpToNext(st.level);
     st.level++; st.skillPoints++; gained++;
   }
-  if (gained) { const s = computeStats(st); st.hp = s.hp; st.mp = s.mp; }
+  if (gained) {
+    const s = computeStats(st), heal = difficulty(st.difficulty).levelUpHeal;
+    st.hp = Math.min(s.hp, (st.hp ?? s.hp) + s.hp * heal);
+    st.mp = Math.min(s.mp, (st.mp ?? s.mp) + s.mp * heal);
+  }
   return gained;
 }
 
