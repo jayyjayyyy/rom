@@ -1,6 +1,10 @@
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL, PASSIVES } from "../data/classes.js";
-import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE } from "../data/items.js";
+import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE, setInfo } from "../data/items.js";
+import { SHRINES } from "../data/shrines.js";
+import { ASCENSION_RULES, ASCENSION_GOAL, unlockedAscension, ascensionMods } from "../data/ascension.js";
+import { codexEntries, codexKills, STAT_KILLS, bestFloor } from "../data/codex.js";
+import { DIFFICULTIES, DIFFICULTY_ORDER, difficulty } from "../data/difficulty.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
@@ -51,12 +55,14 @@ export class Menus {
       <div class="tag">Descend · Fight · Rest by the fire</div>
       ${c ? `<button class="btn primary" data-act="continue">Continue<span class="sub">${CLASSES[c.classId].name} · Level ${c.level} · Floor ${c.floor} bonfire</span></button>` : ""}
       <button class="btn ${c ? "" : "primary"}" data-act="new">New game</button>
+      <button class="btn" data-act="codex">Codex</button>
       <button class="btn" data-act="daily">Daily Dungeon<span class="sub">${(() => { const b = dailyBest(); return b ? `Today's best: ${b.score.toLocaleString()} (floor ${b.floor})` : "Same dungeon for everyone today"; })()}</span></button>
       ${c ? `<div class="empty-note" style="margin-top:10px">Starting a new game replaces your saved run. The daily dungeon doesn't touch it.</div>` : ""}
     `, "title-screen");
     this.on("[data-act=continue]", () => this.startGame(structuredClone(save.char)));
     this.on("[data-act=new]", () => this.openClassSelect(undefined, false));
     this.on("[data-act=daily]", () => this.openClassSelect(undefined, true));
+    this.on("[data-act=codex]", () => this.openCodex(() => this.openTitle()));
   }
 
   // Hero select: pick from a dropdown, then see that one hero's model, stats and abilities.
@@ -77,17 +83,28 @@ export class Menus {
     }).join("");
     const options = CLASS_ORDER.map((id) => `<option value="${id}" ${id === selected ? "selected" : ""}>${isUnlocked(id) ? "" : "🔒 "}${CLASSES[id].name}</option>`).join("");
     const open = isUnlocked(selected), fp = featProgress(selected);
+    this.diffPick ||= (() => { try { return localStorage.getItem("ashen-depths-difficulty") || "normal"; } catch { return "normal"; } })();
+    const ascMax = unlockedAscension();
+    this.ascPick = Math.min(this.ascPick ?? ascMax, ascMax);
+    const ascOpts = Array.from({ length: ascMax + 1 }, (_, i) => `<option value="${i}" ${i === this.ascPick ? "selected" : ""}>${i ? `Ascension ${i}` : "No ascension"}</option>`).join("");
+    const best = bestFloor(selected, this.diffPick || "normal");
+    const diffOpts = DIFFICULTY_ORDER.map((id) => `<option value="${id}" ${id === this.diffPick ? "selected" : ""}>${DIFFICULTIES[id].name}</option>`).join("");
     const passive = PASSIVES[selected] ? `<li class="passive"><span class="ai">★</span><span><b>${PASSIVES[selected].name}</b> <small>passive</small><br><small>${esc(PASSIVES[selected].desc)}</small></span></li>` : "";
     const lockNote = open ? "" : `<div class="lock-note">🔒 Locked. ${esc(fp.text)} (${fp.have}/${fp.need}).</div>`;
     this.render(`<div class="panel hero-panel">
       <div class="panel-head"><button class="x" data-act="back">←</button><h2>${daily ? "Daily Dungeon" : "Choose your hero"}</h2>
         <label class="hero-select"><select id="hero-pick" aria-label="Hero">${options}</select></label>
+        ${daily ? "" : `<label class="hero-select"><select id="diff-pick" aria-label="Difficulty">${diffOpts}</select></label>`}
+        ${ascMax && !daily ? `<label class="hero-select"><select id="asc-pick" aria-label="Ascension">${ascOpts}</select></label>` : ""}
         <div class="spacer"></div>
         <button class="btn primary small" data-act="go" ${open ? "" : "disabled"}>${open ? "Begin" : "Locked"}</button></div>
       <div class="panel-body hero-body">
         <div class="hero-view" id="hero-view"><div class="hint">Drag to turn</div></div>
         <div class="hero-info">
           <p class="blurb">${c.blurb}</p>${lockNote}
+          ${daily ? "" : `<p class="diff-note"><b>${difficulty(this.diffPick).name}:</b> ${esc(difficulty(this.diffPick).desc)}</p>`}
+          ${this.ascPick && !daily ? `<ul class="asc-rules">${ASCENSION_RULES.slice(0, this.ascPick).map((r, i) => `<li><b>A${i + 1}</b> ${esc(r.text)}</li>`).join("")}</ul>` : ""}
+          ${daily ? "" : `<p class="best-note">${best ? `Deepest floor with this hero on ${difficulty(this.diffPick).name}: <b>${best}</b>` : "No runs with this hero on this difficulty yet."}${ascMax ? "" : ` Reach floor ${ASCENSION_GOAL} to unlock Ascension.`}</p>`}
           <div class="mini-stats">${bars}</div>
           <ul class="abilities">${passive}${abl}</ul>
         </div>
@@ -95,11 +112,17 @@ export class Menus {
     // Hook up the controls first so a problem with the 3D preview can never block starting the game.
     this.root.querySelector("#hero-pick").addEventListener("change", (e) => this.openClassSelect(e.target.value, daily));
     this.on("[data-act=back]", () => this.openTitle());
+    this.root.querySelector("#diff-pick")?.addEventListener("change", (e) => {
+      this.diffPick = e.target.value;
+      try { localStorage.setItem("ashen-depths-difficulty", this.diffPick); } catch { /* ignore */ }
+      this.openClassSelect(selected, daily);
+    });
     this.on("[data-act=go]", () => {
       if (!isUnlocked(selected)) return;
-      if (daily) { this.startGame(newDaily(selected)); return; }
-      clearSave(); this.startGame(newCharacter(selected));
+      if (daily) { this.startGame(newDaily(selected)); return; } // the daily is the same for everyone: always Normal
+      clearSave(); this.startGame(newCharacter(selected, this.diffPick, this.ascPick || 0));
     });
+    this.root.querySelector("#asc-pick")?.addEventListener("change", (e) => { this.ascPick = +e.target.value; this.openClassSelect(selected, daily); });
     try { (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected); }
     catch (err) { console.warn("Hero preview failed", err); }
   }
@@ -114,9 +137,9 @@ export class Menus {
   openPause(tab = this.lastTab || "skills") {
     if (!this.game.char || this.game.player?.dead) return;
     this.lastTab = tab;
-    const tabs = [["skills", "Skills"], ["gear", "Gear"], ["char", "Character"]];
+    const tabs = [["skills", "Skills"], ["gear", "Gear"], ["char", "Character"], ["codex", "Codex"]];
     const ch = this.game.char;
-    const body = tab === "skills" ? this.skillsHtml() : tab === "gear" ? this.gearHtml(false) : this.charHtml();
+    const body = tab === "skills" ? this.skillsHtml() : tab === "gear" ? this.gearHtml(false) : tab === "codex" ? this.codexHtml() : this.charHtml();
     this.render(`<div class="panel">
       <div class="panel-head">
         <div class="tabs">${tabs.map(([k, n]) => `<button class="tab ${k === tab ? "on" : ""}" data-tab="${k}">${n}${k === "skills" && ch.skillPoints ? ` (${ch.skillPoints})` : ""}</button>`).join("")}</div>
@@ -129,6 +152,7 @@ export class Menus {
     this.on("[data-gfx]", (el) => { this.game.setQuality(el.dataset.gfx); this.openPause("char"); });
     this.on("[data-vol]", (el) => { sfx.setVolume(+el.dataset.vol); this.openPause("char"); });
     if (tab === "skills") this.bindSkills();
+    if (tab === "codex") this.bindCodex(() => this.openPause("codex"));
     if (tab === "gear") this.bindGear(false);
   }
 
@@ -160,9 +184,12 @@ export class Menus {
       ["Bonfire kindling", activeKindle(ch) ? `${KINDLINGS[ch.kindle.id].icon} ${KINDLINGS[ch.kindle.id].name} (until floor ${ch.kindle.until})` : "None"],
       ["Boss souls", Object.values(ch.souls || {}).reduce((a, b) => a + b, 0)], ["Lost souls", ch.lostSouls || 0],
       ["Triumph", activeTriumph(ch) ? `${SOUL_BOONS[ch.triumph.id].icon} ${SOUL_BOONS[ch.triumph.id].name} (until floor ${ch.triumph.until})` : "None"],
-      ["Soul boons", Object.entries(ch.boons || {}).filter(([, n]) => n > 0).map(([id, n]) => `${SOUL_BOONS[id].icon}${n}`).join(" ") || "None"]];
+      ["Soul boons", Object.entries(ch.boons || {}).filter(([, n]) => n > 0).map(([id, n]) => `${SOUL_BOONS[id].icon}${n}`).join(" ") || "None"],
+      ["Difficulty", `${difficulty(ch.difficulty).name}${ch.ascension ? ` · Ascension ${ch.ascension}` : ""}`]];
+    const pacts = (ch.pacts || []).map((id) => SHRINES[id]).filter(Boolean);
     const q = this.game.quality;
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
+      ${pacts.length ? `<div class="slot-label">Shrine pacts (until you rest)</div><ul class="asc-rules">${pacts.map((p) => `<li><b>${p.icon} ${esc(p.name)}</b> ${esc(p.deal)}</li>`).join("")}</ul>` : ""}
       <div class="slot-label">Graphics</div>
       <div class="potion-row"><button class="btn small ${q === "ultra" ? "primary" : ""}" data-gfx="ultra">Ultra (real shadows, sharpest)</button><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
       <div class="slot-label">Sound effects</div>
@@ -219,7 +246,18 @@ export class Menus {
   // ---------------- gear ----------------
   itemHtml(it, extra = "", attrs = "") {
     const R = RARITY[it.rarity];
-    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.sig ? `<div class="s sig">⚔ ${esc(sigText(it))}</div>` : ""}${it.mythic ? `<div class="s mythic">✶ Surges to new stats every floor down · ${it.attuned ? `attuned to the ${esc(CLASSES[it.attuned]?.name || it.attuned)}: always boosts its strengths` : "any class"} · sells for ${mythicEmbers(it)} ✹</div>` : ""}</div>${extra}</button>`;
+    return `<button class="item ${this.selItem === it.id ? "sel" : ""}" style="--c:${R.color}" ${attrs}><div class="grow"><div class="n">${esc(itemName(it))}</div><div class="s">${R.name} ${gearLabel(it)} · ${statText(it.stats)}</div>${canEquip(this.game.char.classId, it) ? "" : `<div class="s worse">✖ Your class can’t use this</div>`}${it.summon ? `<div class="s trait">✦ ${esc(traitText(it))}</div>` : ""}${it.sig ? `<div class="s sig">⚔ ${esc(sigText(it))}</div>` : ""}${it.mythic ? `<div class="s mythic">✶ Surges to new stats every floor down · ${it.attuned ? `attuned to the ${esc(CLASSES[it.attuned]?.name || it.attuned)}: always boosts its strengths` : "any class"} · sells for ${mythicEmbers(it)} ✹</div>` : ""}${this.setLine(it)}</div>${extra}</button>`;
+  }
+
+  // "◈ Ashen Knight set 2/3" on an item, and the full bonus list for the detail box.
+  setLine(it) {
+    const S = setInfo(it, this.game.char?.equipment);
+    return S ? `<div class="s" style="color:${S.color}">◈ ${esc(S.name)} set · ${S.have}/3 worn</div>` : "";
+  }
+  setDetail(it) {
+    const S = setInfo(it, this.game.char?.equipment);
+    if (!S) return "";
+    return `<div class="set-bonus" style="--c:${S.color}"><b>◈ ${esc(S.name)} set</b>${S.lines.map((l) => `<div class="${l.on ? "on" : ""}">(${l.need}) ${esc(l.text)}</div>`).join("")}</div>`;
   }
 
   compareText(it) {
@@ -234,12 +272,12 @@ export class Menus {
 
   gearHtml(trading) {
     const ch = this.game.char, st = computeStats(ch, this.game.player.buffs);
-    const eq = Object.keys(SLOTS).map((s) => `<div class="slot-label">${SLOTS[s]}</div>${ch.equipment[s] ? this.itemHtml(ch.equipment[s]) : `<div class="empty-note">Nothing equipped</div>`}`).join("");
+    const eq = Object.keys(SLOTS).map((s) => `<div class="slot-label">${SLOTS[s]}</div>${ch.equipment[s] ? this.itemHtml(ch.equipment[s]) + (ch.equipment[s].set ? this.setDetail(ch.equipment[s]) : "") : `<div class="empty-note">Nothing equipped</div>`}`).join("");
     const bag = ch.inventory.length
       ? ch.inventory.map((it) => this.itemHtml(it, trading ? (it.mythic ? `<span class="price ember">${mythicEmbers(it)} ✹</span>` : `<span class="price">${sellPrice(it)}g</span>`) : "", `data-item="${it.id}"`)).join("")
       : `<div class="empty-note">Your bag is empty. Enemies, mini-bosses, bosses and golden enemies drop gear.</div>`;
     const sel = ch.inventory.find((i) => i.id === this.selItem);
-    const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(itemName(sel))}</b><br>${statText(sel.stats)}<br>${sel.summon ? `<span class="trait">✦ ${esc(traitText(sel))}</span><br>` : ""}<small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
+    const detail = sel ? `<div class="detail"><div class="grow"><b style="color:${RARITY[sel.rarity].color}">${esc(itemName(sel))}</b><br>${statText(sel.stats)}<br>${sel.summon ? `<span class="trait">✦ ${esc(traitText(sel))}</span><br>` : ""}${this.setDetail(sel)}<small>vs equipped: ${this.compareText(sel) || "same"}</small></div>
       ${trading ? `<button class="btn small" data-act="sell">Sell ${sel.mythic ? `${mythicEmbers(sel)} ✹` : `${sellPrice(sel)}g`}</button>` : `<button class="btn small" data-act="drop">Drop</button>`}
       ${trading && breakdownSouls(sel) ? `<button class="btn small" data-act="breakdown">Break down · ${breakdownSouls(sel)} ◈</button>` : ""}
       <button class="btn primary small" data-act="equip" ${canEquip(ch.classId, sel) ? "" : "disabled"}>${canEquip(ch.classId, sel) ? "Equip" : "Can’t use"}</button></div>` : "";
@@ -270,7 +308,8 @@ export class Menus {
   // shady: the Ashmonger (rarer stock, no potions or reforging, sells embers for gold).
   openTrader(game, tab = "buy", shady = false) {
     const ch = game.char, T = shady ? game.shady : game.trader, stock = T.stock;
-    const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < p.price ? "disabled" : ""}>${p.icon} ${p.name} · <span style="color:var(--gold)">${p.price}g</span> (have ${ch.potions[k]})</button>`).join("");
+    const pp = (p) => Math.round(p.price * difficulty(ch.difficulty).potionPrice * ascensionMods(ch.ascension).tradePrice);
+    const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < pp(p) ? "disabled" : ""}>${p.icon} ${p.name} · <span style="color:var(--gold)">${pp(p)}g</span> (have ${ch.potions[k]})</button>`).join("");
     const deal = shady && T.deal;
     const top = shady
       ? `<div class="empty-note" style="margin-top:0">"You walked past the fire. Brave... or foolish. I have things the old man won't sell."</div>
@@ -278,7 +317,7 @@ export class Menus {
       : `<div class="slot-label" style="margin-top:0">Potions</div><div class="potion-row">${potions}</div>`;
     const buy = `${top}
       <div class="slot-label">Equipment, armor & accessories</div><div class="items">${stock.length ? stock.map((it) => this.itemHtml(it, `<span class="price">${it.price}g</span>`, `data-buy="${it.id}"`)).join("") : `<div class="empty-note">Sold out.</div>`}</div>
-      ${(() => { const it = stock.find((i) => i.id === this.selBuy); return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br>${it.summon ? `<span class="trait">✦ ${esc(traitText(it))}</span><br>` : ""}<small>vs equipped: ${this.compareText(it) || "same"}</small></div>
+      ${(() => { const it = stock.find((i) => i.id === this.selBuy); return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br>${it.summon ? `<span class="trait">✦ ${esc(traitText(it))}</span><br>` : ""}${this.setDetail(it)}<small>vs equipped: ${this.compareText(it) || "same"}</small></div>
         <button class="btn primary small" data-act="buy" ${ch.gold < it.price || ch.inventory.length >= 30 ? "disabled" : ""}>${ch.inventory.length >= 30 ? "Bag full" : `Buy ${it.price}g`}</button></div>` : ""; })()}`;
     const body = tab === "buy" ? buy : tab === "forge" ? this.forgeHtml() : tab === "souls" ? this.soulsHtml() : this.gearHtml(true);
     const tabs = shady ? [["buy", "Buy"], ["sell", "Sell & equip"]] : [["buy", "Buy"], ["sell", "Sell & equip"], ["forge", "Reforge"], ["souls", "Souls"]];
@@ -290,7 +329,7 @@ export class Menus {
     this.on("[data-tab]", (el) => reopen(el.dataset.tab));
     this.on("[data-act=deal]", () => { if (deal && !T.dealDone && ch.gold >= deal.price) { ch.gold -= deal.price; ch.embers = (ch.embers || 0) + deal.embers; T.dealDone = true; this.hud.toast(`+${deal.embers} ✹`, "#ff8a3a"); } reopen("buy"); });
     this.on("[data-act=close]", () => this.close());
-    this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion]; if (ch.gold >= p.price) { ch.gold -= p.price; ch.potions[el.dataset.potion]++; } reopen("buy"); });
+    this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion], cost = pp(p); if (ch.gold >= cost) { ch.gold -= cost; ch.potions[el.dataset.potion]++; } reopen("buy"); });
     this.on("[data-buy]", (el) => { this.selBuy = el.dataset.buy; reopen("buy"); });
     this.on("[data-act=buy]", () => {
       const it = stock.find((i) => i.id === this.selBuy);
@@ -440,6 +479,67 @@ export class Menus {
     });
   }
 
+  // ---------------- run summary ----------------
+  runSummaryHtml(ch) {
+    const r = ch.run;
+    if (!r) return "";
+    const t = Math.floor(r.time), time = `${Math.floor(t / 3600) ? Math.floor(t / 3600) + "h " : ""}${Math.floor((t % 3600) / 60)}m ${t % 60}s`;
+    const fmt = (n) => Math.round(n).toLocaleString();
+    const rows = [
+      ["Killed by", esc(r.killer || "the Depths")], ["Time", time],
+      ["Enemies slain", fmt(r.kills)], ["Mini-bosses / bosses", `${r.minis} / ${r.bosses}`],
+      ["Damage dealt", fmt(r.dmgDealt)], ["Damage taken", fmt(r.dmgTaken)], ["Biggest hit", fmt(r.biggestHit)],
+      ["Gold earned", fmt(r.gold)], ["Embers earned", fmt(r.embers)], ["Potions drunk", r.potions],
+      ["Secrets found", r.secrets], ["Shrines used", r.shrines], ["Trials won", r.trials],
+      ["Mode", `${difficulty(ch.difficulty).name}${ch.ascension ? ` · A${ch.ascension}` : ""}`],
+    ];
+    return `<div class="run-summary">${rows.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join("")}</div>`;
+  }
+
+  // ---------------- shrine ----------------
+  openShrine(game) {
+    const sh = game.shrine, S = sh && SHRINES[sh.id];
+    if (!S || sh.used) return;
+    this.render(`<div class="panel" style="max-width:440px"><div class="panel-head"><h2>${S.icon} ${esc(S.name)}</h2><div class="spacer"></div><button class="x" data-act="close">✕</button></div>
+      <div class="panel-body" style="text-align:center">
+        <p class="shrine-deal">${esc(S.deal)}</p>
+        <p class="empty-note">A pact lasts until you next rest at a bonfire. The shrine goes dark once you accept.</p>
+        <button class="btn" data-act="close">Walk away</button><button class="btn primary" data-act="accept">Accept the pact</button>
+      </div></div>`, "dim", true);
+    this.on("[data-act=close]", () => this.close());
+    this.on("[data-act=accept]", () => { this.close(); game.acceptShrine(); });
+  }
+
+  // ---------------- codex ----------------
+  openCodex(back) {
+    this.render(`<div class="panel"><div class="panel-head"><button class="x" data-act="back">←</button><h2>Codex</h2><div class="spacer"></div></div>
+      <div class="panel-body">${this.codexHtml()}</div></div>`, "dim", false, "codex");
+    this.on("[data-act=back]", back);
+    this.bindCodex(() => this.openCodex(back));
+  }
+
+  codexHtml() {
+    const kills = codexKills(), all = codexEntries();
+    const groups = [["mob", "Monsters"], ["mini", "Mini-bosses"], ["boss", "Bosses"]];
+    const total = Object.values(all).flat(), found = total.filter((e) => kills[e.id]).length;
+    const cards = (list) => list.map((e) => {
+      const n = kills[e.id] || 0;
+      if (!n) return `<div class="codex-card unknown"><div class="cn">???</div><div class="s">Not yet slain</div></div>`;
+      const full = n >= STAT_KILLS[e.kind];
+      const sel = this.selCodex === e.id;
+      return `<button class="codex-card ${sel ? "sel" : ""}" data-codex="${e.id}"><div class="cn">${esc(e.name)}</div><div class="s">${n} slain</div>
+        ${sel ? `<p class="lore">${esc(e.lore || "")}</p>${full
+          ? `<div class="s">Floor 1: ${e.hp} HP · ${e.atk} ATK · ${e.def} DEF · ${e.speed} SPD</div><div class="s tip">Tip: ${esc(e.tip || "")}</div>`
+          : `<div class="s">Slay ${STAT_KILLS[e.kind] - n} more to learn its stats and weakness.</div>`}` : ""}</button>`;
+    }).join("");
+    return `<div class="empty-note" style="margin-top:0">${found} of ${total.length} discovered. Tap an entry to read it. Kills count across all runs.</div>
+      ${groups.map(([k, name]) => `<div class="slot-label">${name}</div><div class="codex-grid">${cards(all[k])}</div>`).join("")}`;
+  }
+
+  bindCodex(reopen) {
+    this.on("[data-codex]", (el) => { this.selCodex = this.selCodex === el.dataset.codex ? null : el.dataset.codex; reopen(); });
+  }
+
   // ---------------- death ----------------
   openDeath(game) {
     if (game.daily) {
@@ -447,6 +547,7 @@ export class Menus {
       const id = game.char.classId;
       this.render(`<h1>You Died</h1><p>Daily Dungeon · Floor ${game.floor} · Level ${game.char.level}</p>
         <p>Score <b>${r.score.toLocaleString()}</b>${r.isBest ? " · new best today!" : ` · today's best ${r.best.toLocaleString()}`}</p>
+        ${this.runSummaryHtml(game.char)}
         <button class="btn primary" data-act="again">Try today's dungeon again</button>
         <button class="btn" data-act="title">Title screen</button>`, "death");
       this.on("[data-act=again]", () => this.startGame(newDaily(id)));
@@ -454,12 +555,13 @@ export class Menus {
       return;
     }
     const save = loadSave();
-    this.render(`<h1>You Died</h1><p>Floor ${game.floor} · Level ${game.char.level}</p>
+    this.render(`<h1>You Died</h1><p>Floor ${game.floor} · Level ${game.char.level}${game.newBest ? ` · <b class="ember">New best!</b>` : ""}</p>
+      ${this.runSummaryHtml(game.char)}
       ${save ? `<button class="btn primary" data-act="load">Return to bonfire<span class="sub">Floor ${save.char.floor} · Level ${save.char.level}</span></button>` : ""}
       <button class="btn ${save ? "" : "primary"}" data-act="retry">New run as ${CLASSES[game.char.classId].name}</button>
       <button class="btn" data-act="title">Title screen</button>`, "death");
     this.on("[data-act=load]", () => this.startGame(structuredClone(loadSave().char)));
-    this.on("[data-act=retry]", () => { const id = game.char.classId; clearSave(); this.startGame(newCharacter(id)); });
+    this.on("[data-act=retry]", () => { const id = game.char.classId, dif = game.char.difficulty, asc = game.char.ascension || 0; clearSave(); this.startGame(newCharacter(id, dif, asc)); });
     this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
   }
 }
