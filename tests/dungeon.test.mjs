@@ -1,6 +1,6 @@
 import { generateFloor, reachable, FLOOR } from "../src/world/dungeon.js";
 
-let fails = 0;
+let fails = 0, secrets = 0, challenges = 0;
 const check = (ok, msg) => { if (!ok) { fails++; if (fails < 20) console.error("FAIL", msg); } };
 
 for (let floor = 1; floor <= 24; floor++) {
@@ -24,7 +24,25 @@ for (let floor = 1; floor <= 24; floor++) {
     // ...and every other room is still reachable (gates only seal the boss room).
     for (const r of m.rooms) if (r !== b) check(sealed[r.cy * m.w + r.cx], `${tag}: room ${r.index} cut off by gates`);
     check(m.rooms.length >= 8, `${tag}: only ${m.rooms.length} rooms`);
+    // Secret room: hidden behind its plug, reachable once the wall breaks.
+    if (m.secret) {
+      secrets++;
+      const sr = m.secret.room, plug = new Set(m.secret.plug.map((t) => t.y * m.w + t.x));
+      check(m.secret.plug.length === 3, `${tag}: secret plug should be 3 tiles`);
+      const shut = reachable(m, start.cx, start.cy, plug);
+      check(!shut[sr.cy * m.w + sr.cx], `${tag}: secret room reachable without breaking the wall`);
+      for (let i = 0; i < m.tiles.length; i++) if (m.hidden[i]) check(!shut[i] || plug.has(i), `${tag}: hidden tile ${i} reachable`);
+      check(!m.rooms.some((r) => r.kind === "boss" && r.index === m.secret.from), `${tag}: secret next to boss room`);
+    }
+    if (m.challengeRoom) {
+      challenges++;
+      check(m.challengeRoom.kind === "challenge" && m.challengeGates.length > 0, `${tag}: challenge room has no doors`);
+      const shut = reachable(m, m.challengeRoom.cx, m.challengeRoom.cy, new Set(m.challengeGates.map((g) => g.y * m.w + g.x)));
+      check(!shut[start.cy * m.w + start.cx], `${tag}: challenge room not sealed by its gates`);
+    }
   }
 }
+check(secrets > 1200, `secret rooms too rare (${secrets})`);
+check(challenges > 1000, `challenge rooms too rare (${challenges})`);
 console.log(fails ? `dungeon: ${fails} failures` : "dungeon: all checks passed (24 floors x 150 seeds)");
 process.exit(fails ? 1 : 0);

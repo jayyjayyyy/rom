@@ -19,6 +19,8 @@ export class Level {
     this.seen = new Uint8Array(map.w * map.h); // explored tiles, for the minimap
     this.torches = [];
     this.halos = [];
+    this.barriers = {};
+    this.secretOpen = !map.secret;
     this.build();
   }
 
@@ -106,6 +108,7 @@ export class Level {
     const { tx, ty } = this.tileAt(pos.x, pos.z), m = this.map;
     for (let y = ty - radius; y <= ty + radius; y++) for (let x = tx - radius; x <= tx + radius; x++) {
       if (x < 0 || y < 0 || x >= m.w || y >= m.h) continue;
+      if (!this.secretOpen && m.hidden?.[y * m.w + x]) continue;
       if ((x - tx) ** 2 + (y - ty) ** 2 <= radius * radius && !this.seen[y * m.w + x]) { this.seen[y * m.w + x] = 1; this.seenCount = (this.seenCount || 0) + 1; }
     }
     const room = m.roomOf[ty * m.w + tx];
@@ -121,22 +124,41 @@ export class Level {
     const m = this.map;
     const rng = makeRng((m.seed || 7) * 31 + 1);
     const tex = textures();
-    const floors = [], walls = [];
+    // Tiles of the secret room (and its corridor) are built into their own group, hidden
+    // until the cracked wall breaks, so the room can't be spotted through the walls.
+    const hid = (x, y) => !!m.hidden?.[y * m.w + x];
+    const floors = [], walls = [], hFloors = [], hWalls = [];
     for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
       const i = y * m.w + x;
-      if (m.tiles[i] === FLOOR) floors.push([x, y]);
+      if (m.tiles[i] === FLOOR) (hid(x, y) ? hFloors : floors).push([x, y]);
       else {
-        let edge = false;
-        for (const [ox, oy] of DIRS8) { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < m.w && ny < m.h && m.tiles[ny * m.w + nx] === FLOOR) { edge = true; break; } }
-        if (edge) walls.push([x, y]);
+        let edge = false, open = false;
+        for (const [ox, oy] of DIRS8) {
+          const nx = x + ox, ny = y + oy;
+          if (nx >= 0 && ny >= 0 && nx < m.w && ny < m.h && m.tiles[ny * m.w + nx] === FLOOR) { edge = true; if (!hid(nx, ny)) open = true; }
+        }
+        if (edge) (open ? walls : hWalls).push([x, y]);
       }
     }
+    this.secretGroup = new THREE.Group();
+    this.secretGroup.visible = this.secretOpen;
+    this.group.add(this.secretGroup);
     const dummy = new THREE.Object3D(), col = new THREE.Color();
     const boss = m.bossRoom;
     const inBoss = (x, y) => boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
 
     const isFloor = (x, y) => x >= 0 && y >= 0 && x < m.w && y < m.h && m.tiles[y * m.w + x] === FLOOR;
-    const floorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 0.2, TILE), new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.88 }), floors.length);
+    const floorGeo = new THREE.BoxGeometry(TILE, 0.2, TILE);
+    const floorMat = new THREE.MeshStandardMaterial({ map: tex.floor.map, normalMap: tex.floor.normalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.88 });
+    if (hFloors.length) {
+      const sm = new THREE.InstancedMesh(floorGeo, floorMat, hFloors.length);
+      hFloors.forEach(([x, y], k) => {
+        dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1); dummy.updateMatrix(); sm.setMatrixAt(k, dummy.matrix);
+        const v = 0.85 + rng() * 0.15; col.setRGB(1.0 * v, 0.86 * v, 0.6 * v); sm.setColorAt(k, col);
+      });
+      this.secretGroup.add(sm);
+    }
+    const floorMesh = new THREE.InstancedMesh(floorGeo, floorMat, floors.length);
     floors.forEach(([x, y], k) => {
       dummy.position.set(x * TILE + 1, -0.1, y * TILE + 1);
       dummy.rotation.y = Math.floor(rng() * 4) * (Math.PI / 2); // 4 orientations so the slabs don't visibly repeat
@@ -169,12 +191,21 @@ export class Level {
       wallMesh.setColorAt(k, col);
     });
     this.group.add(wallMesh);
+    if (hWalls.length) {
+      const hw = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, 3.2, TILE), [faceMat, faceMat, capMat, capMat, faceMat, faceMat], hWalls.length);
+      hWalls.forEach(([x, y], k) => {
+        dummy.position.set(x * TILE + 1, 1.6, y * TILE + 1); dummy.updateMatrix(); hw.setMatrixAt(k, dummy.matrix);
+        const v = 0.82 + rng() * 0.18; col.setRGB(v, 0.94 * v, 0.86 * v); hw.setColorAt(k, col);
+      });
+      this.secretGroup.add(hw);
+    }
+    if (m.secret && !this.secretOpen) this.buildCrack(faceMat, capMat);
 
     // Stone pillars every few tiles along straight wall runs, half set into the wall, for some architecture.
     const pillarSpots = [];
     for (const [x, y] of walls) {
       for (const [ox, oy] of DIRS4) {
-        if (!isFloor(x + ox, y + oy)) continue;
+        if (!isFloor(x + ox, y + oy) || hid(x + ox, y + oy)) continue;
         // Only on straight runs (wall continues both ways along the face).
         const ax = oy, ay = ox;
         if (isFloor(x + ax, y + ay) || isFloor(x - ax, y - ay)) continue;
@@ -202,6 +233,7 @@ export class Level {
     const torchGeo = new THREE.ConeGeometry(0.18, 0.5, 6);
     const flameMat = new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff7a1a, emissiveIntensity: 2.5 });
     for (const r of m.rooms) {
+      if (r.kind === "secret") continue;
       const spots = [[r.cx, r.y - 1, 0, 1], [r.cx, r.y + r.h, 0, -1], [r.x - 1, r.cy, 1, 0], [r.x + r.w, r.cy, -1, 0]];
       for (const [tx, ty, nx, nz] of spots) {
         if (m.tiles[ty * m.w + tx] === FLOOR) continue;
@@ -226,31 +258,89 @@ export class Level {
       this.group.add(r);
     }
 
-    // Boss gates (raised once you enter the boss room).
-    if (m.gates.length) {
-      const bars = new THREE.Group();
-      const barMat = new THREE.MeshStandardMaterial({ color: 0x2a2a30, metalness: 0.9, roughness: 0.4, emissive: 0x330800, emissiveIntensity: 0.6 });
-      const barGeo = new THREE.CylinderGeometry(0.09, 0.09, 3.2, 6);
-      for (const g of m.gates) {
-        const c = this.tileCenter(g.x, g.y);
-        for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
-          if ((i + j) % 2) continue;
-          const b = new THREE.Mesh(barGeo, barMat); b.position.set(c.x + i * 0.4, 1.6, c.z + j * 0.4); bars.add(b);
-        }
-      }
-      bars.position.y = -3.4; bars.visible = false;
-      this.gateMesh = bars; this.group.add(bars);
-    }
+    // Boss gates (raised once you enter the boss room); the challenge room gets its own set.
+    if (m.gates.length) this.addBarrier("boss", m.gates, 0x330800);
+    if (m.challengeGates?.length) this.addBarrier("challenge", m.challengeGates, 0x2a0840);
   }
 
-  closeGates() {
-    for (const g of this.map.gates) this.blocked.add(g.y * this.map.w + g.x);
-    this.flowFrom = -1;
-    if (this.gateMesh) { this.gateMesh.visible = true; this.gateTarget = 0; }
+  // Iron bars over a set of doorway tiles. Hidden under the floor until closed.
+  addBarrier(name, tiles, glow) {
+    const bars = new THREE.Group();
+    const barMat = new THREE.MeshStandardMaterial({ color: 0x2a2a30, metalness: 0.9, roughness: 0.4, emissive: glow, emissiveIntensity: 0.6 });
+    const barGeo = new THREE.CylinderGeometry(0.09, 0.09, 3.2, 6);
+    for (const g of tiles) {
+      const c = this.tileCenter(g.x, g.y);
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+        if ((i + j) % 2) continue;
+        const b = new THREE.Mesh(barGeo, barMat); b.position.set(c.x + i * 0.4, 1.6, c.z + j * 0.4); bars.add(b);
+      }
+    }
+    bars.position.y = -3.4; bars.visible = false;
+    this.group.add(bars);
+    this.barriers[name] = { tiles, mesh: bars, target: -3.4 };
   }
-  openGates() {
-    this.blocked.clear(); this.flowFrom = -1;
-    if (this.gateMesh) this.gateTarget = -3.4;
+  closeBarrier(name) {
+    const b = this.barriers[name]; if (!b) return;
+    for (const g of b.tiles) this.blocked.add(g.y * this.map.w + g.x);
+    this.flowFrom = -1; b.mesh.visible = true; b.target = 0;
+  }
+  openBarrier(name) {
+    const b = this.barriers[name]; if (!b) return;
+    for (const g of b.tiles) this.blocked.delete(g.y * this.map.w + g.x);
+    this.flowFrom = -1; b.target = -3.4;
+  }
+  closeGates() { this.closeBarrier("boss"); }
+  openGates() { this.openBarrier("boss"); }
+
+  // ---------- secret wall ----------
+  // A slightly paler, glowing-cracked wall over the plug tiles. Blocks movement until broken.
+  buildCrack(faceMat, capMat) {
+    const s = this.map.secret, g = new THREE.Group();
+    const crackMat = new THREE.MeshStandardMaterial({ color: 0xff8a3a, emissive: 0xff5a10, emissiveIntensity: 1.6 });
+    const tint = (m) => { const c = m.clone(); c.color = new THREE.Color(0xb8a898); return c; };
+    const fm = tint(faceMat), cm = tint(capMat);
+    for (const t of s.plug) {
+      this.blocked.add(t.y * this.map.w + t.x);
+      const c = this.tileCenter(t.x, t.y);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(TILE, 3.2, TILE), [fm, fm, cm, cm, fm, fm]);
+      box.position.set(c.x, 1.6, c.z); g.add(box);
+    }
+    // Zigzag cracks on the face that points into the neighbour room, and across the top.
+    const mid = this.tileCenter(s.plug[1].x, s.plug[1].y);
+    const nx = -s.dir.x, nz = -s.dir.y; // outward normal (toward the room you're standing in)
+    const side = { x: nz, z: nx };
+    for (let k = 0; k < 7; k++) {
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.75, 0.09), crackMat);
+      const along = (k - 3) * 0.55;
+      seg.position.set(mid.x + nx * (TILE / 2 + 0.02) + side.x * along, 0.5 + (k % 3) * 0.75, mid.z + nz * (TILE / 2 + 0.02) + side.z * along);
+      seg.rotation.set(side.z * (k % 2 ? 0.6 : -0.6), 0, side.x * (k % 2 ? 0.6 : -0.6));
+      g.add(seg);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.9), crackMat);
+      top.position.set(mid.x + side.x * along * 1.6, 3.22, mid.z + side.z * along * 1.6);
+      top.rotation.y = k * 0.9;
+      g.add(top);
+    }
+    const light = new THREE.PointLight(0xff7a2a, 6, 7, 1.8);
+    light.position.set(mid.x + nx * 1.6, 1.4, mid.z + nz * 1.6); g.add(light);
+    this.group.add(g);
+    this.crack = { group: g, hp: 3, light, center: mid };
+  }
+  // Distance from a point to the cracked wall (in world units), or Infinity if there isn't one.
+  crackDist(pos) {
+    if (!this.crack) return Infinity;
+    let best = Infinity;
+    for (const t of this.map.secret.plug) { const c = this.tileCenter(t.x, t.y); best = Math.min(best, Math.hypot(c.x - pos.x, c.z - pos.z) - TILE / 2); }
+    return Math.max(0, best);
+  }
+  // One hit on the cracked wall. Returns "hit", "broken" or null.
+  hitCrack() {
+    if (!this.crack) return null;
+    this.crack.hp--;
+    if (this.crack.hp > 0) { this.crack.light.intensity += 6; return "hit"; }
+    for (const t of this.map.secret.plug) this.blocked.delete(t.y * this.map.w + t.x);
+    disposeObject(this.crack.group); this.crack = null;
+    this.secretOpen = true; this.secretGroup.visible = true; this.flowFrom = -1;
+    return "broken";
   }
 
   addTeleporter(pos, active) {
@@ -291,10 +381,11 @@ export class Level {
 
   update(dt, time) {
     this.halos.forEach((h, i) => { h.scale.setScalar(2.3 + Math.sin(time * 9 + i * 1.7) * 0.18 + Math.sin(time * 23 + i) * 0.08); });
-    if (this.gateMesh && this.gateTarget !== undefined) {
-      const y = this.gateMesh.position.y;
-      this.gateMesh.position.y += (this.gateTarget - y) * Math.min(1, dt * 8);
-      if (this.gateTarget < -3 && y < -3.3) this.gateMesh.visible = false;
+    for (const b of Object.values(this.barriers)) {
+      if (!b.mesh.visible) continue;
+      const y = b.mesh.position.y;
+      b.mesh.position.y += (b.target - y) * Math.min(1, dt * 8);
+      if (b.target < -3 && y < -3.3) b.mesh.visible = false;
     }
     if (this.teleporter) {
       this.teleporter.ring.rotation.z += dt * 1.5;

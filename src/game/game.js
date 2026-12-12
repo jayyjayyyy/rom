@@ -7,10 +7,13 @@ import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob } from "../data/enemies.js";
 import { difficulty } from "../data/difficulty.js";
+import { SHRINES, SHRINE_ORDER } from "../data/shrines.js";
+import { ascensionMods, clearAscension, ASCENSION_GOAL } from "../data/ascension.js";
+import { recordKill, recordBest } from "../data/codex.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor } from "../world/dungeon.js";
-import { computeStats, gainXp, abilityPower } from "./progression.js";
+import { computeStats, gainXp, abilityPower, newRunStats } from "./progression.js";
 import { saveGame, loadSave, loadLostEmbers, saveLostEmbers, clearLostEmbers } from "./save.js";
 import { recordFeat } from "./feats.js";
 import { Level, TILE } from "./world.js";
@@ -116,6 +119,9 @@ export class Game {
     this.char = char;
     char.embers ||= 0;
     char.difficulty ||= "normal";
+    char.ascension ||= 0;
+    char.pacts ||= [];
+    char.run ||= newRunStats();
     if (this.player) this.player.hand = [];
     this.runSeed = (Math.random() * 1e9) | 0;
     this.enterFloor(char.floor);
@@ -132,6 +138,7 @@ export class Game {
     this.rng = makeRng(this.runSeed + n * 7 + 3);
     this.enemies = []; this.projectiles = []; this.zones = []; this.traps = []; this.allies = []; this.pickups = []; this.timers = []; this.summonCd = {}; this.souls = []; this.emberPile = null;
     this.bossLocked = false; this.bossDead = false; this.boss = null; this.trader = null; this.bossHitTaken = false;
+    this.shrine = null; this.trial = null; this.secretFound = false;
     this.ui.setBoss(null);
 
     const p = this.player = {
@@ -148,18 +155,27 @@ export class Game {
       this.level.addTeleporter(this.level.tileCenter(s.teleporter.x, s.teleporter.y), true);
       const tpos = this.level.tileCenter(s.trader.x, s.trader.y);
       const av = new Avatar("trader", 1.9); av.root.position.copy(tpos); av.root.rotation.y = 0; this.scene.add(av.root);
-      this.trader = { pos: tpos, avatar: av, stock: traderStock(this.rng, n) };
+      const stock = traderStock(this.rng, n);
+      for (const it of stock) it.price = Math.round(it.price * this.asc.tradePrice);
+      this.trader = { pos: tpos, avatar: av, stock };
       this.ui.banner(`Floor ${n} · Rest Area`, "Rest at the bonfire to save. The trader buys and sells.");
     } else {
       p.pos.copy(this.level.tileCenter(map.start.cx, map.start.cy));
       this.level.addTeleporter(this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy), false);
       this.spawnFloorEnemies();
       this.placeLostEmbers();
+      this.setupShrine();
+      this.setupTrial();
       this.ui.banner(`Floor ${n}`, "Find the boss. Its room seals behind you.");
     }
     this.level.reveal(p.pos);
     this.cam = null;
     this.ui.onFloor(this);
+    if (n === ASCENSION_GOAL && !this.char.run?.goal) {
+      if (this.char.run) this.char.run.goal = true;
+      const lv = clearAscension(this.char.ascension || 0);
+      this.later(2.5, () => this.ui.banner(lv ? `Ascension ${lv} unlocked!` : "The Depths acknowledge you", lv ? "Pick it on the hero screen for your next run." : `You reached floor ${ASCENSION_GOAL}.`));
+    }
   }
 
   clearFloor() {
@@ -173,6 +189,8 @@ export class Game {
     for (const e of this.enemies) if (e.weakMesh) disposeObject(e.weakMesh);
     if (this.emberPile) disposeObject(this.emberPile.mesh);
     this.trader?.avatar.dispose();
+    if (this.shrine) disposeObject(this.shrine.group);
+    if (this.trial) disposeObject(this.trial.group);
     this.player?.avatar.dispose();
     this.fx.clear();
     this.level.dispose();
@@ -191,7 +209,7 @@ export class Game {
     // Mini-boss with a couple of guards.
     const miniId = pick(rng, Object.keys(MINIBOSSES));
     this.spawnBossLike("mini", miniId, this.level.tileCenter(map.miniRoom.cx, map.miniRoom.cy));
-    for (let i = 0; i < 2; i++) this.spawnMob(MINIBOSSES[miniId].base, spotIn(map.miniRoom));
+    for (let i = 0; i < 2 + this.asc.extraGuards; i++) this.spawnMob(MINIBOSSES[miniId].base, spotIn(map.miniRoom));
     // Floor boss, asleep until the doors lock.
     const bossIdx = (n - 1 - Math.floor(n / 5)) % BOSS_ORDER.length;
     this.boss = this.spawnBossLike("boss", BOSS_ORDER[bossIdx], this.level.tileCenter(map.bossRoom.cx, map.bossRoom.cy));
@@ -214,11 +232,11 @@ export class Game {
   }
 
   spawnMob(type, pos, { golden = false, summoned = false } = {}) {
-    const d = MOBS[type], s = scaleFor(this.floor), D = difficulty(this.char.difficulty);
+    const d = MOBS[type], s = scaleFor(this.floor), D = difficulty(this.char.difficulty), A = this.asc;
     const gm = golden ? { hp: 3, atk: 1.3, xp: 4, gold: 6 } : { hp: 1, atk: 1, xp: 1, gold: 1 };
     const e = {
       kind: "mob", type, def: d, name: golden ? `Golden ${d.name}` : d.name, golden, summoned,
-      hp: d.hp * s.hp * gm.hp * D.enemyHp, atk: d.atk * s.atk * gm.atk * D.enemyAtk, defn: d.def, speed: d.speed * (golden ? 1.1 : 1) * D.enemySpeed, r: d.radius,
+      hp: d.hp * s.hp * gm.hp * D.enemyHp * A.enemyHp, atk: d.atk * s.atk * gm.atk * D.enemyAtk * A.enemyAtk, defn: d.def, speed: d.speed * (golden ? 1.1 : 1) * D.enemySpeed * A.enemySpeed, r: d.radius,
       xp: Math.round(d.xp * s.xp * gm.xp * (summoned ? 0.4 : 1) * D.reward), gold: [d.gold[0] * s.gold * gm.gold * D.reward, d.gold[1] * s.gold * gm.gold * D.reward].map(Math.round),
       pos: pos.clone(), aggro: summoned, cd: rand(0.3, 1.2), state: "idle", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
       avatar: new Avatar(type, d.height, { golden }), summonT: d.summonEvery || 0, wander: 0,
@@ -236,9 +254,9 @@ export class Game {
   }
 
   spawnBossLike(kind, id, pos) {
-    const d = kind === "boss" ? BOSSES[id] : MINIBOSSES[id], s = scaleFor(this.floor), D = difficulty(this.char.difficulty);
+    const d = kind === "boss" ? BOSSES[id] : MINIBOSSES[id], s = scaleFor(this.floor), D = difficulty(this.char.difficulty), A = this.asc;
     const e = {
-      kind, type: id, def: d, name: d.name, hp: d.hp * s.hp * D.enemyHp, atk: d.atk * s.atk * D.enemyAtk, defn: d.def, speed: d.speed, r: d.radius,
+      kind, type: id, def: d, name: d.name, hp: d.hp * s.hp * D.enemyHp * A.enemyHp * (kind === "boss" ? A.bossHp : 1), atk: d.atk * s.atk * D.enemyAtk * A.enemyAtk, defn: d.def, speed: d.speed, r: d.radius,
       xp: Math.round(d.xp * s.xp * D.reward), gold: d.gold.map((g) => Math.round(g * s.gold * D.reward)),
       pos: pos.clone(), aggro: false, cd: 1.5, state: "chase", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
       avatar: new Avatar(d.model, d.height), patternIdx: 0, actionCd: 2, enraged: false, asleep: kind === "boss",
@@ -297,8 +315,12 @@ export class Game {
     }
   }
 
+  // Ascension rules for the current run.
+  get asc() { return ascensionMods(this.char?.ascension || 0); }
+
   update(dt) {
     this.time += dt;
+    if (this.char?.run && !this.player?.dead) this.char.run.time += dt;
     this.frameNo = (this.frameNo || 0) + 1;
     const p = this.player, ch = this.char;
     const st = this.stats;
@@ -318,7 +340,7 @@ export class Game {
       this.updateClassPassives(dt);
       ch.mp = Math.min(st.mp, ch.mp + (1 + st.mp * 0.01) * (CLASSES[ch.classId].mpRegen ?? 1) * dt);
       const D = difficulty(ch.difficulty);
-      if (p.hurtT > D.regenDelay) ch.hp = Math.min(st.hp, ch.hp + st.hp * D.regenRate * dt);
+      if (p.hurtT > D.regenDelay && !st.mods.noRegen) ch.hp = Math.min(st.hp, ch.hp + st.hp * D.regenRate * this.asc.healMul * dt);
       ch.hp = Math.min(ch.hp, st.hp);
 
       // movement
@@ -366,6 +388,7 @@ export class Game {
     this.updateTraps(dt);
     this.updatePickups(dt);
     this.updateSouls(dt);
+    this.updateFeatures(dt);
     this.level.update(dt, this.time);
     this.fx.update(dt, p.pos);
     this.updateLights();
@@ -427,6 +450,8 @@ export class Game {
     if (tp?.active && dist2(tp.pos, p.pos) < 2.2) return { label: isRestFloor(this.floor + 1) ? `To rest area (floor ${this.floor + 1})` : `Descend to floor ${this.floor + 1}`, act: () => this.descend() };
     if (this.level.bonfire && dist2(this.level.bonfire.pos, p.pos) < 3) return { label: "Rest & save", act: () => this.rest() };
     if (this.trader && dist2(this.trader.pos, p.pos) < 3.2) return { label: "Trade", act: () => this.ui.openTrader(this) };
+    if (this.shrine && !this.shrine.used && dist2(this.shrine.pos, p.pos) < 2.6) return { label: `${SHRINES[this.shrine.id].name}`, act: () => this.ui.openShrine(this) };
+    if (this.trial && this.trial.state === "ready" && dist2(this.trial.pos, p.pos) < 2.6) return { label: "Begin the trial", act: () => this.startTrial() };
     return null;
   }
   interact() { this.interactable()?.act(); }
@@ -439,9 +464,153 @@ export class Game {
     const st = this.stats;
     this.char.hp = st.hp; this.char.mp = st.mp;
     this.char.floor = this.floor;
+    const hadPacts = this.char.pacts?.length;
+    this.char.pacts = [];
     const ok = saveGame(this.char);
     this.fx.ring(this.level.bonfire.pos, 4, 0xffa040, 0.8);
-    this.ui.toast(ok ? "Rested. Health and MP restored. Progress saved." : "Rested, but saving failed on this device.");
+    this.ui.toast(ok ? `Rested. Health and MP restored. Progress saved.${hadPacts ? " Your shrine pacts fade." : ""}` : "Rested, but saving failed on this device.");
+  }
+
+  // ================= secret walls, shrines, trials =================
+  // Any player attack that reaches the cracked wall chips it. Three hits and it falls.
+  tryHitCrack(pos, reach, dir = null) {
+    const lv = this.level, c = lv?.crack;
+    if (!c || this.time - (this.crackHitT || -9) < 0.25) return;
+    if (lv.crackDist(pos) > reach) return;
+    if (dir) {
+      const dx = c.center.x - pos.x, dz = c.center.z - pos.z, l = Math.hypot(dx, dz) || 1;
+      if ((dx * dir.x + dz * dir.z) / l < 0.2) return; // must be swinging toward it
+    }
+    this.crackHitT = this.time;
+    this.fx.sparks(V(c.center.x, c.center.z), 0xffa060, 10, 6);
+    this.shake = Math.max(this.shake || 0, 0.12);
+    const res = lv.hitCrack();
+    if (res === "hit") this.ui.toast(c.hp === 2 ? "The wall cracks…" : "It's about to give way!");
+    if (res === "broken") this.secretOpened();
+  }
+
+  secretOpened() {
+    const sr = this.map.secret.room, center = this.level.tileCenter(sr.cx, sr.cy);
+    this.shake = 0.35;
+    this.fx.ring(center, 3, 0xffd040, 0.8);
+    this.ui.banner("Secret room!", "The wall crumbles to reveal a hidden chamber");
+    if (this.char.run) this.char.run.secrets++;
+    this.dropItem(center, Math.random() < 0.35 ? "epic" : "rare");
+    if (Math.random() < 0.3) this.dropItem(this.level.tileCenter(sr.cx + 1, sr.cy + 1), "rare");
+    // A pile of embers and gold too.
+    const k = scaleFor(this.floor).gold, embers = Math.round(randInt(Math.random, 18, 30) * k), gold = Math.round(randInt(Math.random, 30, 50) * k);
+    this.char.embers = (this.char.embers || 0) + embers; this.char.gold += gold;
+    this.later(0.6, () => { this.ui.floater(center, `+${embers} ✹`, "ember", 1.4); this.ui.floater(center, `+${gold}g`, "gold", 0.8); });
+    if (Math.random() < 0.25) this.later(1.2, () => this.spawnMob(pickMob(Math.random, this.floor), this.level.tileCenter(sr.cx - 1, sr.cy - 1), { golden: true }));
+  }
+
+  // A shrine in a random room, offering one deal. See data/shrines.js.
+  setupShrine() {
+    const r = this.map.shrineRoom;
+    if (!r) return;
+    const id = pick(this.rng, SHRINE_ORDER);
+    const pos = this.level.tileCenter(r.cx, r.cy);
+    const g = new THREE.Group();
+    const stone = new THREE.MeshStandardMaterial({ color: 0x4a4440, roughness: 0.9 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.4, 8), stone); base.position.y = 0.2; g.add(base);
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.6, 0.45), stone); pillar.position.y = 1.1; g.add(pillar);
+    const glowMat = new THREE.MeshStandardMaterial({ color: 0xff4a6a, emissive: 0xff2a4a, emissiveIntensity: 2 });
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.32), glowMat); orb.position.y = 2.25; g.add(orb);
+    const light = new THREE.PointLight(0xff3a5a, 10, 9, 1.6); light.position.y = 2.2; g.add(light);
+    g.position.copy(pos);
+    this.scene.add(g);
+    this.shrine = { id, pos, group: g, orb, light, used: false };
+  }
+
+  acceptShrine() {
+    const sh = this.shrine;
+    if (!sh || sh.used) return;
+    const before = this.stats;
+    this.char.pacts.push(sh.id);
+    sh.used = true;
+    sh.orb.material.emissiveIntensity = 0.1; sh.light.intensity = 0;
+    const after = computeStats(this.char, this.player.buffs);
+    // Keep current health/MP in proportion when max values change.
+    this.char.hp = Math.max(1, Math.min(after.hp, this.char.hp * (after.hp / before.hp)));
+    this.char.mp = Math.min(after.mp, this.char.mp);
+    this._statsKey = null;
+    if (this.char.run) this.char.run.shrines++;
+    this.fx.ring(sh.pos, 3, 0xff3a5a, 0.7);
+    this.ui.banner(`${SHRINES[sh.id].name}`, "The pact is sealed until you next rest");
+  }
+
+  // Challenge room: a brazier in the middle. Light it to lock the doors and fight 3 waves.
+  setupTrial() {
+    const r = this.map.challengeRoom;
+    if (!r) return;
+    const pos = this.level.tileCenter(r.cx, r.cy);
+    const g = new THREE.Group();
+    const iron = new THREE.MeshStandardMaterial({ color: 0x2a2a30, metalness: 0.8, roughness: 0.4 });
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.4, 0.5, 10), iron); bowl.position.y = 1.0; g.add(bowl);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.25, 0.9, 6), iron); leg.position.y = 0.45; g.add(leg);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.1, 7), new THREE.MeshStandardMaterial({ color: 0xb05aff, emissive: 0x8a3aff, emissiveIntensity: 2.4, transparent: true, opacity: 0.9 }));
+    flame.position.y = 1.75; g.add(flame);
+    const light = new THREE.PointLight(0x9a5aff, 12, 10, 1.6); light.position.y = 2; g.add(light);
+    g.position.copy(pos);
+    this.scene.add(g);
+    this.trial = { pos, group: g, flame, light, room: r, state: "ready", wave: 0, waves: 3, alive: 0, waitT: 0 };
+  }
+
+  startTrial() {
+    const t = this.trial;
+    if (!t || t.state !== "ready") return;
+    // You have to be inside the room (the doors close around you).
+    if (this.level.roomAt(this.player.pos.x, this.player.pos.z) !== t.room.index) return;
+    t.state = "fighting"; t.waitT = 1.2;
+    this.level.closeBarrier("challenge");
+    for (const e of this.enemies) { let guard = 0; while (this.level.isWall(e.pos.x, e.pos.z) && guard++ < 20) e.pos.lerp(t.pos, 0.15); }
+    this.shake = 0.3;
+    this.ui.banner("Trial of the Depths", `Survive ${t.waves} waves`);
+  }
+
+  spawnTrialWave() {
+    const t = this.trial, r = t.room;
+    t.wave++;
+    const n = 3 + Math.floor(this.floor / 3) + difficulty(this.char.difficulty).extraMobs + (t.wave === t.waves ? 2 : 0);
+    t.alive = 0;
+    for (let i = 0; i < n; i++) {
+      const pos = this.level.tileCenter(randInt(Math.random, r.x + 1, r.x + r.w - 2), randInt(Math.random, r.y + 1, r.y + r.h - 2));
+      if (dist2(pos, this.player.pos) < 3) continue;
+      const e = this.spawnMob(pickMob(Math.random, this.floor + 1), pos);
+      e.trial = true; e.aggro = true;
+      this.fx.ring(pos, 1.2, 0xb05aff, 0.4);
+      t.alive++;
+    }
+    if (!t.alive) { const e = this.spawnMob(pickMob(Math.random, this.floor + 1), this.level.tileCenter(r.x + 1, r.y + 1)); e.trial = true; e.aggro = true; t.alive = 1; }
+    this.ui.toast(`Wave ${t.wave} of ${t.waves}`);
+  }
+
+  trialKill() {
+    const t = this.trial;
+    if (!t || t.state !== "fighting") return;
+    t.alive--;
+    if (t.alive > 0) return;
+    if (t.wave < t.waves) { t.waitT = 1.5; return; }
+    // Cleared.
+    t.state = "done";
+    this.level.openBarrier("challenge");
+    t.flame.visible = false; t.light.intensity = 0;
+    this.dropItem(t.pos, Math.random() < 0.15 ? "legendary" : "epic");
+    const embers = Math.round(randInt(Math.random, 25, 40) * scaleFor(this.floor).gold);
+    this.char.embers = (this.char.embers || 0) + embers;
+    this.ui.floater(t.pos, `+${embers} ✹`, "ember", 1.4);
+    if (this.char.run) this.char.run.trials++;
+    this.fx.ring(t.pos, 4, 0xb05aff, 1);
+    this.ui.banner("Trial complete!", "The doors open. Your reward waits by the brazier.");
+  }
+
+  updateFeatures(dt) {
+    if (this.shrine && !this.shrine.used) { this.shrine.orb.rotation.y += dt * 1.5; this.shrine.orb.position.y = 2.25 + Math.sin(this.time * 2.5) * 0.1; }
+    const t = this.trial;
+    if (t) {
+      if (t.state !== "done") t.flame.scale.y = 1 + Math.sin(this.time * 11) * 0.15;
+      if (t.state === "fighting" && t.alive <= 0 && t.waitT > 0) { t.waitT -= dt; if (t.waitT <= 0) this.spawnTrialWave(); }
+    }
   }
 
   // ================= player abilities =================
@@ -449,7 +618,10 @@ export class Game {
     const a = ABILITIES[id];
     const pow = abilityPower(this.char, id);
     const cdMax = a.cd * pow.cdMul;
-    return { id, icon: a.icon, name: a.name, cdLeft: this.player.cds[id] || 0, cdMax, mp: a.mp, mpOk: this.char.mp >= a.mp };
+    const mp = this.mpCost(a);
+    return { id, icon: a.icon, name: a.name, cdLeft: this.player.cds[id] || 0, cdMax: cdMax * this.stats.mods.cdMul, mp, mpOk: this.char.mp >= mp };
+  }
+  mpCost(a) { return a.mp ? Math.round(a.mp * this.stats.mods.mpCost) : 0;
   }
 
   // Nearest visible enemy within range, for auto-aim.
@@ -469,14 +641,15 @@ export class Game {
     if (!p || p.dead) return false;
     const a = ABILITIES[id];
     if ((p.cds[id] || 0) > 0 || p.dash) return false;
-    if (ch.mp < a.mp) {
+    const cost = this.mpCost(a);
+    if (ch.mp < cost) {
       // Abilities (everything except the basic attack) need MP.
       if (!basic && this.time - (p.noMpT || -9) > 0.8) { p.noMpT = this.time; this.ui.floater(p.pos, "Not enough MP", "mana"); }
       return false;
     }
     const pow = abilityPower(ch, id);
-    ch.mp -= a.mp;
-    p.cds[id] = a.cd * pow.cdMul;
+    ch.mp -= cost;
+    p.cds[id] = a.cd * pow.cdMul * this.stats.mods.cdMul;
     // Aim at the nearest enemy, otherwise straight ahead.
     const tgt = this.autoTarget(basic ? 13 : 15);
     let dir = { x: p.face.x, z: p.face.z };
@@ -508,6 +681,7 @@ export class Game {
             this.later(h * (e.interval || 0.1), () => {
               if (p.dead) return;
               this.fx.arc(p.pos, Math.atan2(-dir.z, dir.x), e.range, e.arc, e.color || 0xffffff);
+              this.tryHitCrack(p.pos, e.range + 0.3, dir);
               for (const en of this.enemies) {
                 if (en.dying || en.asleep) continue;
                 const dx = en.pos.x - p.pos.x, dz = en.pos.z - p.pos.z, d = Math.hypot(dx, dz);
@@ -624,7 +798,8 @@ export class Game {
     if (kind === "mp" && ch.mp >= st.mp) return this.ui.toast("MP is already full");
     ch.potions[kind]--;
     p.potionCd = 1;
-    const pm = difficulty(ch.difficulty).potionMul;
+    const pm = difficulty(ch.difficulty).potionMul * st.mods.potionMul * this.asc.healMul;
+    if (ch.run) ch.run.potions++;
     if (kind === "hp") { const a = st.hp * POTIONS.hp.restore * pm; ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
     else { const a = st.mp * POTIONS.mp.restore * pm; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
   }
@@ -808,7 +983,11 @@ export class Game {
     const weak = o.proj && e.weakOpen > 0; // Archer weak point: guaranteed, heavier crit
     const crit = weak || Math.random() * 100 < st.crit;
     const marked = e.mark > 0 ? MARK_BONUS : 1;
-    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 : crit ? 1.75 : 1) * marked * (50 / (50 + e.defn)));
+    const mods = st.mods;
+    const dmg = Math.max(1, base * rand(0.9, 1.1) * (weak ? 2.2 + mods.critBonus : crit ? 1.75 + mods.critBonus : 1) * marked * (50 / (50 + e.defn)));
+    e.hitT = this.time;
+    const run = this.char.run;
+    if (run) { run.dmgDealt += Math.min(dmg, Math.max(0, e.hp)); run.biggestHit = Math.max(run.biggestHit, Math.round(dmg)); }
     if (weak) this.fx.sparks(V(e.pos.x, e.pos.z), 0xffe060, 8, 6);
     e.hp -= dmg;
     e.aggro = true; e.asleep = false;
@@ -819,8 +998,9 @@ export class Game {
     if (o.root) e.root = Math.max(e.root, o.root * resist);
     if (o.slow) e.slow = Math.max(e.slow, o.slow);
     if (o.poison) { e.poison = o.poison; e.poisonDps = Math.max(e.poisonDps, base * 0.35); }
-    if (o.drain && !this.player.dead) {
-      const st2 = this.stats, heal = dmg * o.drain;
+    const drain = (o.drain || 0) + mods.drain;
+    if (drain && !this.player.dead) {
+      const st2 = this.stats, heal = dmg * drain * this.asc.healMul;
       this.char.hp = Math.min(st2.hp, this.char.hp + heal);
       this.drainAcc = (this.drainAcc || 0) + heal;
       if (this.drainAcc >= 3) { this.ui.floater(this.player.pos, `+${Math.round(this.drainAcc)}`, "heal"); this.drainAcc = 0; }
@@ -844,8 +1024,17 @@ export class Game {
     const p = this.player;
     if (p.dead || p.invuln > 0) return;
     const st = this.stats;
-    const dmg = Math.max(1, raw * rand(0.9, 1.1) * (50 / (50 + st.def)));
+    const dmg = Math.max(1, raw * rand(0.9, 1.1) * (50 / (50 + st.def)) * st.mods.dmgTaken * this.asc.dmgTaken);
+    if (this.char.run) this.char.run.dmgTaken += Math.min(dmg, Math.max(0, this.char.hp));
     this.char.hp -= dmg;
+    if (src?.name) this.lastHitBy = src.name;
+    // Ashen Knight set: send part of the hit back.
+    if (st.mods.reflect && src && !src.dying && this.enemies.includes(src)) {
+      const back = dmg * st.mods.reflect;
+      src.hp -= back; src.hitT = this.time;
+      this.ui.floater(src.pos, Math.round(back), "dmg", src.def.height);
+      if (src.hp <= 0) this.killEnemy(src);
+    }
     if (this.bossLocked && !this.bossDead) this.bossHitTaken = true;
     p.hurtT = 0; p.invuln = 0.12;
     if (this.char.hp <= 0 && p.foolsLuck > 0) {
@@ -864,6 +1053,8 @@ export class Game {
   die() {
     const p = this.player;
     this.char.hp = 0; p.dead = true;
+    if (this.char.run) this.char.run.killer = this.lastHitBy || "the Depths";
+    this.newBest = recordBest(this.char.classId, this.char.difficulty, this.floor);
     if (this.bossLocked && !this.bossDead) this.announceUnlocks(recordFeat("bossDeaths"));
     // Embers you were carrying since your last rest stay on this floor. Reach it again to get them back.
     // Die again first and they're gone for good.
@@ -879,13 +1070,19 @@ export class Game {
     e.avatar.dispose(); disposeObject(e.bar);
     if (e.weakMesh) disposeObject(e.weakMesh);
     this.enemies = this.enemies.filter((x) => x !== e);
+    if (e.trial) this.trialKill(e); // counts even for imps that blow themselves up
     if (e.exploded) return; // blast imps that blow themselves up give nothing
     const ch = this.char;
     this.char.kills++;
-    const gold = randInt(Math.random, e.gold[0], e.gold[1]);
+    const mods = this.stats.mods, run = ch.run;
+    if (!e.summoned && e.type) {
+      if (recordKill(e.type) && e.kind === "mob") this.ui.toast(`New Codex entry: ${MOBS[e.type]?.name || e.name}`);
+    }
+    const gold = Math.round(randInt(Math.random, e.gold[0], e.gold[1]) * mods.goldMul);
     ch.gold += gold;
     this.ui.floater(e.pos, `+${gold}g`, "gold", 0.6);
-    const embers = this.emberDrop(e);
+    const embers = Math.round(this.emberDrop(e) * mods.emberMul);
+    if (run) { run.kills++; run.gold += gold; run.embers += embers; if (e.kind === "mini") run.minis++; if (e.kind === "boss") run.bosses++; }
     if (embers) { ch.embers = (ch.embers || 0) + embers; this.ui.floater(e.pos, `+${embers} ✹`, "ember", 1.2); }
     if (e.golden) this.announceUnlocks(recordFeat("goldenKills"));
     if (ch.classId === "deathknight" && e.kind !== "boss") this.dropSoul(e.pos);
@@ -970,6 +1167,8 @@ export class Game {
       e.mark = Math.max(0, (e.mark || 0) - dt);
       if (e.weakMesh) this.updateWeakPoint(e, dt);
       if (e.poison > 0) { e.poison -= dt; e.hp -= e.poisonDps * dt; e.poisonTick = (e.poisonTick || 0) + dt; if (e.poisonTick > 0.5) { e.poisonTick = 0; e.avatar.flash(0x5aff3a, 0.08); } if (e.hp <= 0) { this.killEnemy(e); continue; } }
+      const regen = this.asc.enemyRegen;
+      if (regen && e.hp < e.maxHp && this.time - (e.hitT ?? -99) > 4) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * regen * dt);
       if (e.golden && (e.sparkleT += dt) > 0.4) { e.sparkleT = 0; this.fx.sparks(V(e.pos.x, e.pos.z), 0xffd040, 2, 2); }
 
       let moving = false;
@@ -978,9 +1177,11 @@ export class Game {
         if (!e.aggro && p.invisible <= 0 && d < 12 && this.level.lineOfSight(e.pos, p.pos)) e.aggro = true;
         if (e.aggro && p.invisible > 0 && e.kind === "mob") e.aggro = false;
         const speed = e.speed * (e.slow > 0 ? 0.5 : 1) * (e.root > 0 ? 0 : 1);
+        this.acting = e; // so projectiles and zones know who fired them
         if (e.confused > 0) moving = this.confusedAI(e, dt, speed);
         else if (e.kind === "mob") moving = this.mobAI(e, dt, d, speed);
         else moving = this.bossAI(e, dt, d, speed);
+        this.acting = null;
       }
       // keep enemies from stacking on each other or on the player
       for (const o of this.enemies) {
@@ -1173,7 +1374,7 @@ export class Game {
     const p = this.player, def = e.def, boss = e.kind === "boss";
     if (!e.aggro) return false;
     const D = difficulty(this.char.difficulty);
-    if (boss && !e.enraged && e.hp < e.maxHp * D.enrageAt) {
+    if (boss && !e.enraged && e.hp < e.maxHp * Math.max(D.enrageAt, this.asc.enrageAt)) {
       e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
       e.speed *= 1.2;
     }
@@ -1535,6 +1736,7 @@ export class Game {
 
   // ================= projectiles, zones, traps =================
   spawnProjectile(o) {
+    if (o.owner === "enemy" && !o.src) o.src = this.acting;
     const mesh = this.fx.projectileMesh(o.color, o.size);
     const pos = V(o.pos.x + o.dx * 0.6, o.pos.z + o.dz * 0.6);
     mesh.position.set(pos.x, 1.1, pos.z);
@@ -1549,6 +1751,7 @@ export class Game {
       pr.pos.x += pr.dx * step; pr.pos.z += pr.dz * step; pr.left -= step;
       pr.mesh.position.set(pr.pos.x, 1.1, pr.pos.z);
       let done = pr.left <= 0 || this.level.isWall(pr.pos.x, pr.pos.z);
+      if (done && pr.owner === "player" && !pr.ally) this.tryHitCrack(pr.pos, 0.6 + (pr.radius || 0));
       if (!done && pr.owner === "player") {
         for (const e of this.enemies) {
           if (e.dying || e.asleep || pr.hit.has(e)) continue;
@@ -1560,7 +1763,7 @@ export class Game {
           }
         }
       } else if (!done && pr.owner === "enemy" && !p.dead) {
-        if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg); if (pr.slowPlayer && p.invuln <= 0.12) { p.slowT = pr.slowPlayer; this.ui.toast("Webbed! You're slowed."); } done = true; }
+        if (dist2(p.pos, pr.pos) < p.r + pr.size + 0.1) { this.hurtPlayer(pr.dmg, pr.src); if (pr.slowPlayer && p.invuln <= 0.12) { p.slowT = pr.slowPlayer; this.ui.toast("Webbed! You're slowed."); } done = true; }
       }
       if (done) {
         if (pr.radius && pr.owner === "player") {
@@ -1577,6 +1780,7 @@ export class Game {
     if (z.delay > 0) this.fx.telegraph(z.pos, z.radius, z.delay, z.owner === "player" ? z.color : 0xff3020);
     // Lingering enemy hazards (poison pools) stay visible on the ground while they hurt.
     if (z.owner === "enemy" && (z.ticks || 1) > 1) this.later(z.delay || 0, () => this.fx.telegraph(z.pos, z.radius, z.ticks * (z.interval || 0.3), z.color));
+    if (z.owner === "enemy" && !z.src) z.src = this.acting;
     this.zones.push({ ...z, t: z.delay, left: z.ticks });
   }
 
@@ -1587,8 +1791,8 @@ export class Game {
       if (z.t > 0) continue;
       this.fx.ring(z.pos, z.radius, z.color, 0.35);
       if (z.radius > 3) this.shake = Math.max(this.shake || 0, 0.15);
-      if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg); this.hurtAlliesNear(z.pos, z.radius, z.dmg); }
-      else for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos });
+      if (z.owner === "enemy") { if (!this.player.dead && dist2(this.player.pos, z.pos) < z.radius + this.player.r) this.hurtPlayer(z.dmg, z.src); this.hurtAlliesNear(z.pos, z.radius, z.dmg); }
+      else { this.tryHitCrack(z.pos, z.radius); for (const e of this.enemies) if (!e.asleep && dist2(e.pos, z.pos) < z.radius + e.r) this.hitEnemy(e, z.dmg, { ...z.status, from: z.pos }); }
       z.left--;
       if (z.left <= 0) this.zones.splice(i, 1); else z.t = z.interval;
     }

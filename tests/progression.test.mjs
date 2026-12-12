@@ -102,5 +102,39 @@ for (const id of ["deathknight", "jester", "ranger", "archer"]) check(!!PASSIVES
   check(newCharacter("knight").difficulty === "normal", "default difficulty is normal");
 }
 
+// Shrine pacts, gear sets and ascension.
+{
+  const { SETS, setCounts } = await import("../src/data/items.js");
+  const { ascensionMods, MAX_ASCENSION } = await import("../src/data/ascension.js");
+  const { charMods } = await import("../src/game/progression.js");
+  const c = newCharacter("knight");
+  const base = computeStats(c);
+  c.pacts = ["blood"];
+  const blood = computeStats(c);
+  check(blood.hp < base.hp && blood.atk > base.atk, "blood pact: less health, more attack");
+  c.pacts = ["glass", "glass"];
+  check(Math.abs(computeStats(c).def - base.def * 0.25) < 0.01, "pacts stack multiplicatively");
+  c.pacts = [];
+  // Set bonuses switch on at 2 and 3 pieces.
+  const rng = makeRng(5);
+  for (const slot of ["weapon", "armor", "accessory"]) {
+    const it = makeItem(rng, slot, "epic", 3); it.set = "ashen"; it.stats = {}; c.equipment[slot] = it;
+    const n = setCounts(c.equipment).ashen, m = charMods(c);
+    if (n === 1) check(m.defMul === 1 && !m.reflect, "1 set piece: no bonus");
+    if (n === 2) check(m.defMul === 1.2 && !m.reflect, "2 set pieces: defense bonus");
+    if (n === 3) check(m.defMul === 1.2 && m.reflect === 0.3, "3 set pieces: reflect");
+  }
+  check(Object.values(SETS).every((S) => Object.keys(S.pieces).length === 3 && S.bonus[2] && S.bonus[3]), "every set has 3 pieces and 2 bonuses");
+  // Set items appear in drops.
+  let sets = 0; const r2 = makeRng(9);
+  for (let i = 0; i < 2000; i++) if (makeItem(r2, "armor", "legendary", 5).set) sets++;
+  check(sets > 300 && sets < 700, `legendary set rate looks wrong (${sets}/2000)`);
+  // Ascension stacks.
+  const a0 = ascensionMods(0), aMax = ascensionMods(MAX_ASCENSION);
+  check(a0.bossHp === 1 && !a0.noStartPotions, "ascension 0 changes nothing");
+  check(aMax.bossHp === 1.25 && aMax.enemyHp === 1.25 && aMax.healMul === 0.75 && aMax.noStartPotions, "max ascension has every rule");
+  check(newCharacter("knight", "normal", 6).potions.hp === 0, "ascension 6+: no starting potions");
+}
+
 console.log(fails ? `progression: ${fails} failures` : `progression: all checks passed (${CLASS_ORDER.length} classes)`);
 process.exit(fails ? 1 : 0);

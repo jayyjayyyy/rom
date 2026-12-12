@@ -39,6 +39,55 @@ export const SUMMONS = {
 const SUMMON_CHANCE = { common: 0, rare: 0.12, epic: 0.25, legendary: 0.4 };
 export const SUMMON_POWER = { common: 1, rare: 1, epic: 1.3, legendary: 1.7 };
 
+// Gear sets: one weapon, one armor and one accessory. Wearing 2 or 3 pieces of the same set
+// gives a bonus. Bonus mods use the same keys as shrine pacts (see shrines.js), plus
+// reflect (share of damage taken sent back), mpCost (MP cost multiplier) and critBonus.
+export const SETS = {
+  ashen: {
+    name: "Ashen Knight", color: "#ff8a3a",
+    pieces: { weapon: "Ashen Knight's Greatsword", armor: "Ashen Knight's Plate", accessory: "Ashen Knight's Signet" },
+    bonus: { 2: { text: "+20% defense", mods: { defMul: 1.2 } }, 3: { text: "Reflect 30% of damage taken back at the attacker", mods: { reflect: 0.3 } } },
+  },
+  seer: {
+    name: "Ember Seer", color: "#ff5ad8",
+    pieces: { weapon: "Ember Seer's Staff", armor: "Ember Seer's Vestments", accessory: "Ember Seer's Eye" },
+    bonus: { 2: { text: "+25% max MP", mods: { mpMul: 1.25 } }, 3: { text: "Abilities cost 30% less MP", mods: { mpCost: 0.7 } } },
+  },
+  shadow: {
+    name: "Shadowstep", color: "#9a7aff",
+    pieces: { weapon: "Shadowstep Fangs", armor: "Shadowstep Wraps", accessory: "Shadowstep Ring" },
+    bonus: { 2: { text: "+10% crit chance", mods: { crit: 10 } }, 3: { text: "Critical hits deal 50% more damage", mods: { critBonus: 0.5 } } },
+  },
+  grave: {
+    name: "Gravewarden", color: "#7affb0",
+    pieces: { weapon: "Gravewarden's Maul", armor: "Gravewarden's Shroud", accessory: "Gravewarden's Lantern" },
+    bonus: { 2: { text: "+15% max health", mods: { hpMul: 1.15 } }, 3: { text: "Heal 5% of the damage you deal", mods: { drain: 0.05 } } },
+  },
+};
+const SET_CHANCE = { common: 0, rare: 0.06, epic: 0.18, legendary: 0.25 };
+
+// How many pieces of each set are equipped.
+export function setCounts(equipment) {
+  const n = {};
+  for (const it of Object.values(equipment || {})) if (it?.set) n[it.set] = (n[it.set] || 0) + 1;
+  return n;
+}
+// Mods from every active set bonus.
+export function setMods(equipment) {
+  const out = [];
+  for (const [id, n] of Object.entries(setCounts(equipment))) {
+    for (const k of [2, 3]) if (n >= k && SETS[id]?.bonus[k]) out.push(SETS[id].bonus[k].mods);
+  }
+  return out;
+}
+// "Ashen Knight set (2/3)" plus its bonus lines, marking the active ones.
+export function setInfo(item, equipment) {
+  const S = item?.set && SETS[item.set];
+  if (!S) return null;
+  const have = setCounts(equipment)[item.set] || 0;
+  return { name: S.name, color: S.color, have, lines: [2, 3].map((k) => ({ need: k, text: S.bonus[k].text, on: have >= k })) };
+}
+
 let nextId = 1;
 
 export function makeItem(rng, slot, rarity, floor) {
@@ -62,6 +111,11 @@ export function makeItem(rng, slot, rarity, floor) {
   if (slot !== "weapon" && rng() < SUMMON_CHANCE[rarity]) {
     item.summon = pick(rng, Object.keys(SUMMONS));
     item.value = Math.round(value * 1.3);
+  }
+  if (rng() < SET_CHANCE[rarity]) {
+    item.set = pick(rng, Object.keys(SETS));
+    item.name = SETS[item.set].pieces[slot];
+    item.value = Math.round(item.value * 1.25);
   }
   return item;
 }
