@@ -101,6 +101,20 @@ On a phone, open it and choose **Add to Home screen** (Chrome menu ⋮, or Share
 - **Bosses get harder with depth:** on top of normal enemy scaling, every floor boss has about 3% more health and 1.5% more damage per floor, attacks a little faster, and gets enraged sooner (at 50% health on floor 1, up to 65% deep down).
 - **Mythic weapons:** a rare drop from floor bosses (about 2.5% on floor 1, rising to 9% by floor 30), golden enemies (3.75%) and Ash Hunters (6%). The quarter cut from those chances drops an epic instead, so a bonus item is just as common. Any class can use a mythic. Each has three huge boosts (attack is always one) and two painful drawbacks, and all of it rerolls every time you go down a floor. They can't be reforged, but the trader buys them for embers instead of gold.
 - **Daily Dungeon:** on the title screen. Everyone gets the same layouts, enemies, bosses, curses and traps for the day (loot drops are still random). Score is mostly how deep you get, plus bosses and kills; your best each day is kept on the device. Daily runs never touch your saved game.
+- **Difficulty:** Normal, Hard or Nightmare, picked on the hero screen. Hard and Nightmare bring tougher, faster enemies, weaker healing and fewer potions, and pay more XP and gold.
+- **Ascension:** reach floor 25 to unlock Ascension 1, then the next level each time. Each level adds a rule (regenerating enemies, tougher bosses, pricier trader, weaker healing…) on top of the ones before it.
+- **Cracked walls:** about half of floors hide a small room behind a wall with glowing cracks. Hit it three times to get in.
+- **Shrines:** some floors have one. Pacts (e.g. less health for more damage) last until your next rest; offerings are one-time trades (blood for a skill point, gold for an item, a potion for embers, or two elite enemies that each drop an epic).
+- **Trials:** from floor 2, light the purple brazier in a trial room: the doors lock and three waves attack. Survive for an epic or legendary item.
+- **Elite enemies:** Vampiric (heals when it hits you), Shielded (a shield soaks damage, breaking it stuns), Explosive (blows up when it dies) or Swift. More common deeper down, and they drop 3x embers.
+- **Relics:** after every floor boss, pick 1 of 3 run-long relics, e.g. Phoenix Ash (survive one killing blow per floor), Storm Sigil (every 8th basic attack fires lightning) or Glass Crown (+30% damage dealt and +20% taken).
+- **Boss arenas and armor:** boss rooms fight back (falling rubble, spike rows, a closing ring of burning ash), and armored bosses shatter at enrage: weaker defense, much faster.
+- **More bosses:** after the Hollow Colossus come the Ashen Hierophant, Gorvash the Brood Tyrant and the Ember King. And don't hit the trader three times.
+- **Gear sets:** Ashen Knight, Ember Seer, Shadowstep and Gravewarden pieces give bonuses for 2 and 3 worn.
+- **Codex:** every enemy you've killed (lore, then stats and a tip), the **Journal** of 12 lore notes found on floors, and **Achievements**. All kept across runs.
+- **Jester and Ranger masteries:** the Jester's tier-5 masteries add Ace of Blades, Mirror Image and Encore to the deck; the Ranger's unlock Spike Trap and Smoke Bomb.
+- **Music and vibration:** an ambient score with a boss-fight drum, and phone vibration on big hits (both can be turned off in the Character tab).
+
 
 ### Controls
 

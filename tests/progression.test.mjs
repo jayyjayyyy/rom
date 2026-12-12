@@ -224,6 +224,45 @@ for (const id of ["deathknight", "jester", "ranger", "archer"]) check(!!PASSIVES
   check(newCharacter("knight", "normal", 6).potions.hp === 0, "ascension 6+: no starting potions");
 }
 
+// Ported from the sound/elites branch: masteries, relics, achievements, elites, new bosses.
+{
+  const { learn, availableAbilities } = await import("../src/game/progression.js");
+  const { JESTER_CARDS } = await import("../src/data/classes.js");
+  const { RELIC_IDS, relicChoices } = await import("../src/data/relics.js");
+  const { trackStat, achievementList } = await import("../src/game/feats.js");
+  const { ACHIEVEMENTS } = await import("../src/data/achievements.js");
+  const { BOSSES, BOSS_ORDER } = await import("../src/data/enemies.js");
+  const { ELITE_IDS, eliteChance } = await import("../src/data/elites.js");
+  const { SOUL_WEAPONS, SOUL_BOONS } = await import("../src/game/runmods.js");
+  const { LORE } = await import("../src/data/lore.js");
+  const r = newCharacter("ranger"); r.skillPoints = 40;
+  for (const id of ["1-1", "1-2", "1-3", "1-4", "1-5", "2-1", "2-2", "2-3", "2-4", "2-5"]) learn(r, id);
+  check(availableAbilities(r).includes("spike_trap") && availableAbilities(r).includes("smoke_bomb"), "Ranger masteries unlock Spike Trap and Smoke Bomb");
+  const j = newCharacter("jester"); j.skillPoints = 40;
+  for (const b of [0, 1, 2]) for (const t of [1, 2, 3, 4, 5]) learn(j, `${b}-${t}`);
+  check(["ace", "mirror", "encore"].every((c) => j.cards?.includes(c) && JESTER_CARDS[c]), `Jester masteries add 3 cards (${j.cards})`);
+  const c = relicChoices(["glass_crown"], makeRng(4));
+  check(c.length === 3 && new Set(c).size === 3 && !c.includes("glass_crown"), "3 new relic choices");
+  check(relicChoices(RELIC_IDS).length === 0, "no relic choices when all owned");
+  let data = {};
+  const mem = { get: () => JSON.parse(JSON.stringify(data)), set: (v) => { data = v; } };
+  check(trackStat("bosses", 1, mem).achievements.includes("boss1"), "first boss unlocks an achievement");
+  check(trackStat("deepest", 10, mem, { max: true }).achievements.includes("deep10") && !trackStat("deepest", 4, mem, { max: true }).achievements.length, "deepest floor uses the max");
+  check(achievementList(mem).filter((a) => a.done).length === 2, "2 achievements done");
+  check(new Set(ACHIEVEMENTS.map((a) => a.id)).size === ACHIEVEMENTS.length, "achievement ids are unique");
+  {
+    const { collectLore, loreFound } = await import("../src/game/feats.js");
+    let d2 = {}; const m2 = { get: () => JSON.parse(JSON.stringify(d2)), set: (v) => { d2 = v; } };
+    const n = collectLore("l1", m2);
+    trackStat("loreCount", n, m2, { max: true });
+    check(loreFound(m2).length === 1 && achievementList(m2).find((a) => a.id === "lore12").have === 1, "lore notes and the Historian counter don't clash");
+  }
+  check(LORE.length === 12 && ACHIEVEMENTS.find((a) => a.id === "lore12").need === LORE.length, "12 lore notes");
+  check(["hierophant", "tyrant", "emberking"].every((id) => BOSS_ORDER.includes(id)) && !BOSS_ORDER.includes("hoarder") && BOSSES.hoarder.secret, "new bosses in the rotation, Mordecai stays secret");
+  for (const id of Object.keys(BOSSES)) check(!!SOUL_BOONS[id], `${id} has a soul boon`);
+  check(ELITE_IDS.length === 4 && eliteChance(1) > 0 && eliteChance(50) <= 0.2, "elite odds");
+}
+
 console.log(fails ? `progression: ${fails} failures` : `progression: all checks passed (${CLASS_ORDER.length} classes)`);
 process.exit(fails ? 1 : 0);
 

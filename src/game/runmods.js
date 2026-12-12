@@ -78,6 +78,10 @@ export const SOUL_WEAPONS = {
   fallen: { title: "Malgrave's", sig: "Bloodthirst", desc: "Heals you for 5% of the damage you deal." },
   revenant: { title: "Frostbound", sig: "Frostbite", desc: "Hits have a 15% chance to freeze the enemy solid." },
   colossus: { title: "Hollowstone", sig: "Earthshaker", desc: "Every 6th hit sends out a stunning shockwave." },
+  hierophant: { title: "Liturgical", sig: "Ash Rite", desc: "Abilities cost 20% less MP." },
+  tyrant: { title: "Broodfang", sig: "Brood Bite", desc: "Hits have a 25% chance to make the enemy bleed." },
+  emberking: { title: "Ember-Crowned", sig: "Kingly Tithe", desc: "Enemies you kill drop 40% more embers." },
+  hoarder: { title: "Mordecai's", sig: "Golden Touch", desc: "Critical hits knock 2 gold loose." },
 };
 
 export function soulForgeCost(floor) { return Math.round(60 + floor * 10); }
@@ -129,6 +133,10 @@ export const SOUL_BOONS = {
   fallen: { name: "Bloodlust", icon: "✦", mods: { crit: 2.5 }, desc: "+2.5% crit chance" },
   revenant: { name: "Frozen Calm", icon: "❄", mods: { mpMul: 1.05, crit: 1 }, desc: "+5% max MP, +1% crit chance" },
   colossus: { name: "Stoneblood", icon: "◆", mods: { hpMul: 1.07 }, desc: "+7% max health" },
+  hierophant: { name: "Ash Sermon", icon: "☀", mods: { mpMul: 1.06, atkMul: 1.02 }, desc: "+6% max MP, +2% attack" },
+  tyrant: { name: "Brood Hide", icon: "⬢", mods: { hpMul: 1.04, defMul: 1.04 }, desc: "+4% max health, +4% defense" },
+  emberking: { name: "Ember Crown", icon: "♛", mods: { atkMul: 1.05 }, desc: "+5% attack" },
+  hoarder: { name: "Miser's Luck", icon: "¤", mods: { goldMul: 1.12 }, desc: "+12% gold" },
 };
 export const MAX_BOON_STACKS = 3;
 export const TRIUMPH_STACKS = 3;

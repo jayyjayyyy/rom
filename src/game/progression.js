@@ -137,6 +137,8 @@ export function learn(st, nodeId) {
   st.ranks[nodeId] = (st.ranks[nodeId] || 0) + 1;
   st.skillPoints -= node.cost || 1;
   if (node.unlock && !st.unlocked.includes(node.unlock)) st.unlocked.push(node.unlock);
+  if (node.unlock2 && !st.unlocked.includes(node.unlock2)) st.unlocked.push(node.unlock2);
+  if (node.card) { st.cards ||= []; if (!st.cards.includes(node.card)) st.cards.push(node.card); }
   // Keep the same amount of missing health/MP after a max increase.
   const after = computeStats(st);
   st.hp += after.hp - before.hp; st.mp += after.mp - before.mp;

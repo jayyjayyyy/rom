@@ -429,4 +429,6 @@ export class Hud {
   openTrader(game, tab, shady) { this.menus.openTrader(game, tab, shady); }
   openBonfire(game) { this.menus.openBonfire(game); }
   openShrine(game) { this.menus.openShrine(game); }
+  openRelicPick(game, choices) { this.menus.openRelicPick(game, choices); }
+  openLore(note, n, total) { this.menus.openLore(note, n, total); }
 }

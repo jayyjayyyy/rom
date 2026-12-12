@@ -29,29 +29,39 @@ export const MINIBOSSES = {
 // Floor boss. Waits in a random room that locks once you walk in.
 export const BOSSES = {
   warden: { name: "The Iron Warden", model: "boss_warden", hp: 700, atk: 18, def: 10, speed: 3.6, radius: 1.4, height: 4.0, color: 0x4a4e58,
-    xp: 200, gold: [120, 160], patterns: ["slam", "charge", "melee", "slam"] },
+    xp: 200, gold: [120, 160], patterns: ["slam", "charge", "melee", "slam"], armorBreak: true, arena: "rubble" },
   lichlord: { name: "Lich Lord Morvane", model: "boss_lichlord", hp: 560, atk: 16, def: 6, speed: 2.8, radius: 1.2, height: 3.6, color: 0x3a2266,
-    xp: 200, gold: [120, 160], patterns: ["volley", "summon_skeletons", "nova", "volley"] },
+    xp: 200, gold: [120, 160], patterns: ["volley", "summon_skeletons", "nova", "volley"], arena: "ash_tide" },
   goblinking: { name: "Grukk the Goblin King", model: "boss_goblinking", hp: 620, atk: 16, def: 8, speed: 4.2, radius: 1.3, height: 3.4, color: 0x4f8a2a,
-    xp: 200, gold: [130, 170], patterns: ["charge", "melee", "summon_goblins", "slam"] },
+    xp: 200, gold: [130, 170], patterns: ["charge", "melee", "summon_goblins", "slam"], arena: "spike_walls" },
   drake: { name: "Cindermaw the Ashen Drake", model: "boss_drake", hp: 680, atk: 18, def: 7, speed: 3.4, radius: 1.6, height: 3.6, color: 0x5a2a1a,
-    xp: 220, gold: [140, 180], patterns: ["breath", "meteor_rain", "charge", "breath", "slam"] },
+    xp: 220, gold: [140, 180], patterns: ["breath", "meteor_rain", "charge", "breath", "slam"], arena: "rubble" },
   spiderqueen: { name: "Vexira, Queen of Webs", model: "boss_spiderqueen", hp: 600, atk: 15, def: 6, speed: 4.6, radius: 1.6, height: 2.4, color: 0x3a2a40,
-    xp: 220, gold: [140, 180], patterns: ["web", "summon_spiders", "charge", "web", "melee"] },
+    xp: 220, gold: [140, 180], patterns: ["web", "summon_spiders", "charge", "web", "melee"], arena: "ash_tide" },
   fallen: { name: "Sir Malgrave the Fallen", model: "boss_fallen", hp: 660, atk: 19, def: 9, speed: 4.0, radius: 1.3, height: 3.8, color: 0x1e2a3a,
-    xp: 230, gold: [150, 190], patterns: ["teleport", "spin", "slam", "summon_skeletons", "teleport", "melee"] },
+    xp: 230, gold: [150, 190], patterns: ["teleport", "spin", "slam", "summon_skeletons", "teleport", "melee"], arena: "spike_walls" },
   colossus: { name: "The Hollow Colossus", model: "boss_colossus", hp: 800, atk: 19, def: 12, speed: 2.6, radius: 1.8, height: 4.6, color: 0x4a4440,
-    xp: 250, gold: [160, 200], patterns: ["slam", "meteor_rain", "nova", "slam", "charge"] },
+    xp: 250, gold: [160, 200], patterns: ["slam", "meteor_rain", "nova", "slam", "charge"], armorBreak: true, arena: "rubble" },
   gaoler: { name: "Ugrath the Gaoler", model: "boss_gaoler", hp: 720, atk: 18, def: 10, speed: 3.2, radius: 1.5, height: 4.0, color: 0x5a3a2a,
-    xp: 220, gold: [140, 180], patterns: ["hook", "slam", "summon_ogres", "charge", "hook", "melee"] },
+    xp: 220, gold: [140, 180], patterns: ["hook", "slam", "summon_ogres", "charge", "hook", "melee"], arena: "spike_walls" },
   plaguemother: { name: "The Plague Mother", model: "boss_plaguemother", hp: 640, atk: 16, def: 6, speed: 2.8, radius: 1.4, height: 3.6, color: 0x4a6a2a,
     xp: 230, gold: [150, 190], patterns: ["poison_pools", "spit", "summon_imps", "poison_pools", "nova"] },
   revenant: { name: "Kael the Frost Revenant", model: "boss_revenant", hp: 680, atk: 19, def: 8, speed: 3.8, radius: 1.3, height: 3.8, color: 0x2a4a6a,
     xp: 240, gold: [155, 195], patterns: ["frost_lines", "teleport", "frost_nova", "spin", "frost_lines", "melee"] },
+  // armorBreak: at enrage its defense crumbles and it gets much faster. arena: a hazard in its room during the fight.
+  hierophant: { name: "The Ashen Hierophant", model: "boss_hierophant", hp: 720, atk: 19, def: 7, speed: 3.0, radius: 1.3, height: 3.8, color: 0x5a2a10,
+    xp: 260, gold: [170, 210], patterns: ["volley", "teleport", "summon_imps", "nova", "meteor_rain"], arena: "ash_tide" },
+  tyrant: { name: "Gorvash the Brood Tyrant", model: "boss_tyrant", hp: 880, atk: 21, def: 11, speed: 3.4, radius: 1.7, height: 3.0, color: 0x4a2a1a,
+    xp: 270, gold: [180, 220], patterns: ["charge", "slam", "summon_spiders", "web", "slam"], armorBreak: true, arena: "rubble" },
+  emberking: { name: "The Ember King", model: "boss_emberking", hp: 980, atk: 22, def: 10, speed: 4.0, radius: 1.5, height: 4.2, color: 0x6a2a0a,
+    xp: 320, gold: [220, 280], patterns: ["breath", "teleport", "meteor_rain", "spin", "slam", "charge"], armorBreak: true, arena: "spike_walls" },
+  // Secret: hit the trader three times. Never in the floor rotation.
+  hoarder: { name: "Mordecai the Hoarder", model: "trader", hp: 900, atk: 20, def: 9, speed: 4.2, radius: 1.2, height: 3.4, color: 0x6a4a2a,
+    xp: 300, gold: [400, 500], patterns: ["volley", "charge", "summon_imps", "nova", "teleport"], secret: true },
 };
 
 // One boss per normal floor, in this order (then it loops, stronger each time).
-export const BOSS_ORDER = ["warden", "goblinking", "lichlord", "gaoler", "drake", "spiderqueen", "plaguemother", "fallen", "revenant", "colossus"];
+export const BOSS_ORDER = ["warden", "goblinking", "lichlord", "gaoler", "drake", "spiderqueen", "plaguemother", "fallen", "revenant", "colossus", "hierophant", "tyrant", "emberking"];
 
 // Multiplier for enemy health/attack on a given floor.
 export function scaleFor(floor) {

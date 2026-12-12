@@ -1,7 +1,12 @@
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL, PASSIVES } from "../data/classes.js";
 import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE, setInfo } from "../data/items.js";
-import { SHRINES } from "../data/shrines.js";
+import { SHRINES, OFFERINGS, shrineDef } from "../data/shrines.js";
+import { RELICS } from "../data/relics.js";
+import { LORE } from "../data/lore.js";
+import { traderLine } from "../data/trader.js";
+import { achievementList, loreFound, trackStat, getFlag } from "../game/feats.js";
+import { music } from "../game/music.js";
 import { ASCENSION_RULES, ASCENSION_GOAL, unlockedAscension, ascensionMods } from "../data/ascension.js";
 import { codexEntries, codexKills, STAT_KILLS, bestFloor } from "../data/codex.js";
 import { DIFFICULTIES, DIFFICULTY_ORDER, difficulty } from "../data/difficulty.js";
@@ -151,6 +156,7 @@ export class Menus {
     this.on("[data-act=quit]", () => this.confirmQuit());
     this.on("[data-gfx]", (el) => { this.game.setQuality(el.dataset.gfx); this.openPause("char"); });
     this.on("[data-vol]", (el) => { sfx.setVolume(+el.dataset.vol); this.openPause("char"); });
+    this.on("[data-music]", (el) => { const k = el.dataset.music; music.set(k, !music.settings[k]); this.openPause("char"); });
     if (tab === "skills") this.bindSkills();
     if (tab === "codex") this.bindCodex(() => this.openPause("codex"));
     if (tab === "gear") this.bindGear(false);
@@ -186,14 +192,18 @@ export class Menus {
       ["Triumph", activeTriumph(ch) ? `${SOUL_BOONS[ch.triumph.id].icon} ${SOUL_BOONS[ch.triumph.id].name} (until floor ${ch.triumph.until})` : "None"],
       ["Soul boons", Object.entries(ch.boons || {}).filter(([, n]) => n > 0).map(([id, n]) => `${SOUL_BOONS[id].icon}${n}`).join(" ") || "None"],
       ["Difficulty", `${difficulty(ch.difficulty).name}${ch.ascension ? ` · Ascension ${ch.ascension}` : ""}`]];
+    const relics = (ch.relics || []).map((id) => RELICS[id]).filter(Boolean);
     const pacts = (ch.pacts || []).map((id) => SHRINES[id]).filter(Boolean);
     const q = this.game.quality;
     return `<div class="stats-list" style="max-width:420px">${rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join("")}</div>
+      ${relics.length ? `<div class="slot-label">Relics</div><ul class="asc-rules">${relics.map((r) => `<li><b>${r.icon} ${esc(r.name)}</b> ${esc(r.desc)}</li>`).join("")}</ul>` : ""}
       ${pacts.length ? `<div class="slot-label">Shrine pacts (until you rest)</div><ul class="asc-rules">${pacts.map((p) => `<li><b>${p.icon} ${esc(p.name)}</b> ${esc(p.deal)}</li>`).join("")}</ul>` : ""}
       <div class="slot-label">Graphics</div>
       <div class="potion-row"><button class="btn small ${q === "ultra" ? "primary" : ""}" data-gfx="ultra">Ultra (real shadows, sharpest)</button><button class="btn small ${q === "high" ? "primary" : ""}" data-gfx="high">High (glow effects)</button><button class="btn small ${q === "low" ? "primary" : ""}" data-gfx="low">Low (smoother on older phones)</button></div>
       <div class="slot-label">Sound effects</div>
       <div class="potion-row">${VOLUME_LEVELS.map(([n, v]) => `<button class="btn small ${Math.abs(sfx.vol - v) < 0.01 ? "primary" : ""}" data-vol="${v}">${n}</button>`).join("")}</div>
+      <div class="slot-label">Music & vibration</div>
+      <div class="potion-row"><button class="btn small ${music.settings.music ? "primary" : ""}" data-music="music">Music: ${music.settings.music ? "On" : "Off"}</button><button class="btn small ${music.settings.vibrate ? "primary" : ""}" data-music="vibrate">Vibration: ${music.settings.vibrate ? "On" : "Off"}</button></div>
       <p class="empty-note">Controls: left side of the screen to move, ⚔ to attack (hold), the three round buttons for abilities. Keyboard: WASD, Space, 1-3, Q/E potions, F interact, Tab menu${ch.classId === "jester" ? ", R play card" : ""}.</p>
       <p class="empty-note">Embers ✹ drop from enemies. Spend them at the trader's Reforge tab to upgrade your gear. If you die, the embers you picked up since your last rest stay on that floor until you get back to it.</p>
       ${CURSES[this.game.curse] ? `<p class="empty-note"><b>${esc(CURSES[this.game.curse].name)}:</b> ${esc(curseText(this.game.curse))}</p>` : ""}
@@ -311,10 +321,11 @@ export class Menus {
     const pp = (p) => Math.round(p.price * difficulty(ch.difficulty).potionPrice * ascensionMods(ch.ascension).tradePrice);
     const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < pp(p) ? "disabled" : ""}>${p.icon} ${p.name} · <span style="color:var(--gold)">${pp(p)}g</span> (have ${ch.potions[k]})</button>`).join("");
     const deal = shady && T.deal;
+    if (!shady && tab === "buy" && this.lastTraderOpen !== T) { this.lastTraderOpen = T; T.line = traderLine({ secretSeen: getFlag("secretSeen"), lowHp: ch.hp < computeStats(ch).hp * 0.3, embers: ch.embers || 0, floor: game.floor, relics: (ch.relics || []).length, gold: ch.gold, ngPlus: false }); }
     const top = shady
       ? `<div class="empty-note" style="margin-top:0">"You walked past the fire. Brave... or foolish. I have things the old man won't sell."</div>
         <div class="slot-label">Embers</div><div class="potion-row"><button class="btn small" data-act="deal" ${T.dealDone || ch.gold < deal.price ? "disabled" : ""}>${T.dealDone ? "Sold out" : `✹ ${deal.embers} embers · <span style="color:var(--gold)">${deal.price}g</span>`}</button></div>`
-      : `<div class="slot-label" style="margin-top:0">Potions</div><div class="potion-row">${potions}</div>`;
+      : `${T.line ? `<div class="empty-note trader-line" style="margin-top:0">"${esc(T.line)}"</div>` : ""}<div class="slot-label" style="margin-top:0">Potions</div><div class="potion-row">${potions}</div>`;
     const buy = `${top}
       <div class="slot-label">Equipment, armor & accessories</div><div class="items">${stock.length ? stock.map((it) => this.itemHtml(it, `<span class="price">${it.price}g</span>`, `data-buy="${it.id}"`)).join("") : `<div class="empty-note">Sold out.</div>`}</div>
       ${(() => { const it = stock.find((i) => i.id === this.selBuy); return it ? `<div class="detail"><div class="grow"><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><br>${statText(it.stats)}<br>${it.summon ? `<span class="trait">✦ ${esc(traitText(it))}</span><br>` : ""}${this.setDetail(it)}<small>vs equipped: ${this.compareText(it) || "same"}</small></div>
@@ -461,6 +472,7 @@ export class Menus {
       else {
         if (before) { const after = computeStats(ch); ch.hp += Math.max(0, after.hp - before.hp); ch.mp += Math.max(0, after.mp - before.mp); }
         this.hud.toast(`${itemName(it)} reforged!`, "#ff8a3a");
+        game.trackMax?.("maxReforge", upgradeLevel(it));
       }
       this.openTrader(game, "forge");
     });
@@ -496,15 +508,31 @@ export class Menus {
     return `<div class="run-summary">${rows.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join("")}</div>`;
   }
 
+  // ---------------- relics & lore ----------------
+  // After a boss: pick 1 of 3 relics. Closing without picking takes the first one, so it's never lost.
+  openRelicPick(game, choices) {
+    this.render(`<div class="panel" style="max-width:520px"><div class="panel-head"><h2>Choose a relic</h2></div>
+      <div class="panel-body"><p class="empty-note" style="margin-top:0">Relics last for the rest of this run.</p>
+      <div class="relic-choices">${choices.map((id) => { const R = RELICS[id]; return `<button class="relic" data-relic="${id}"><span class="ri">${R.icon}</span><b>${esc(R.name)}</b><small>${esc(R.desc)}</small></button>`; }).join("")}</div></div></div>`, "dim", false);
+    this.on("[data-relic]", (el) => { this.close(); game.takeRelic(el.dataset.relic); });
+  }
+
+  openLore(note, n, total) {
+    this.render(`<div class="panel" style="max-width:480px"><div class="panel-head"><h2>${esc(note.title)}</h2><div class="spacer"></div><button class="x" data-act="close">✕</button></div>
+      <div class="panel-body"><p class="lore-text">${esc(note.text)}</p><p class="empty-note">Note ${n} of ${total}. Read it again any time in the Codex → Journal.</p>
+      <button class="btn primary" data-act="close">Close</button></div></div>`, "dim", true);
+    this.on("[data-act=close]", () => this.close());
+  }
+
   // ---------------- shrine ----------------
   openShrine(game) {
-    const sh = game.shrine, S = sh && SHRINES[sh.id];
+    const sh = game.shrine, S = sh && shrineDef(sh.id), offering = sh && !!OFFERINGS[sh.id];
     if (!S || sh.used) return;
     this.render(`<div class="panel" style="max-width:440px"><div class="panel-head"><h2>${S.icon} ${esc(S.name)}</h2><div class="spacer"></div><button class="x" data-act="close">✕</button></div>
       <div class="panel-body" style="text-align:center">
         <p class="shrine-deal">${esc(S.deal)}</p>
-        <p class="empty-note">A pact lasts until you next rest at a bonfire. The shrine goes dark once you accept.</p>
-        <button class="btn" data-act="close">Walk away</button><button class="btn primary" data-act="accept">Accept the pact</button>
+        <p class="empty-note">${offering ? "A one-time offering. The shrine goes dark once you pay." : "A pact lasts until you next rest at a bonfire. The shrine goes dark once you accept."}</p>
+        <button class="btn" data-act="close">Walk away</button><button class="btn primary" data-act="accept">${offering ? "Make the offering" : "Accept the pact"}</button>
       </div></div>`, "dim", true);
     this.on("[data-act=close]", () => this.close());
     this.on("[data-act=accept]", () => { this.close(); game.acceptShrine(); });
@@ -519,6 +547,30 @@ export class Menus {
   }
 
   codexHtml() {
+    const tab = this.codexTab || "beasts";
+    const tabs = `<div class="tabs codex-tabs">${[["beasts", "Bestiary"], ["journal", "Journal"], ["ach", "Achievements"]].map(([k, n]) => `<button class="tab ${k === tab ? "on" : ""}" data-ctab="${k}">${n}</button>`).join("")}</div>`;
+    if (tab === "journal") return tabs + this.journalHtml();
+    if (tab === "ach") return tabs + this.achievementsHtml();
+    return tabs + this.bestiaryHtml();
+  }
+
+  // Lore notes found on any run.
+  journalHtml() {
+    const found = loreFound();
+    const notes = LORE.map((l, i) => found.includes(l.id)
+      ? `<div class="codex-card lore-note"><div class="cn">${i + 1}. ${esc(l.title)}</div><p class="lore">${esc(l.text)}</p></div>`
+      : `<div class="codex-card unknown"><div class="cn">${i + 1}. ???</div><div class="s">Not found yet</div></div>`).join("");
+    return `<div class="empty-note" style="margin-top:0">${found.length} of ${LORE.length} notes found. Notes turn up on some floors; once found, they stay here for good.</div><div class="journal">${notes}</div>`;
+  }
+
+  achievementsHtml() {
+    const list = achievementList(), done = list.filter((a) => a.done).length;
+    return `<div class="empty-note" style="margin-top:0">${done} of ${list.length} unlocked.</div><div class="codex-grid">${list.map((a) => `
+      <div class="codex-card ${a.done ? "ach-done" : ""}"><div class="cn">${a.done ? "🏆 " : ""}${esc(a.name)}</div><div class="s">${esc(a.desc)}</div>
+      ${a.done ? "" : `<div class="ach-bar"><i style="width:${Math.round((a.have / a.need) * 100)}%"></i></div><div class="s">${a.have} / ${a.need}</div>`}</div>`).join("")}</div>`;
+  }
+
+  bestiaryHtml() {
     const kills = codexKills(), all = codexEntries();
     const groups = [["mob", "Monsters"], ["mini", "Mini-bosses"], ["boss", "Bosses"]];
     const total = Object.values(all).flat(), found = total.filter((e) => kills[e.id]).length;
@@ -537,6 +589,7 @@ export class Menus {
   }
 
   bindCodex(reopen) {
+    this.on("[data-ctab]", (el) => { this.codexTab = el.dataset.ctab; reopen(); });
     this.on("[data-codex]", (el) => { this.selCodex = this.selCodex === el.dataset.codex ? null : el.dataset.codex; reopen(); });
   }
 

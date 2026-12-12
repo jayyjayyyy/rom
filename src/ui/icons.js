@@ -406,6 +406,17 @@ const ICONS = {
     arrowGeom(4, 16, 36, 0, 2.8).extra + arrowGeom(4, 32, 42, 0, 3.1).extra + arrowGeom(4, 48, 36, 0, 2.8).extra,
     "metal"),
 
+  spike_trap: painted("spike_trap", `
+    <path fill-rule="evenodd" d="${ringPath(32, 40, 22, 5)}"/>
+    ${P("M 14 44 L 18 18 L 22 44 Z M 25 44 L 29 10 L 33 44 Z M 36 44 L 40 14 L 44 44 Z M 45 44 L 49 22 L 52 44 Z")}
+  `, edge("M 29 14 L 30 34", 1.2, 0.7) + edge("M 40 18 L 41 34", 1.1, 0.5) + mote(24, 52, 1.5, 0.6), "metal"),
+
+  smoke_bomb: painted("smoke_bomb", `
+    <circle cx="26" cy="42" r="14"/>
+    ${P("M 32 30 L 38 22 L 42 26 L 36 32 Z")}
+    ${P("M 38 22 C 44 14, 54 16, 54 24 C 60 24, 62 34, 54 36 C 52 42, 42 40, 42 34 C 36 34, 36 26, 38 22 Z")}
+  `, edge("M 18 36 A 10 10 0 0 1 28 30", 1.3, 0.6) + mote(50, 22, 1.6, 0.6) + mote(56, 32, 1.3, 0.5), "body"),
+
   alpha_pack: painted("alpha_pack",
     wolf(22, 38, 16, true) + wolf(40, 30, 20),
     mote(46, 26, 1.4) + edge("M 36 28 C 42 26, 48 30, 50 36", 1.1, 0.4), "body"),

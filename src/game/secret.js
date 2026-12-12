@@ -193,6 +193,7 @@ export class SecretVault {
   finishOpen() {
     const g = this.game, lv = g.level, sec = this.sec;
     this.opened = true; this.map.secret.open = true;
+    g.track?.("vaults");
     this.seal.visible = false;
     for (const t of sec.seal) lv.blocked.delete(t.y * this.map.w + t.x);
     lv.flowFrom = -1;
