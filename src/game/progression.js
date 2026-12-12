@@ -1,16 +1,17 @@
 import { CLASSES, skillTree } from "../data/classes.js";
 import { KINDLINGS, activeKindle, soulBuffs } from "./runmods.js";
 import { canEquip } from "../data/items.js";
+import { difficulty } from "../data/difficulty.js";
 
 // All character progression rules, kept free of 3D code so they can be tested.
 
-export function newCharacter(classId) {
+export function newCharacter(classId, difficultyId = "normal") {
   const c = CLASSES[classId];
   const st = {
     classId, level: 1, xp: 0, gold: 0, embers: 0, skillPoints: 0,
     ranks: {}, slots: [...c.abilities], unlocked: [],
     inventory: [], equipment: { weapon: null, armor: null, accessory: null },
-    potions: { hp: 2, mp: 1 }, floor: 1, kills: 0,
+    potions: { hp: difficulty(difficultyId).startPotions, mp: 1 }, floor: 1, kills: 0, difficulty: difficultyId,
   };
   const s = computeStats(st);
   st.hp = s.hp; st.mp = s.mp;
@@ -19,7 +20,7 @@ export function newCharacter(classId) {
 
 export function xpToNext(level) { return Math.round(55 * Math.pow(level, 1.6)); }
 
-// Adds XP; every level-up grants 1 skill point and refills health/MP. Returns levels gained.
+// Adds XP; every level-up grants 1 skill point and restores part of health/MP (set by difficulty). Returns levels gained.
 // cap: your level can't go past it (the game passes the floor you're on). XP keeps building
 // up while you're capped, so you level up as soon as you go deeper.
 export function gainXp(st, amount, cap = Infinity) {
@@ -29,7 +30,11 @@ export function gainXp(st, amount, cap = Infinity) {
     st.xp -= xpToNext(st.level);
     st.level++; st.skillPoints++; gained++;
   }
-  if (gained) { const s = computeStats(st); st.hp = s.hp; st.mp = s.mp; }
+  if (gained) {
+    const s = computeStats(st), heal = difficulty(st.difficulty).levelUpHeal;
+    st.hp = Math.min(s.hp, (st.hp ?? s.hp) + s.hp * heal);
+    st.mp = Math.min(s.mp, (st.mp ?? s.mp) + s.mp * heal);
+  }
   return gained;
 }
 

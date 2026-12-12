@@ -1,6 +1,7 @@
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES, CLASS_ORDER, skillTree, STAT_LABEL, PASSIVES } from "../data/classes.js";
 import { RARITY, SLOTS, POTIONS, statText, traitText, sellPrice, mythicEmbers, canEquip, gearLabel, itemName, upgradeCost, upgradeItem, tryReforge, reforgeFailChance, REFORGE_REFUND, canAscend, ascendCost, ascendStats, nextRarity, tryAscend, ASCEND_AT, nextUpgradeStats, upgradeLevel, MAX_UPGRADE } from "../data/items.js";
+import { DIFFICULTIES, DIFFICULTY_ORDER, difficulty } from "../data/difficulty.js";
 import { newCharacter, computeStats, canLearn, learn, availableAbilities, equipAbility, equipItem, xpToNext } from "../game/progression.js";
 import { loadSave, clearSave } from "../game/save.js";
 import { isUnlocked, featProgress } from "../game/feats.js";
@@ -77,17 +78,21 @@ export class Menus {
     }).join("");
     const options = CLASS_ORDER.map((id) => `<option value="${id}" ${id === selected ? "selected" : ""}>${isUnlocked(id) ? "" : "🔒 "}${CLASSES[id].name}</option>`).join("");
     const open = isUnlocked(selected), fp = featProgress(selected);
+    this.diffPick ||= (() => { try { return localStorage.getItem("ashen-depths-difficulty") || "normal"; } catch { return "normal"; } })();
+    const diffOpts = DIFFICULTY_ORDER.map((id) => `<option value="${id}" ${id === this.diffPick ? "selected" : ""}>${DIFFICULTIES[id].name}</option>`).join("");
     const passive = PASSIVES[selected] ? `<li class="passive"><span class="ai">★</span><span><b>${PASSIVES[selected].name}</b> <small>passive</small><br><small>${esc(PASSIVES[selected].desc)}</small></span></li>` : "";
     const lockNote = open ? "" : `<div class="lock-note">🔒 Locked. ${esc(fp.text)} (${fp.have}/${fp.need}).</div>`;
     this.render(`<div class="panel hero-panel">
       <div class="panel-head"><button class="x" data-act="back">←</button><h2>${daily ? "Daily Dungeon" : "Choose your hero"}</h2>
         <label class="hero-select"><select id="hero-pick" aria-label="Hero">${options}</select></label>
+        ${daily ? "" : `<label class="hero-select"><select id="diff-pick" aria-label="Difficulty">${diffOpts}</select></label>`}
         <div class="spacer"></div>
         <button class="btn primary small" data-act="go" ${open ? "" : "disabled"}>${open ? "Begin" : "Locked"}</button></div>
       <div class="panel-body hero-body">
         <div class="hero-view" id="hero-view"><div class="hint">Drag to turn</div></div>
         <div class="hero-info">
           <p class="blurb">${c.blurb}</p>${lockNote}
+          ${daily ? "" : `<p class="diff-note"><b>${difficulty(this.diffPick).name}:</b> ${esc(difficulty(this.diffPick).desc)}</p>`}
           <div class="mini-stats">${bars}</div>
           <ul class="abilities">${passive}${abl}</ul>
         </div>
@@ -95,10 +100,15 @@ export class Menus {
     // Hook up the controls first so a problem with the 3D preview can never block starting the game.
     this.root.querySelector("#hero-pick").addEventListener("change", (e) => this.openClassSelect(e.target.value, daily));
     this.on("[data-act=back]", () => this.openTitle());
+    this.root.querySelector("#diff-pick")?.addEventListener("change", (e) => {
+      this.diffPick = e.target.value;
+      try { localStorage.setItem("ashen-depths-difficulty", this.diffPick); } catch { /* ignore */ }
+      this.openClassSelect(selected, daily);
+    });
     this.on("[data-act=go]", () => {
       if (!isUnlocked(selected)) return;
-      if (daily) { this.startGame(newDaily(selected)); return; }
-      clearSave(); this.startGame(newCharacter(selected));
+      if (daily) { this.startGame(newDaily(selected)); return; } // the daily is the same for everyone: always Normal
+      clearSave(); this.startGame(newCharacter(selected, this.diffPick));
     });
     try { (this.preview ||= new HeroPreview()).show(document.getElementById("hero-view"), selected); }
     catch (err) { console.warn("Hero preview failed", err); }
@@ -270,7 +280,8 @@ export class Menus {
   // shady: the Ashmonger (rarer stock, no potions or reforging, sells embers for gold).
   openTrader(game, tab = "buy", shady = false) {
     const ch = game.char, T = shady ? game.shady : game.trader, stock = T.stock;
-    const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < p.price ? "disabled" : ""}>${p.icon} ${p.name} · <span style="color:var(--gold)">${p.price}g</span> (have ${ch.potions[k]})</button>`).join("");
+    const pp = (p) => Math.round(p.price * difficulty(ch.difficulty).potionPrice);
+    const potions = Object.entries(POTIONS).map(([k, p]) => `<button class="btn small" data-potion="${k}" ${ch.gold < pp(p) ? "disabled" : ""}>${p.icon} ${p.name} · <span style="color:var(--gold)">${pp(p)}g</span> (have ${ch.potions[k]})</button>`).join("");
     const deal = shady && T.deal;
     const top = shady
       ? `<div class="empty-note" style="margin-top:0">"You walked past the fire. Brave... or foolish. I have things the old man won't sell."</div>
@@ -290,7 +301,7 @@ export class Menus {
     this.on("[data-tab]", (el) => reopen(el.dataset.tab));
     this.on("[data-act=deal]", () => { if (deal && !T.dealDone && ch.gold >= deal.price) { ch.gold -= deal.price; ch.embers = (ch.embers || 0) + deal.embers; T.dealDone = true; this.hud.toast(`+${deal.embers} ✹`, "#ff8a3a"); } reopen("buy"); });
     this.on("[data-act=close]", () => this.close());
-    this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion]; if (ch.gold >= p.price) { ch.gold -= p.price; ch.potions[el.dataset.potion]++; } reopen("buy"); });
+    this.on("[data-potion]", (el) => { const p = POTIONS[el.dataset.potion], cost = pp(p); if (ch.gold >= cost) { ch.gold -= cost; ch.potions[el.dataset.potion]++; } reopen("buy"); });
     this.on("[data-buy]", (el) => { this.selBuy = el.dataset.buy; reopen("buy"); });
     this.on("[data-act=buy]", () => {
       const it = stock.find((i) => i.id === this.selBuy);
@@ -459,7 +470,7 @@ export class Menus {
       <button class="btn ${save ? "" : "primary"}" data-act="retry">New run as ${CLASSES[game.char.classId].name}</button>
       <button class="btn" data-act="title">Title screen</button>`, "death");
     this.on("[data-act=load]", () => this.startGame(structuredClone(loadSave().char)));
-    this.on("[data-act=retry]", () => { const id = game.char.classId; clearSave(); this.startGame(newCharacter(id)); });
+    this.on("[data-act=retry]", () => { const id = game.char.classId, dif = game.char.difficulty; clearSave(); this.startGame(newCharacter(id, dif)); });
     this.on("[data-act=title]", () => { game.clearFloor(); game.char = null; this.openTitle(); });
   }
 }

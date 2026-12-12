@@ -241,6 +241,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 /* hero select */
 .hero-panel { width: min(860px, 100%); }
 .hero-select { position: relative; }
+.diff-note { font-size: 13px; color: var(--ember); margin: 4px 0 8px; }
 .hero-select::after { content: "▾"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--ember); }
 .hero-select select { appearance: none; -webkit-appearance: none; font: 700 15px var(--serif); color: var(--text); background: #2a201b; border: 1px solid #6a4a34; border-radius: 9px; padding: 9px 34px 9px 12px; min-width: 170px; }
 .hero-body { display: grid; grid-template-columns: minmax(200px, 42%) 1fr; gap: 14px; align-items: start; }

@@ -7,6 +7,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { ABILITIES } from "../data/abilities.js";
 import { CLASSES } from "../data/classes.js";
 import { MOBS, MINIBOSSES, BOSSES, BOSS_ORDER, scaleFor, pickMob, bossDepth } from "../data/enemies.js";
+import { difficulty } from "../data/difficulty.js";
 import { makeItem, randomSlot, traderStock, POTIONS, SUMMONS, SUMMON_POWER, makeLoot, mobDropChance, statText, makeMythic, rollMythic, rollBonusRarity, GOLDEN_LEGENDARY_CHANCE } from "../data/items.js";
 import { JESTER_CARDS, CARD_ORDER } from "../data/classes.js";
 import { generateFloor, isRestFloor, vaultFloors, sanctumFloors } from "../world/dungeon.js";
@@ -176,6 +177,7 @@ export class Game {
   startRun(char) {
     this.char = char;
     char.embers ||= 0;
+    char.difficulty ||= "normal";
     if (this.player) this.player.hand = [];
     // Daily dungeon: everyone gets the same seed today. Otherwise a fresh random one.
     this.daily = char.daily || null;
@@ -284,7 +286,8 @@ export class Game {
     const spotIn = (r, margin = 1) => this.level.tileCenter(randInt(rng, r.x + margin, r.x + r.w - 1 - margin), randInt(rng, r.y + margin, r.y + r.h - 1 - margin));
     const normal = map.rooms.filter((r) => r.kind === "normal");
     for (const r of normal) {
-      const count = Math.min(randInt(rng, 2, 4) + Math.floor(n / 3), 7);
+      const extra = difficulty(this.char.difficulty).extraMobs;
+      const count = Math.min(randInt(rng, 2, 4) + Math.floor(n / 3) + extra, 7 + extra);
       for (let i = 0; i < count; i++) {
         const id = pickMob(rng, n), at = spotIn(r);
         this.spawnMob(id, at);
@@ -322,12 +325,12 @@ export class Game {
   }
 
   spawnMob(type, pos, { golden = false, summoned = false } = {}) {
-    const d = MOBS[type], s = scaleFor(this.floor);
+    const d = MOBS[type], s = scaleFor(this.floor), D = difficulty(this.char.difficulty);
     const gm = golden ? { hp: 3, atk: 1.3, xp: 4, gold: 6 } : { hp: 1, atk: 1, xp: 1, gold: 1 };
     const e = {
       kind: "mob", type, def: d, name: golden ? `Golden ${d.name}` : d.name, golden, summoned,
-      hp: d.hp * s.hp * gm.hp, atk: d.atk * s.atk * gm.atk, defn: d.def, speed: d.speed * (golden ? 1.1 : 1), r: d.radius,
-      xp: Math.round(d.xp * s.xp * gm.xp * (summoned ? 0.4 : 1)), gold: [d.gold[0] * s.gold * gm.gold, d.gold[1] * s.gold * gm.gold].map(Math.round),
+      hp: d.hp * s.hp * gm.hp * D.enemyHp, atk: d.atk * s.atk * gm.atk * D.enemyAtk, defn: d.def, speed: d.speed * (golden ? 1.1 : 1) * D.enemySpeed, r: d.radius,
+      xp: Math.round(d.xp * s.xp * gm.xp * (summoned ? 0.4 : 1) * D.reward), gold: [d.gold[0] * s.gold * gm.gold * D.reward, d.gold[1] * s.gold * gm.gold * D.reward].map(Math.round),
       pos: pos.clone(), aggro: summoned, cd: rand(0.3, 1.2), state: "idle", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
       avatar: new Avatar(d.model || type, d.height, { golden, tint: d.tint }), summonT: d.summonEvery || 0, wander: 0,
     };
@@ -346,10 +349,10 @@ export class Game {
 
   // opts (secret vault guardian): def (stats to use instead), hpMul, secret, name.
   spawnBossLike(kind, id, pos, opts = {}) {
-    const d = opts.def || (kind === "boss" ? BOSSES[id] : MINIBOSSES[id]), s = scaleFor(this.floor);
+    const d = opts.def || (kind === "boss" ? BOSSES[id] : MINIBOSSES[id]), s = scaleFor(this.floor), D = difficulty(this.char.difficulty);
     const e = {
-      kind, type: id, def: d, name: opts.name || d.name, secret: !!opts.secret, hp: d.hp * s.hp * (opts.hpMul || 1), atk: d.atk * s.atk, defn: d.def, speed: d.speed, r: d.radius,
-      xp: Math.round(d.xp * s.xp), gold: d.gold.map((g) => Math.round(g * s.gold)),
+      kind, type: id, def: d, name: opts.name || d.name, secret: !!opts.secret, hp: d.hp * s.hp * (opts.hpMul || 1) * D.enemyHp, atk: d.atk * s.atk * D.enemyAtk, defn: d.def, speed: d.speed, r: d.radius,
+      xp: Math.round(d.xp * s.xp * D.reward), gold: d.gold.map((g) => Math.round(g * s.gold * D.reward)),
       pos: pos.clone(), aggro: false, cd: 1.5, state: "chase", t: 0, stun: 0, slow: 0, root: 0, poison: 0, poisonDps: 0,
       avatar: new Avatar(d.model, d.height), patternIdx: 0, actionCd: 2, enraged: false, asleep: kind === "boss",
     };
@@ -452,7 +455,8 @@ export class Game {
       for (const b of p.buffs) if (b.mods?.hpRegen) regen += b.mods.hpRegen;
       if (regen && regenOk) ch.hp = Math.min(st.hp, ch.hp + st.hp * regen * dt);
       if (p.bulwarkCd > 0) p.bulwarkCd -= dt;
-      if (p.hurtT > 6 && regenOk) ch.hp = Math.min(st.hp, ch.hp + st.hp * 0.006 * dt);
+      const D = difficulty(ch.difficulty);
+      if (p.hurtT > D.regenDelay && regenOk) ch.hp = Math.min(st.hp, ch.hp + st.hp * D.regenRate * dt);
       ch.hp = Math.min(ch.hp, st.hp);
 
       // movement
@@ -943,8 +947,9 @@ export class Game {
     if (kind === "mp" && ch.mp >= st.mp) return this.ui.toast("MP is already full");
     ch.potions[kind]--;
     p.potionCd = 1;
-    if (kind === "hp") { const a = st.hp * POTIONS.hp.restore * (this.curseDef.potionMul || 1); ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
-    else { const a = st.mp * POTIONS.mp.restore; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
+    const pm = difficulty(ch.difficulty).potionMul;
+    if (kind === "hp") { const a = st.hp * POTIONS.hp.restore * (this.curseDef.potionMul || 1) * pm; ch.hp = Math.min(st.hp, ch.hp + a); this.ui.floater(p.pos, `+${Math.round(a)}`, "heal"); }
+    else { const a = st.mp * POTIONS.mp.restore * pm; ch.mp = Math.min(st.mp, ch.mp + a); this.ui.floater(p.pos, `+${Math.round(a)} MP`, "mana"); }
   }
 
   // ================= class mechanics =================
@@ -1412,7 +1417,7 @@ export class Game {
     this.dropItem(spot, null, makeLoot(Math.random, this.floor, "boss", undefined, this.char.classId));
     const spot2 = V(spot.x, spot.z); spot2.x += this.level.fits(spot.x + 1.5, spot.z, 0.5) ? 1.5 : 0;
     this.tryMythic("boss", spot2);
-    this.char.potions.hp++;
+    if (difficulty(this.char.difficulty).bossPotion) this.char.potions.hp++;
     this.char.bossKills = (this.char.bossKills || 0) + 1;
     // Its soul: trade it (plus embers) at the trader for the boss's own weapon.
     if (SOUL_WEAPONS[e.type]) {
@@ -1534,7 +1539,7 @@ export class Game {
       if (e.wdir) { this.level.move(e.pos, e.wdir.x * 0.8 * dt, e.wdir.z * 0.8 * dt, e.r); e.avatar.root.rotation.y = Math.atan2(e.wdir.x, e.wdir.z); return true; }
       return false;
     }
-    e.cd -= dt;
+    e.cd -= dt * difficulty(this.char.difficulty).tempo;
     // Taunted by a Stone Sentinel: walk over and attack it. (Melee is handled below; a wind-up,
     // fuse or lunge that has already started still finishes.)
     if (def.ai !== "melee" && this.liveAlly(e.taunted) && !TAUNT_BUSY.has(e.state)) return this.tauntedAI(e, dt, speed);
@@ -1692,13 +1697,14 @@ export class Game {
   bossAI(e, dt, d, speed) {
     const p = this.player, def = e.def, boss = e.kind === "boss" || e.secret;
     if (!e.aggro) return false;
-    if (boss && !e.enraged && e.hp < e.maxHp * (e.enrageAt || 0.5)) {
+    const D = difficulty(this.char.difficulty);
+    if (boss && !e.enraged && e.hp < e.maxHp * Math.max(e.enrageAt || 0.5, D.enrageAt)) {
       e.enraged = true; this.ui.toast(`${e.name} is enraged!`); this.shake = 0.3;
       bossSound("boss_roar", e, { vol: 1.2 });
       e.speed *= 1.2;
       if (e.type === "warden") this.breakWardenChains(e);
     }
-    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? 0.65 : 1) * (e.paceMul || 1);
+    const pace = (boss ? 1.3 : 1.8) * (e.enraged ? D.enrageTempo : 1) * (e.paceMul || 1) / D.tempo;
     switch (e.state) {
       case "chase": {
         e.actionCd -= dt;
