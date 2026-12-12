@@ -1,6 +1,6 @@
 import { generateFloor, reachable, FLOOR, vaultFloors, sanctumFloors, isRestFloor, SECRET_SYMBOLS } from "../src/world/dungeon.js";
 
-let fails = 0, secrets = 0, eligible = 0;
+let fails = 0, secrets = 0, eligible = 0, cracks = 0, challenges = 0;
 const check = (ok, msg) => { if (!ok) { fails++; if (fails < 20) console.error("FAIL", msg); } };
 
 for (let floor = 1; floor <= 24; floor++) {
@@ -46,8 +46,28 @@ for (let floor = 1; floor <= 24; floor++) {
       check(sec.clues.filter((c) => c.kind === "is").length === 2, `${tag}: exactly two direct clues`);
       for (const r of m.rooms) if (r !== b) check(closed[r.cy * w + r.cx], `${tag}: seal cuts off room ${r.index}`);
     }
+    // Cracked wall: its hidden room is cut off until the wall breaks.
+    if (m.crack) {
+      cracks++;
+      const sr = m.crack.room, plug = new Set(m.crack.plug.map((t) => t.y * m.w + t.x));
+      check(m.crack.plug.length === 3, `${tag}: crack plug should be 3 tiles`);
+      const shut = reachable(m, start.cx, start.cy, plug);
+      check(!shut[sr.cy * m.w + sr.cx], `${tag}: crack room reachable without breaking the wall`);
+      for (let i = 0; i < m.tiles.length; i++) if (m.hidden[i]) check(!shut[i] || plug.has(i), `${tag}: hidden tile ${i} reachable`);
+      check(!m.rooms[m.crack.from].secretHost, `${tag}: crack off a vault host`);
+    }
+    if (m.challengeRoom) {
+      challenges++;
+      check(m.challengeRoom.kind === "challenge" && m.challengeGates.length > 0, `${tag}: challenge room has no doors`);
+      const gates = new Set(m.challengeGates.map((g) => g.y * m.w + g.x));
+      const shut = reachable(m, m.challengeRoom.cx, m.challengeRoom.cy, gates);
+      check(!shut[start.cy * m.w + start.cx], `${tag}: challenge room not sealed by its gates`);
+      check(!m.challengeRoom.secretHost && !(m.secret?.seal || []).some((t) => gates.has(t.y * m.w + t.x)), `${tag}: challenge gates touch the vault seal`);
+    }
   }
 }
+check(cracks > 900, `cracked walls too rare (${cracks})`);
+check(challenges > 1000, `challenge rooms too rare (${challenges})`);
 check(secrets / eligible > 0.85, `vault placement failed too often: ${secrets}/${eligible}`);
 // Vault floors: candidates every 5-10 floors, about half of them used, never a rest floor.
 {

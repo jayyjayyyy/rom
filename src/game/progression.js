@@ -2,20 +2,42 @@ import { CLASSES, skillTree } from "../data/classes.js";
 import { KINDLINGS, activeKindle, soulBuffs } from "./runmods.js";
 import { canEquip } from "../data/items.js";
 import { difficulty } from "../data/difficulty.js";
+import { SHRINES } from "../data/shrines.js";
+import { setMods } from "../data/items.js";
+import { ascensionMods } from "../data/ascension.js";
 
 // All character progression rules, kept free of 3D code so they can be tested.
 
-export function newCharacter(classId, difficultyId = "normal") {
+export function newCharacter(classId, difficultyId = "normal", ascension = 0) {
   const c = CLASSES[classId];
   const st = {
     classId, level: 1, xp: 0, gold: 0, embers: 0, skillPoints: 0,
     ranks: {}, slots: [...c.abilities], unlocked: [],
     inventory: [], equipment: { weapon: null, armor: null, accessory: null },
-    potions: { hp: difficulty(difficultyId).startPotions, mp: 1 }, floor: 1, kills: 0, difficulty: difficultyId,
+    potions: { hp: ascensionMods(ascension).noStartPotions ? 0 : difficulty(difficultyId).startPotions, mp: 1 }, floor: 1, kills: 0,
+    difficulty: difficultyId, ascension, pacts: [], run: newRunStats(),
   };
   const s = computeStats(st);
   st.hp = s.hp; st.mp = s.mp;
   return st;
+}
+
+// Numbers for the end-of-run summary.
+export function newRunStats() {
+  return { time: 0, dmgDealt: 0, dmgTaken: 0, biggestHit: 0, kills: 0, minis: 0, bosses: 0, gold: 0, embers: 0, secrets: 0, shrines: 0, trials: 0, potions: 0, killer: null };
+}
+
+// Every special modifier on the character: shrine pacts and gear set bonuses, merged.
+// Multipliers (…Mul, dmgTaken, mpCost) multiply; everything else adds; noRegen is an "or".
+export function charMods(st) {
+  const out = { hpMul: 1, mpMul: 1, atkMul: 1, defMul: 1, speedMul: 1, crit: 0, emberMul: 1, goldMul: 1, potionMul: 1, dmgTaken: 1, cdMul: 1, mpCost: 1, drain: 0, reflect: 0, critBonus: 0, noRegen: false };
+  const list = [...(st.pacts || []).map((id) => SHRINES[id]?.mods).filter(Boolean), ...setMods(st.equipment)];
+  for (const m of list) for (const [k, v] of Object.entries(m)) {
+    if (k === "noRegen") out.noRegen ||= v;
+    else if (k.endsWith("Mul") || k === "dmgTaken" || k === "mpCost") out[k] *= v;
+    else out[k] += v;
+  }
+  return out;
 }
 
 export function xpToNext(level) { return Math.round(55 * Math.pow(level, 1.6)); }
@@ -31,7 +53,7 @@ export function gainXp(st, amount, cap = Infinity) {
     st.level++; st.skillPoints++; gained++;
   }
   if (gained) {
-    const s = computeStats(st), heal = difficulty(st.difficulty).levelUpHeal;
+    const s = computeStats(st), heal = difficulty(st.difficulty).levelUpHeal * ascensionMods(st.ascension).healMul;
     st.hp = Math.min(s.hp, (st.hp ?? s.hp) + s.hp * heal);
     st.mp = Math.min(s.mp, (st.mp ?? s.mp) + s.mp * heal);
   }
@@ -76,6 +98,10 @@ export function computeStats(st, buffs = []) {
     if (m.goldMul) s.goldMul *= m.goldMul;
   }
   s.atk *= atkMul; s.hp *= hpMul; s.def *= defMul; s.mp *= mpMul;
+  // Shrine pacts and gear set bonuses.
+  const mods = charMods(st);
+  s.hp *= mods.hpMul; s.mp *= mods.mpMul; s.atk *= mods.atkMul; s.def *= mods.defMul; s.speed *= mods.speedMul; s.crit += mods.crit;
+  s.mods = mods;
   s.crit = Math.max(0, Math.min(s.crit, 80));
   s.speed = Math.max(c.base.speed * 0.6, Math.min(s.speed, c.base.speed + 4.5));
   // Mythic drawbacks can push stats down, but never to nothing.

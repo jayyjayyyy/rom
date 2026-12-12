@@ -119,6 +119,22 @@ export function generateFloor(floor, seed, opts = {}) {
   //    Or, on Mythic Sanctum floors (see sanctumFloors), the two-chamber sanctum instead.
   if (opts.sanctum) map.sanctum = placeSanctum(rng, map, cells, chosen, key);
   else if (opts.secret) map.secret = placeSecret(rng, map, cells, chosen, key);
+
+  // 8. Challenge room (from floor 2): a normal room that locks while you fight waves.
+  //    Never a vault/sanctum host, so its doors can't touch their seals.
+  const spare = rooms.filter((r) => r.kind === "normal" && !r.secretHost);
+  map.challengeRoom = null; map.challengeGates = [];
+  if (floor >= 2 && spare.length >= 2 && rng() < 0.6) {
+    map.challengeRoom = pick(rng, spare);
+    map.challengeRoom.kind = "challenge";
+    map.challengeGates = doorways(tiles, size, map.challengeRoom);
+  }
+  // 9. Shrine: sits in a normal room about half the time.
+  const shrineRooms = rooms.filter((r) => r.kind === "normal" && !r.secretHost);
+  map.shrineRoom = shrineRooms.length && rng() < 0.55 ? pick(rng, shrineRooms) : null;
+  // 10. Cracked wall: a small hidden room in a still-empty grid cell (after the vault/sanctum took theirs).
+  map.hidden = new Uint8Array(size * size);
+  map.crack = rng() < 0.5 ? carveCrack(rng, tiles, roomOf, map.hidden, size, cells, rooms, chosen, key) : null;
   return map;
 }
 
@@ -318,6 +334,72 @@ function placeSanctum(rng, map, cells, chosen, key) {
         };
       }
     }
+  }
+  return null;
+}
+
+// Walkable tiles just outside a room's edge (its doorways).
+function doorways(tiles, size, r) {
+  const out = [];
+  for (let y = r.y - 1; y <= r.y + r.h; y++) for (let x = r.x - 1; x <= r.x + r.w; x++) {
+    const inside = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+    if (!inside && tiles[y * size + x] === FLOOR) out.push({ x, y });
+  }
+  return out;
+}
+
+// A small room in an unused cell, joined to a neighbouring normal room by a straight 3-wide
+// corridor. The 3 corridor tiles touching the neighbour are the cracked wall ("plug"):
+// they're floor in the layout, but the level blocks them until the wall is broken.
+function carveCrack(rng, tiles, roomOf, hidden, size, cells, rooms, chosen, key) {
+  const options = [];
+  for (const r of rooms) {
+    if (r.kind !== "normal" || r.secretHost) continue;
+    const c = cells[r.index];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = c.cx + dx, ny = c.cy + dy;
+      if (nx < 0 || ny < 0 || nx >= GRID || ny >= GRID || chosen.has(key(nx, ny))) continue;
+      options.push({ r, nx, ny, dx, dy });
+    }
+  }
+  for (const o of shuffle(rng, options)) {
+    const { r, nx, ny, dx, dy } = o;
+    const w = 5, h = 5, cellX = nx * CELL, cellY = ny * CELL;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    // Line the room up with the neighbour's centre so the corridor is straight.
+    const x = dx ? cellX + (dx > 0 ? 2 : CELL - w - 2) : clamp(r.cx - 2, cellX + 1, cellX + CELL - w - 1);
+    const y = dy ? cellY + (dy > 0 ? 2 : CELL - h - 2) : clamp(r.cy - 2, cellY + 1, cellY + CELL - h - 1);
+    const room = { index: rooms.length, x, y, w, h, cx: x + 2, cy: y + 2, kind: "crack" };
+    // Corridor tiles from the neighbour's edge to the secret room's edge.
+    const path = [];
+    if (dx) {
+      const cy = r.cy;
+      if (cy < y + 1 || cy > y + h - 2) continue;
+      const from = dx > 0 ? r.x + r.w : x + w, to = dx > 0 ? x - 1 : r.x - 1;
+      for (let tx = from; tx <= to; tx++) for (let oy = -1; oy <= 1; oy++) path.push([tx, cy + oy]);
+    } else {
+      const cx = r.cx;
+      if (cx < x + 1 || cx > x + w - 2) continue;
+      const from = dy > 0 ? r.y + r.h : y + h, to = dy > 0 ? y - 1 : r.y - 1;
+      for (let ty = from; ty <= to; ty++) for (let ox = -1; ox <= 1; ox++) path.push([cx + ox, ty]);
+    }
+    if (!path.length) continue;
+    // Everything we carve must be solid rock right now (and not on the map's border).
+    const area = [...path];
+    for (let ty = y - 1; ty <= y + h; ty++) for (let tx = x - 1; tx <= x + w; tx++) area.push([tx, ty]);
+    // The plug: the corridor row/column touching the neighbour room.
+    const edge = dx ? (dx > 0 ? r.x + r.w : r.x - 1) : (dy > 0 ? r.y + r.h : r.y - 1);
+    // Past the plug, the corridor's sides must be rock too, or it would leak into another corridor.
+    for (const [tx, ty] of path) {
+      if (dx ? tx === edge : ty === edge) continue;
+      if (dx) area.push([tx, ty - 1], [tx, ty + 1]); else area.push([tx - 1, ty], [tx + 1, ty]);
+    }
+    if (area.some(([tx, ty]) => tx <= 0 || ty <= 0 || tx >= size - 1 || ty >= size - 1 || tiles[ty * size + tx] === FLOOR)) continue;
+    const plug = path.filter(([tx, ty]) => (dx ? tx === edge : ty === edge)).map(([tx, ty]) => ({ x: tx, y: ty }));
+    for (const [tx, ty] of path) { tiles[ty * size + tx] = FLOOR; roomOf[ty * size + tx] = -5; hidden[ty * size + tx] = 1; } // -5: not a corridor for traps
+    for (let ty = y; ty < y + h; ty++) for (let tx = x; tx < x + w; tx++) { tiles[ty * size + tx] = FLOOR; roomOf[ty * size + tx] = room.index; hidden[ty * size + tx] = 1; }
+    rooms.push(room);
+    return { room, plug, from: r.index, dir: { x: dx, y: dy } };
   }
   return null;
 }

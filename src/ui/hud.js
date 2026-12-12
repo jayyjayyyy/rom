@@ -204,8 +204,8 @@ export class Hud {
     }));
     for (const a of this.abilityEls) {
       const s = game.abilityState(ch.slots[+a.b.dataset.slot]);
-      if (a.id !== s.id) {
-        a.id = s.id;
+      if (a.id !== s.id || a.mpv !== s.mp) {
+        a.id = s.id; a.mpv = s.mp;
         a.ic.innerHTML = abilitySvg(s.id);
         a.nm.textContent = s.name;
         a.mpc.textContent = s.mp ? `${s.mp} MP` : "";
@@ -288,7 +288,7 @@ export class Hud {
     const ox = pad + (cv.width - pad * 2 - m.w * s) / 2, oy = pad + (cv.height - pad * 2 - m.h * s) / 2;
     const boss = m.bossRoom;
     const bossSeen = boss && boss.seen;
-    const sig = `${m.seed}|${m.floor}|${lv.seenCount || 0}|${lv.blocked.size}|${bossSeen}`;
+    const sig = `${m.seed}|${m.floor}|${lv.seenCount || 0}|${lv.blocked.size}|${bossSeen}|${lv.secretOpen}`;
     if (this.mapSig !== sig) { this.mapSig = sig; this.drawMapLayer(lv, m, s, boss, bossSeen, cv); }
     cx.clearRect(0, 0, cv.width, cv.height);
     cx.drawImage(this.mapLayer, 0, 0);
@@ -307,6 +307,7 @@ export class Hud {
     for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
       const i = y * m.w + x;
       if (m.tiles[i] !== 1) continue;
+      if (m.hidden?.[i] && !lv.secretOpen) continue; // secret room stays off the map until found
       const inBoss = boss && x >= boss.x && x < boss.x + boss.w && y >= boss.y && y < boss.y + boss.h;
       const seen = lv.seen[i];
       if (lv.blocked.has(i)) cx.fillStyle = "#ff5a2a";
@@ -427,4 +428,5 @@ export class Hud {
   onDeath(game) { this.menus.openDeath(game); }
   openTrader(game, tab, shady) { this.menus.openTrader(game, tab, shady); }
   openBonfire(game) { this.menus.openBonfire(game); }
+  openShrine(game) { this.menus.openShrine(game); }
 }
